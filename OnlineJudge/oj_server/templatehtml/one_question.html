@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{number}}.{{title}}</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.2.6/ace.js" type="text/javascript"
+        charset="utf-8"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.2.6/ext-language_tools.js" type="text/javascript"
+        charset="utf-8"></script>
+    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+
+    <style>
+        /* ========== CSS 变量系统 ========== */
+        :root {
+            --primary: #2563eb;
+            --primary-dark: #1d4ed8;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --text: #1e293b;
+            --text-secondary: #64748b;
+            --border: #e2e8f0;
+            --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            --shadow-lg: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+            --radius: 12px;
+            --radius-sm: 8px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            overflow: hidden;
+        }
+
+        /* ========== 整体 Flex 布局 ========== */
+        .container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        /* ========== 导航栏 ========== */
+        .container .navbar {
+            width: 100%;
+            height: 64px;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            overflow: hidden;
+            flex-shrink: 0;
+            box-shadow: var(--shadow-lg);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+        }
+
+        .container .navbar a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: auto;
+            min-width: 80px;
+            padding: 0 20px;
+            color: #cbd5e1;
+            font-size: 15px;
+            font-weight: 500;
+            line-height: 64px;
+            text-decoration: none;
+            text-align: center;
+            position: relative;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            letter-spacing: 0.3px;
+        }
+
+        .container .navbar a::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--primary), #60a5fa);
+            transition: all 0.3s ease;
+            transform: translateX(-50%);
+            border-radius: 2px 2px 0 0;
+        }
+
+        .container .navbar a:hover {
+            background: transparent;
+            color: #ffffff;
+        }
+
+        .container .navbar a:hover::after {
+            width: 60%;
+        }
+
+        .container .navbar .login {
+            float: none;
+            margin-left: auto;
+            margin-right: 24px;
+            line-height: 40px;
+            background: linear-gradient(135deg, var(--primary), #3b82f6);
+            color: white !important;
+            border-radius: 20px;
+            height: 40px;
+            min-width: 80px;
+            padding: 0 24px;
+            font-weight: 600;
+            box-shadow: 0 4px 14px 0 rgba(37, 99, 235, 0.39);
+            transition: all 0.3s ease;
+        }
+
+        .container .navbar .login::after {
+            display: none;
+        }
+
+        .container .navbar .login:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.23);
+            background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+        }
+
+        /* ========== 主体区域 ========== */
+        .container .part1 {
+            width: 100%;
+            flex: 1;
+            display: flex;
+            height: auto;
+            overflow: hidden;
+            min-height: 0;
+        }
+
+        /* 左侧题目描述 */
+        .container .part1 .left_desc {
+            width: 50%;
+            height: 100%;
+            float: none;
+            overflow-y: auto;
+            background: var(--surface);
+            padding: 32px;
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .container .part1 .left_desc::-webkit-scrollbar {
+            width: 8px;
+        }
+        .container .part1 .left_desc::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .container .part1 .left_desc::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .container .part1 .left_desc::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        .container .part1 .left_desc h3 {
+            padding: 0;
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text);
+            border-bottom: 2px solid var(--border);
+            padding-bottom: 16px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            line-height: 1.4;
+        }
+
+        .container .part1 .left_desc h3 #number {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, var(--primary), #3b82f6);
+            color: white;
+            font-size: 0.85rem;
+            font-weight: 700;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-family: 'SF Mono', Monaco, monospace;
+            letter-spacing: -0.3px;
+            box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
+        }
+
+        .container .part1 .left_desc pre {
+            padding: 0;
+            margin-top: 0;
+            font-size: 15px;
+            line-height: 1.8;
+            color: var(--text-secondary);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            flex: 1;
+        }
+
+        .container .part1 .left_desc pre code {
+            font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+            background: #f1f5f9;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.9em;
+            color: var(--primary-dark);
+        }
+
+        /* 右侧代码编辑器 */
+        .container .part1 .right_code {
+            width: 50%;
+            height: 100%;
+            float: none;
+            background: #1d1f21;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            transition: box-shadow 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* 编辑器聚焦时蓝色辉光 */
+        .container .part1 .right_code:focus-within {
+            box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.25), 0 0 0 3px rgba(96, 165, 250, 0.08);
+            z-index: 10;
+        }
+
+        /* 编辑器标题栏 */
+        .container .part1 .right_code::before {
+            content: '代码编辑器 (ACE)';
+            display: block;
+            padding: 10px 16px;
+            background: #161719;
+            color: #6b7280;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            border-bottom: 1px solid #2a2d30;
+            flex-shrink: 0;
+        }
+
+        .container .part1 .right_code .ace_editor {
+            height: 100% !important;
+            width: 100% !important;
+            flex: 1;
+        }
+
+        /* ========== ACE 编辑器深度定制 ========== */
+        .ace_editor {
+            font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', Monaco, 'Cascadia Code', 'Consolas', monospace !important;
+            font-size: 15px !important;
+            line-height: 1.6 !important;
+        }
+
+        /* 光标 - 主题蓝 */
+        .ace_cursor {
+            border-left: 2px solid #60a5fa !important;
+        }
+
+        /* 选中高亮 - 主题蓝半透明 */
+        .ace_selection {
+            background: rgba(96, 165, 250, 0.25) !important;
+        }
+
+        /* 当前行 - 极淡的高亮 */
+        .ace_marker-layer .ace_active-line {
+            background: rgba(255, 255, 255, 0.035) !important;
+        }
+
+        /* 行号栏 - 与编辑器背景略微区分 */
+        .ace_gutter {
+            background: #181a1c !important;
+            color: #4b4f55 !important;
+            border-right: 1px solid #2a2d30 !important;
+        }
+
+        /* 当前行号高亮 */
+        .ace_gutter-active-line {
+            background: rgba(255, 255, 255, 0.04) !important;
+        }
+
+        /* ACE 滚动条美化（ACE 使用 div 模拟滚动条） */
+        .ace_scrollbar.ace_scrollbar-v {
+            width: 10px !important;
+        }
+        .ace_scrollbar.ace_scrollbar-v .ace_scrollbar-inner {
+            background: #3f3f46 !important;
+            border-radius: 5px !important;
+            width: 6px !important;
+            left: 2px !important;
+            transition: background 0.2s ease;
+        }
+        .ace_scrollbar.ace_scrollbar-v .ace_scrollbar-inner:hover {
+            background: #52525b !important;
+        }
+        .ace_scrollbar.ace_scrollbar-h {
+            height: 10px !important;
+        }
+        .ace_scrollbar.ace_scrollbar-h .ace_scrollbar-inner {
+            background: #3f3f46 !important;
+            border-radius: 5px !important;
+            height: 6px !important;
+            top: 2px !important;
+            transition: background 0.2s ease;
+        }
+        .ace_scrollbar.ace_scrollbar-h .ace_scrollbar-inner:hover {
+            background: #52525b !important;
+        }
+
+        /* ========== 底部提交区域 ========== */
+        .container .part2 {
+            width: 100%;
+            overflow: hidden;
+            flex-shrink: 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 32px;
+            background: var(--surface);
+            border-top: 1px solid var(--border);
+            box-shadow: 0 -4px 12px rgba(0,0,0,0.03);
+            gap: 24px;
+            min-height: 80px;
+        }
+
+        .container .part2 .result {
+            width: auto;
+            float: none;
+            flex: 1;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+            gap: 8px;
+            min-height: 48px;
+        }
+
+        .container .part2 .result p {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text);
+            margin: 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .container .part2 .result p::before {
+            content: '';
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--primary);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .container .part2 .result pre {
+            font-size: 13px;
+            font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+            background: #f8fafc;
+            padding: 10px 14px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+            color: var(--text);
+            max-height: 120px;
+            overflow: auto;
+            width: 100%;
+            margin: 0;
+            line-height: 1.5;
+        }
+
+        .container .part2 .result pre:empty {
+            display: none;
+        }
+
+        .container .part2 .btn-submit {
+            width: auto;
+            min-width: 130px;
+            height: 48px;
+            font-size: 15px;
+            font-weight: 600;
+            float: none;
+            background: linear-gradient(135deg, var(--success), #059669);
+            color: #fff;
+            border: none;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            margin: 0;
+            padding: 0 28px;
+            letter-spacing: 0.3px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .container .part2 .btn-submit::after {
+            content: '➤';
+            margin-left: 6px;
+            transition: transform 0.3s;
+            display: inline-block;
+        }
+
+        .container .part2 .btn-submit:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(16, 185, 129, 0.45);
+            color: #fff;
+            background: linear-gradient(135deg, #059669, #047857);
+        }
+
+        .container .part2 .btn-submit:hover::after {
+            transform: translateX(4px);
+        }
+
+        .container .part2 .btn-submit:active {
+            transform: translateY(0);
+        }
+
+        .container .part2 button:hover {
+            color: #fff;
+        }
+
+        /* ========== 响应式 ========== */
+        @media (max-width: 768px) {
+            .container .navbar {
+                height: 56px;
+            }
+
+            .container .navbar a {
+                line-height: 56px;
+                padding: 0 12px;
+                font-size: 13px;
+                min-width: 60px;
+            }
+
+            .container .navbar .login {
+                margin-right: 12px;
+                height: 36px;
+                line-height: 36px;
+                padding: 0 16px;
+                font-size: 13px;
+            }
+
+            .container .part1 {
+                flex-direction: column;
+            }
+
+            .container .part1 .left_desc,
+            .container .part1 .right_code {
+                width: 100%;
+                height: 50%;
+            }
+
+            .container .part1 .left_desc {
+                padding: 20px;
+                border-right: none;
+                border-bottom: 1px solid var(--border);
+            }
+
+            .container .part1 .left_desc h3 {
+                font-size: 1.2rem;
+            }
+
+            .container .part2 {
+                padding: 12px 16px;
+                gap: 12px;
+            }
+
+            .container .part2 .btn-submit {
+                min-width: 100px;
+                height: 42px;
+                padding: 0 20px;
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <!-- 导航栏， 功能不实现-->
+        <div class="navbar">
+            <a href="/">首页</a>
+            <a href="/all_questions">题库</a>
+            <a href="#">竞赛</a>
+            <a href="#">讨论</a>
+            <a href="#">求职</a>
+            <a class="login" href="#">登录</a>
+        </div>
+        <!-- 左右呈现，题目描述和预设代码 -->
+        <div class="part1">
+            <div class="left_desc">
+                <h3><span id="number">{{number}}</span>.{{title}}_{{star}}</h3>
+                <pre>{{desc}}</pre>
+            </div>
+            <div class="right_code">
+                <pre id="code" class="ace_editor"><textarea class="ace_text-input">{{pre_code}}</textarea></pre>
+            </div>
+        </div>
+        <!-- 提交并且得到结果，并显示 -->
+        <div class="part2">
+            <div class="result"></div>
+            <button class="btn-submit" onclick="submit()">提交代码</button>
+        </div>
+    </div>
+    <script>
+        // 初始化对象
+        editor = ace.edit("code");
+
+        // 主题：现代深蓝灰 tomorrow_night，与页面蓝白主题更协调
+        editor.setTheme("ace/theme/tomorrow_night");
+        editor.session.setMode("ace/mode/c_cpp");
+
+        // 丝滑体验配置
+        editor.setOptions({
+            fontSize: 15,
+            fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Monaco, 'Cascadia Code', 'Consolas', monospace",
+            animatedScroll: true,
+            scrollPastEnd: 0.5,
+            wrap: true,
+            showPrintMargin: false,
+            highlightActiveLine: true,
+            highlightSelectedWord: true,
+            enableBasicAutocompletion: true,
+            enableSnippets: true,
+            enableLiveAutocompletion: true
+        });
+
+        // 设置默认制表符大小
+        editor.getSession().setTabSize(4);
+
+        // 设置只读（true时只读，用于展示代码）
+        editor.setReadOnly(false);
+
+        // 内容区呼吸边距，代码不贴边
+        editor.renderer.setScrollMargin(14, 14, 0, 0);
+
+        function submit(){
+            var code = editor.getSession().getValue();
+            var number = $(".container .part1 .left_desc h3 #number").text();
+            var judge_url = "/judge/" + number;
+            $.ajax({
+                method: 'Post',
+                url: judge_url,
+                dataType: 'json',
+                contentType: 'application/json;charset=utf-8',
+                data: JSON.stringify({
+                    'code':code,
+                    'input': ''
+                }),
+                success: function(data){
+                    show_result(data);
+                }
+            });
+            function show_result(data)
+            {
+                var result_div = $(".container .part2 .result");
+                result_div.empty();
+                var _status = data.status;
+                var _reason = data.reason;
+
+                var reason_lable = $( "<p>",{
+                       text: _reason
+                });
+                reason_lable.appendTo(result_div);
+
+                if(status == 0){
+                    var _stdout = data.stdout;
+                    var _stderr = data.stderr;
+
+                    var stdout_lable = $("<pre>", {
+                        text: _stdout
+                    });
+
+                    var stderr_lable = $("<pre>", {
+                        text: _stderr
+                    })
+
+                    stdout_lable.appendTo(result_div);
+                    stderr_lable.appendTo(result_div);
+                }
+                else{
+                    // 编译运行出错,do nothing
+                }
+            }
+        }
+    </script>
+</body>
+
+</html>

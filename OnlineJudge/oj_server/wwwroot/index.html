@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>这是我的个人OJ系统</title>
+    <style>
+        /* ========== CSS 变量系统 ========== */
+        :root {
+            --primary: #2563eb;
+            --primary-dark: #1d4ed8;
+            --success: #10b981;
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --text: #1e293b;
+            --text-secondary: #64748b;
+            --border: #e2e8f0;
+            --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            --shadow-lg: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+            --radius: 16px;
+        }
+
+        * {
+            margin: 0px;
+            padding: 0px;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 30%, #f8fafc 70%, #f0fdf4 100%);
+            color: var(--text);
+            overflow-x: hidden;
+        }
+
+        /* ========== 背景装饰光晕 ========== */
+        body::before {
+            content: '';
+            position: fixed;
+            top: -20%;
+            right: -10%;
+            width: 700px;
+            height: 700px;
+            background: radial-gradient(circle, rgba(37, 99, 235, 0.1) 0%, transparent 65%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 0;
+            animation: float 8s ease-in-out infinite;
+        }
+
+        body::after {
+            content: '';
+            position: fixed;
+            bottom: -15%;
+            left: -10%;
+            width: 500px;
+            height: 500px;
+            background: radial-gradient(circle, rgba(16, 185, 129, 0.08) 0%, transparent 65%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 0;
+            animation: float 10s ease-in-out infinite reverse;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(-20px, 20px) scale(1.05); }
+        }
+
+        /* ========== 容器 Flex 布局 ========== */
+        .container {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* ========== 导航栏（与题库/题目页统一风格） ========== */
+        .container .navbar {
+            width: 100%;
+            height: 64px;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            overflow: hidden;
+            flex-shrink: 0;
+            box-shadow: var(--shadow-lg);
+            position: relative;
+            z-index: 100;
+        }
+
+        .container .navbar a {
+            display: inline-block;
+            width: auto;
+            min-width: 80px;
+            padding: 0 20px;
+            color: #cbd5e1;
+            font-size: 15px;
+            font-weight: 500;
+            line-height: 64px;
+            text-decoration: none;
+            text-align: center;
+            position: relative;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            letter-spacing: 0.3px;
+        }
+
+        .container .navbar a::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--primary), #60a5fa);
+            transition: all 0.3s ease;
+            transform: translateX(-50%);
+            border-radius: 2px 2px 0 0;
+        }
+
+        .container .navbar a:hover {
+            background: transparent;
+            color: #ffffff;
+        }
+
+        .container .navbar a:hover::after {
+            width: 60%;
+        }
+
+        .container .navbar .login {
+            float: right;
+            margin: 12px 24px 12px 0;
+            line-height: 40px;
+            background: linear-gradient(135deg, var(--primary), #3b82f6);
+            color: white !important;
+            border-radius: 20px;
+            height: 40px;
+            min-width: 80px;
+            padding: 0 24px;
+            font-weight: 600;
+            box-shadow: 0 4px 14px 0 rgba(37, 99, 235, 0.39);
+            transition: all 0.3s ease;
+        }
+
+        .container .navbar .login::after {
+            display: none;
+        }
+
+        .container .navbar .login:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.23);
+            background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+        }
+
+        /* ========== 内容区域 ========== */
+        .container .content {
+            width: 800px;
+            max-width: 92%;
+            margin: auto;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            padding: 64px 56px;
+            border-radius: 24px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.6) inset;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            position: relative;
+            overflow: hidden;
+            animation: fadeInUp 0.9s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* 卡片顶部装饰线 */
+        .container .content::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, var(--primary), #60a5fa, var(--success));
+            border-radius: 24px 24px 0 0;
+        }
+
+        /* 卡片内装饰图标 */
+        .container .content::after {
+            content: '</>';
+            position: absolute;
+            top: 24px;
+            right: 28px;
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: var(--primary);
+            opacity: 0.15;
+            letter-spacing: 2px;
+            user-select: none;
+        }
+
+        .container .content .font_ {
+            display: block;
+            margin-top: 0px;
+            text-decoration: none;
+        }
+
+        /* 主标题 */
+        .container .content h1.font_ {
+            font-size: 3rem;
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: -0.03em;
+            margin-bottom: 20px;
+            background: linear-gradient(135deg, #0f172a 0%, var(--primary) 50%, var(--success) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            animation: fadeInUp 0.9s cubic-bezier(0.4, 0, 0.2, 1) 0.15s both;
+        }
+
+        /* 副标题 */
+        .container .content p.font_ {
+            font-size: 1.25rem;
+            color: var(--text-secondary);
+            font-weight: 400;
+            line-height: 1.7;
+            margin-bottom: 40px;
+            animation: fadeInUp 0.9s cubic-bezier(0.4, 0, 0.2, 1) 0.3s both;
+        }
+
+        /* CTA 按钮 */
+        .container .content a.font_ {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            width: auto;
+            padding: 18px 44px;
+            background: linear-gradient(135deg, var(--primary), #3b82f6);
+            color: white;
+            font-size: 1.15rem;
+            font-weight: 600;
+            border-radius: 50px;
+            box-shadow: 0 10px 30px rgba(37, 99, 235, 0.3), 0 0 0 1px rgba(255,255,255,0.2) inset;
+            transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            animation: fadeInUp 0.9s cubic-bezier(0.4, 0, 0.2, 1) 0.45s both;
+            position: relative;
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        /* 按钮光扫效果 */
+        .container .content a.font_::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+            transition: left 0.6s;
+        }
+
+        .container .content a.font_::after {
+            content: '→';
+            transition: transform 0.3s ease;
+            display: inline-block;
+            font-size: 1.2rem;
+        }
+
+        .container .content a.font_:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 20px 40px rgba(37, 99, 235, 0.35), 0 0 0 1px rgba(255,255,255,0.2) inset;
+            background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+        }
+
+        .container .content a.font_:hover::before {
+            left: 100%;
+        }
+
+        .container .content a.font_:hover::after {
+            transform: translateX(6px);
+        }
+
+        .container .content a.font_:active {
+            transform: translateY(-1px);
+        }
+
+        /* ========== 动画 ========== */
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* ========== 响应式 ========== */
+        @media (max-width: 768px) {
+            .container .navbar {
+                height: 56px;
+            }
+
+            .container .navbar a {
+                line-height: 56px;
+                padding: 0 12px;
+                font-size: 13px;
+                min-width: 60px;
+            }
+
+            .container .navbar .login {
+                margin: 10px 12px 10px 0;
+                height: 36px;
+                line-height: 36px;
+                padding: 0 16px;
+                font-size: 13px;
+            }
+
+            .container .content {
+                padding: 44px 28px;
+                border-radius: 20px;
+            }
+
+            .container .content::after {
+                display: none;
+            }
+
+            .container .content h1.font_ {
+                font-size: 2rem;
+            }
+
+            .container .content p.font_ {
+                font-size: 1.05rem;
+                margin-bottom: 32px;
+            }
+
+            .container .content a.font_ {
+                padding: 16px 36px;
+                font-size: 1rem;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <!-- 导航栏， 功能不实现-->
+        <div class="navbar">
+            <a href="/">首页</a>
+            <a href="/all_questions">题库</a>
+            <a href="#">竞赛</a>
+            <a href="#">讨论</a>
+            <a href="#">求职</a>
+            <a class="login" href="#">登录</a>
+        </div>
+        <!-- 网页的内容 -->
+        <div class="content">
+            <h1 class="font_">欢迎来到我的OnlineJudge平台</h1>
+            <p class="font_">这个我个人独立开发的一个在线OJ平台</p>
+            <a class="font_" href="/all_questions">点击我开始编程啦!</a>
+        </div>
+    </div>
+</body>
+
+</html>
