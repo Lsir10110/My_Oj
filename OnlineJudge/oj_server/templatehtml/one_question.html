@@ -37,8 +37,12 @@
             box-sizing: border-box;
         }
 
+<<<<<<< HEAD
         html,
         body {
+=======
+        html, body {
+>>>>>>> origin/master
             width: 100%;
             height: 100%;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -159,16 +163,25 @@
         .container .part1 .left_desc::-webkit-scrollbar {
             width: 8px;
         }
+<<<<<<< HEAD
 
         .container .part1 .left_desc::-webkit-scrollbar-track {
             background: transparent;
         }
 
+=======
+        .container .part1 .left_desc::-webkit-scrollbar-track {
+            background: transparent;
+        }
+>>>>>>> origin/master
         .container .part1 .left_desc::-webkit-scrollbar-thumb {
             background: #cbd5e1;
             border-radius: 4px;
         }
+<<<<<<< HEAD
 
+=======
+>>>>>>> origin/master
         .container .part1 .left_desc::-webkit-scrollbar-thumb:hover {
             background: #94a3b8;
         }
@@ -301,7 +314,10 @@
         .ace_scrollbar.ace_scrollbar-v {
             width: 10px !important;
         }
+<<<<<<< HEAD
 
+=======
+>>>>>>> origin/master
         .ace_scrollbar.ace_scrollbar-v .ace_scrollbar-inner {
             background: #3f3f46 !important;
             border-radius: 5px !important;
@@ -309,6 +325,7 @@
             left: 2px !important;
             transition: background 0.2s ease;
         }
+<<<<<<< HEAD
 
         .ace_scrollbar.ace_scrollbar-v .ace_scrollbar-inner:hover {
             background: #52525b !important;
@@ -318,6 +335,14 @@
             height: 10px !important;
         }
 
+=======
+        .ace_scrollbar.ace_scrollbar-v .ace_scrollbar-inner:hover {
+            background: #52525b !important;
+        }
+        .ace_scrollbar.ace_scrollbar-h {
+            height: 10px !important;
+        }
+>>>>>>> origin/master
         .ace_scrollbar.ace_scrollbar-h .ace_scrollbar-inner {
             background: #3f3f46 !important;
             border-radius: 5px !important;
@@ -325,7 +350,10 @@
             top: 2px !important;
             transition: background 0.2s ease;
         }
+<<<<<<< HEAD
 
+=======
+>>>>>>> origin/master
         .ace_scrollbar.ace_scrollbar-h .ace_scrollbar-inner:hover {
             background: #52525b !important;
         }
@@ -341,7 +369,11 @@
             padding: 16px 32px;
             background: var(--surface);
             border-top: 1px solid var(--border);
+<<<<<<< HEAD
             box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.03);
+=======
+            box-shadow: 0 -4px 12px rgba(0,0,0,0.03);
+>>>>>>> origin/master
             gap: 24px;
             min-height: 80px;
         }
@@ -380,6 +412,7 @@
         }
 
         @keyframes pulse {
+<<<<<<< HEAD
 
             0%,
             100% {
@@ -389,6 +422,10 @@
             50% {
                 opacity: 0.5;
             }
+=======
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+>>>>>>> origin/master
         }
 
         .container .part2 .result pre {
@@ -522,7 +559,11 @@
             <a href="#">竞赛</a>
             <a href="#">讨论</a>
             <a href="#">求职</a>
+<<<<<<< HEAD
             <a class="login" id="login_entry" href="/login.html">登录</a>
+=======
+            <a class="login" href="#">登录</a>
+>>>>>>> origin/master
         </div>
         <!-- 左右呈现，题目描述和预设代码 -->
         <div class="part1">
@@ -572,7 +613,11 @@
         // 内容区呼吸边距，代码不贴边
         editor.renderer.setScrollMargin(14, 14, 0, 0);
 
+<<<<<<< HEAD
         function submit() {
+=======
+        function submit(){
+>>>>>>> origin/master
             var code = editor.getSession().getValue();
             var number = $(".container .part1 .left_desc h3 #number").text();
             var judge_url = "/judge/" + number;
@@ -582,6 +627,7 @@
                 dataType: 'json',
                 contentType: 'application/json;charset=utf-8',
                 data: JSON.stringify({
+<<<<<<< HEAD
                     'code': code,
                     'input': ''
                 }),
@@ -598,17 +644,37 @@
                 }
             });
             function show_result(data) {
+=======
+                    'code':code,
+                    'input': ''
+                }),
+                success: function(data){
+                    show_result(data);
+                }
+            });
+            function show_result(data)
+            {
+>>>>>>> origin/master
                 var result_div = $(".container .part2 .result");
                 result_div.empty();
                 var _status = data.status;
                 var _reason = data.reason;
 
+<<<<<<< HEAD
                 var reason_lable = $("<p>", {
                     text: _reason
                 });
                 reason_lable.appendTo(result_div);
 
                 if (status == 0) {
+=======
+                var reason_lable = $( "<p>",{
+                       text: _reason
+                });
+                reason_lable.appendTo(result_div);
+
+                if(status == 0){
+>>>>>>> origin/master
                     var _stdout = data.stdout;
                     var _stderr = data.stderr;
 
@@ -623,11 +689,16 @@
                     stdout_lable.appendTo(result_div);
                     stderr_lable.appendTo(result_div);
                 }
+<<<<<<< HEAD
                 else {
+=======
+                else{
+>>>>>>> origin/master
                     // 编译运行出错,do nothing
                 }
             }
         }
+<<<<<<< HEAD
 
         // 已登录则把"登录"按钮换成用户名，点击即退出
         $.get('/me').done(function (data) {
@@ -638,6 +709,9 @@
     </script>
     <script>window.NAVBAR_QUIET = true;</script>
     <script src="/navbar.js"></script>
+=======
+    </script>
+>>>>>>> origin/master
 </body>
 
 </html>
