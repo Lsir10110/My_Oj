@@ -1,0 +1,82 @@
+// wwwroot/navbar.js
+// 三页共用的导航栏登录态渲染：
+//   普通模式（首页/题库页）：点击用户名 → 下方弹出下拉菜单（退出登录）
+//   安静模式（题目作答页）：仅显示用户名标识，不可点击、无下拉
+// 用法（放在 </body> 前，jQuery 之后）：
+//   <script>window.NAVBAR_QUIET = true;</script>   ← 仅题目作答页需要这一行
+//   <script src="/navbar.js"></script>
+(function () {
+    // 注入下拉菜单样式（避免改动各页面 CSS）
+    var css = '' +
+        '.user-menu{position:fixed;z-index:1001;min-width:150px;background:#fff;' +
+        'border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 12px 30px rgba(15,23,42,.15);' +
+        'padding:6px;animation:umFade .18s ease-out;}' +
+        '.user-menu .um-head{padding:8px 14px;border-bottom:1px solid #e2e8f0;margin-bottom:6px;' +
+        'font-size:12px;color:#64748b;word-break:break-all;}' +
+        '.user-menu a{display:block;line-height:40px;padding:0 14px;border-radius:7px;' +
+        'color:#1e293b!important;font-size:14px;font-weight:500;text-decoration:none;}' +
+        '.user-menu a:hover{background:#f1f5f9;color:#ef4444!important;}' +
+        '.user-menu a.um-quit::before{content:"⏻";margin-right:8px;}' +
+        '@keyframes umFade{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}';
+    var style = document.createElement('style');
+    style.textContent = css;
+    document.head.appendChild(style);
+
+    var menu = null;
+
+    function closeMenu() {
+        if (menu) {
+            menu.remove();
+            menu = null;
+            $(document).off('click.um keydown.um');
+        }
+    }
+
+    function openMenu($entry, fullName) {
+        closeMenu();
+        var r = $entry[0].getBoundingClientRect();
+        menu = $('<div class="user-menu">' +
+                 '<div class="um-head">当前用户：' + fullName + '</div>' +
+                 '<a class="um-quit" href="/logout">退出登录</a>' +
+                 '</div>');
+        $('body').append(menu);
+        // 菜单贴在按钮正下方、右对齐（导航栏是 fixed 的，按钮位置固定，这样算一次即可）
+        menu.css({
+            top: r.bottom + 8,
+            right: window.innerWidth - r.right
+        });
+        // 点击空白处 / 按 Esc 关闭（下一帧再绑，避免本次点击立即触发关闭）
+        setTimeout(function () {
+            $(document).on('click.um keydown.um', function (e) {
+                if (e.type === 'click' || e.key === 'Escape') closeMenu();
+            });
+        }, 0);
+    }
+
+    $(function () {
+        $.get('/me').done(function (data) {
+            if (data.code !== 0) return; // 未登录：保持"登录"按钮不动
+            var fullName = data.data.username;
+            var shortName = fullName.length > 6 ? fullName.slice(0, 6) + '…' : fullName;
+            var $entry = $('#login_entry');
+            if ($entry.length === 0) return;
+
+            $entry.text(shortName).attr('title', '当前用户：' + fullName)
+                  .attr('href', 'javascript:void(0)');
+
+            if (window.NAVBAR_QUIET) {
+                // 作答页：纯标识，不可点击
+                $entry.css('cursor', 'default')
+                      .on('click', function (e) { e.preventDefault(); });
+                return;
+            }
+
+            // 普通页：点击弹出/收起下拉菜单
+            $entry.on('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                menu ? closeMenu() : openMenu($entry, fullName);
+            });
+        });
+    });
+})();

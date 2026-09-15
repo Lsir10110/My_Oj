@@ -1,0 +1,55 @@
+#pragma once
+#include <iostream>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include "../comm/Util.hpp"
+#include "../comm/Log.hpp"
+namespace ns_compiler
+{
+    using namespace ns_log;
+    using namespace ns_util;
+    class compiler
+    {
+    public:
+        compiler() {}
+        static bool Compile(std::string &file_name)
+        {
+            int pid = fork();
+            if (pid < 0)
+            {
+                LOG(ERROR) << "内部错误，创建子进程失败" << "\n";
+                return false;
+            }
+            else if (pid == 0)
+            {
+                umask(0);
+                int _stderr = open(PathUtil::CompileError(file_name).c_str(), O_CREAT | O_WRONLY, 0644);
+                if (_stderr < 0)
+                {
+                    LOG(WARNING) << "没有成功生成stderr文件" << "\n";
+                    exit(1);
+                }
+                dup2(_stderr, 2);
+
+                execlp("g++", "g++", "-o", PathUtil::Exe(file_name).c_str(),
+                       PathUtil::Src(file_name).c_str(), "-D", "COMPILER_ONLINE", "-std=c++11", nullptr);
+                LOG(ERROR) << "g++程序替换失败，可能是参数错误" << "\n";
+                exit(2);
+            }
+            else
+            {
+                int n = waitpid(pid, nullptr, 0);
+                if (FileUtil::IsFileExists(PathUtil::Exe(file_name)))
+                {
+                    LOG(INFO) << "编译成功" << "\n";
+                    return true;
+                }
+                LOG(ERROR) << "编译失败，没有正确生成可执行程序" << "\n";
+                return false;
+            }
+        }
+        ~compiler() {}
+    };
+}
