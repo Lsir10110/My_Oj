@@ -4,6 +4,9 @@
 > 基线版本：master `b652387`（`comm/CryptoUtil.hpp`、`comm/JwtUtil.hpp`、`oj_server/user_model.hpp`、`.vscode/settings.json` 有未提交改动）
 > 核心约束：**一次只加一个小模块**，单步改动面 ≤ 2~4 个文件、≤ 150 行，不新增独立服务、不改动 `comm / compile_server / oj_server` 三模块分层、不重写已有代码。
 >
+> **版本控制**：从 S7 起，每完成一个模块就提交一次并推送到 `git@gitee.com:lsir0206/my-oj.git`（`master`）。
+> 已提交：`68bf5c5` = S1–S6，`d6453a5` = S7。仓库根是 `/home/lsir/MyOnlineJudge`（`OnlineJudge` 是其子目录）。
+
 > **进度**：S0（切库 `l_oj`）、S1（判题链路清障）、S2（结论规范化）、S3（提交落库）、S4（列表页）、S4.1（判题结论修正：退出码没传出来导致全判 AC）、S5（详情页 `/submission/{id}`）、S6（stdin 通路）、S7（ACM 模式 + 逐组比对，第 13 题试点）全部完成；`test/judge_regression.sh` 36 项断言全绿（带 `--offline` 38 项），改动细节与踩坑记录见 [`DEVLOG.md`](DEVLOG.md)；下一步 S8（compile_server 一次编译多次运行）。
 
 ---
