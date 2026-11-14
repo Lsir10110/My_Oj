@@ -21,6 +21,8 @@ namespace ns_model
         std::string desc;
         std::string hander;
         std::string tail;
+        // 判题模式：func（函数式，默认，尾部拼 tail.cpp 里的测试）/ acm（程序式，读 stdin、比标准输出）
+        std::string mode;
     };
     const std::string question_list = "./questions/questions.list";
     const std::string questions_path = "./questions/";
@@ -44,18 +46,20 @@ namespace ns_model
             {
                 std::vector<std::string> tokens;
                 StringUtil::SplitString(line, &tokens, " ");
-                if (tokens.size() != 5)
+                // 前 5 列必填，第 6 列 mode 可选（不写就是 func，老题库文件不用动）
+                if (tokens.size() < 5)
                 {
                     LOG(WARNING) << "加载部分题目失败，请检查文件格式\n";
                     continue;
                 }
-                // 1 判断回文数 简单 1 30000
+                // 1 判断回文数 简单 1 30000 [func|acm]
                 Question q;
                 q.number = tokens[0];
                 q.title = tokens[1];
                 q.star = tokens[2];
                 q.cpu_limit = atoi(tokens[3].c_str());
                 q.mem_limit = atoi(tokens[4].c_str());
+                q.mode = (tokens.size() >= 6) ? tokens[5] : "func";
                 std::string path = questions_path + q.number + "/";
                 FileUtil::ReadFile(path + "desc.txt", &(q.desc), true);
                 FileUtil::ReadFile(path + "header.cpp", &(q.hander), true);

@@ -128,6 +128,20 @@ w("xss.json", head % body % "        // <script>alert(1)</script>\n"
 w("big.json", head % body % "        for (int i = 0; i < 20000; i++) cout << \"测\";\n"
                             "        return false;")
 open(out + "/notjson.txt", "w").write("this is not json")
+
+# ---- ACM 模式（第 13 题 A+B）----
+# 这一组是"完整程序 + 读 stdin + 比标准输出"，跟函数式的代码形状完全不同
+acm_acm = "#include <iostream>\nusing namespace std;\n" \
+          "int main(){long long a=0,b=0;cin>>a>>b;cout<<a+b<<endl;return 0;}\n"
+w("acm_ac.json", acm_acm)
+w("acm_wa.json", acm_acm.replace("a+b", "a-b"))
+w("acm_ce.json", "#include <iostream>\nint main(){ this_is_not_cpp }\n")
+w("acm_tle.json", "int main(){ while(true){} }\n")
+# 退出码 1：函数式里约定是 WA，ACM 下没有这个约定，应算 RE
+w("acm_exit1.json", acm_acm.replace("return 0;", "return 1;"))
+# 行尾空格 + 末尾多个空行，应该被抹平后判 AC
+w("acm_ws.json", "#include <iostream>\nusing namespace std;\n"
+                 "int main(){long long a=0,b=0;cin>>a>>b;cout<<a+b<<\"   \"<<endl<<endl<<endl;return 0;}\n")
 PY
 
 # ---------- 3. 判题结果矩阵 ----------
@@ -303,7 +317,36 @@ if [ "${1:-}" = "--offline" ]; then
     fi
 fi
 
-# ---------- 8. 汇总 ----------
+# ---------- 8. ACM 模式（第 13 题试点）----------
+echo "== 8. ACM 模式 =="
+if curl -s "$OJ/all_questions" | grep -q "A+B问题"; then ok "题库里能看到 ACM 试点的第 13 题"; else
+    bad "题库里没有 A+B问题"
+fi
+if curl -s "$OJ/question/13" | grep -q "ACM 模式"; then ok "题目页标明了 ACM 模式"; else
+    bad "题目页没有 ACM 模式说明"
+fi
+check "ACM 全部通过"   13 "$TMPD/acm_ac.json" AC  0
+check "ACM 答案错误"   13 "$TMPD/acm_wa.json" WA  1
+check "ACM 编译错误"   13 "$TMPD/acm_ce.json" CE  -3
+check "ACM 运行超时"   13 "$TMPD/acm_tle.json" TLE 152
+check "ACM 退出码 1"   13 "$TMPD/acm_exit1.json" RE 1
+check "ACM 行尾空白"   13 "$TMPD/acm_ws.json"  AC 0
+
+# WA 的返回里应该带回"你的输出 / 期望输出"，方便用户自己对
+acm_diff=$(curl -s -m 30 -X POST "$OJ/judge/13" -b "$COOKIE" \
+           -H 'Content-Type: application/json' --data-binary "@$TMPD/acm_wa.json" \
+           | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["verdict"], "第 1 组" in d["reason"], "期望输出" in d["stdout"])')
+if [ "$acm_diff" = "WA True True" ]; then ok "ACM 答案错误时带回第几组 + 输出对比"; else
+    bad "ACM 答案错误详情 期望 'WA True True'，实际 $acm_diff"
+fi
+
+# ACM 的提交也要落库，且能按题号查出来
+acm_rows=$(sql "select count(*) from submission where question_number='13'")
+if [ "$acm_rows" -ge 7 ]; then ok "ACM 提交已落库（$acm_rows 条）"; else
+    bad "ACM 提交落库条数不足，实际 $acm_rows"
+fi
+
+# ---------- 9. 汇总 ----------
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] && echo "  结果：全部通过" || echo "  结果：有失败用例，请查看上面的 [FAIL] 行"
