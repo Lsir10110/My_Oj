@@ -285,7 +285,8 @@ namespace ns_control
         }
         // 构造一条判题结果，字段与 compile_server 的正常返回保持一致（前端只需要认得这 5 个字段）
         static std::string MakeResult(int status, const std::string &verdict, const std::string &reason,
-                                      const std::string &stdout_s, const std::string &stderr_s)
+                                      const std::string &stdout_s, const std::string &stderr_s,
+                                      int time_ms = 0, int memory_kb = 0)
         {
             Json::Value value;
             value["status"] = status;
@@ -293,6 +294,9 @@ namespace ns_control
             value["stdout"] = stdout_s;
             value["stderr"] = stderr_s;
             value["verdict"] = verdict;
+            // S9：只有真的跑过才有值；编译错误、判题机不可用这类一律是 0
+            value["time"] = time_ms;
+            value["memory"] = memory_kb;
             Json::StreamWriterBuilder builder;
             builder["emitUTF8"] = true;
             builder["indentation"] = "";
@@ -314,6 +318,10 @@ namespace ns_control
                 return MakeJudgeError(-2, "判题机返回了无法解析的结果");
             }
             value["verdict"] = ToVerdict(value.get("status", -2).asInt());
+            if (!value.isMember("time"))
+                value["time"] = 0;
+            if (!value.isMember("memory"))
+                value["memory"] = 0;
             Json::StreamWriterBuilder builder;
             builder["emitUTF8"] = true;
             builder["indentation"] = "";
@@ -543,13 +551,22 @@ namespace ns_control
                 return;
             }
 
-            // 3. 逐组看结果、比答案
+            // 3. 逐组看结果、比答案。
+            // 耗时/内存取"所有用例里最大的那个"：既是这题的真实开销，也是离超限最近的一组
+            int max_time = 0;
+            int max_mem = 0;
             for (Json::ArrayIndex i = 0; i < results.size(); i++)
             {
                 const Json::Value &r = results[i];
                 const int status = r.get("status", -2).asInt();
                 const std::string got = r.get("stdout", "").asString();
                 const std::string err = r.get("stderr", "").asString();
+                const int case_time = r.get("time", 0).asInt();
+                const int case_mem = r.get("memory", 0).asInt();
+                if (case_time > max_time)
+                    max_time = case_time;
+                if (case_mem > max_mem)
+                    max_mem = case_mem;
 
                 if (status < 0)
                 {
@@ -562,7 +579,7 @@ namespace ns_control
                     *out_json = MakeResult(status, "RE",
                                            "第 " + std::to_string(i + 1) + " 组：程序异常退出（退出码 " +
                                                std::to_string(status) + "）",
-                                           got, err);
+                                           got, err, case_time, case_mem);
                     RecordSubmission(user_id, number, code, q, *out_json);
                     return;
                 }
@@ -572,7 +589,7 @@ namespace ns_control
                     *out_json = MakeResult(status, ToVerdict(status),
                                            "第 " + std::to_string(i + 1) + " 组：" +
                                                r.get("reason", "程序异常退出").asString(),
-                                           got, err);
+                                           got, err, case_time, case_mem);
                     RecordSubmission(user_id, number, code, q, *out_json);
                     return;
                 }
@@ -585,13 +602,14 @@ namespace ns_control
                                              "--- 期望输出 ---\n" + NormalizeOutput(expects[i]) + "\n";
                     *out_json = MakeResult(1, "WA",
                                            "答案错误：第 " + std::to_string(i + 1) + " 组测试用例未通过",
-                                           diff, err);
+                                           diff, err, case_time, case_mem);
                     RecordSubmission(user_id, number, code, q, *out_json);
                     return;
                 }
             }
 
-            *out_json = MakeResult(0, "AC", "答案正确：" + total + " 组测试用例全部通过", "", "");
+            *out_json = MakeResult(0, "AC", "答案正确：" + total + " 组测试用例全部通过", "", "",
+                                   max_time, max_mem);
             RecordSubmission(user_id, number, code, q, *out_json);
         }
 
@@ -617,6 +635,8 @@ namespace ns_control
             s.code = code;
             s.stdout_text = value.get("stdout", "").asString();
             s.stderr_text = value.get("stderr", "").asString();
+            s.time_ms = value.get("time", 0).asInt();
+            s.memory_kb = value.get("memory", 0).asInt();
             long long id = submission_model_.Insert(s);
             if (id > 0)
                 LOG(INFO) << "提交记录已落库，id=" << id << "，verdict=" << s.verdict << "\n";

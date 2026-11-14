@@ -111,7 +111,8 @@ namespace compile_run
             return 0;
         }
         // 运行阶段：喂一组输入跑一次。返回 0 / 信号编号(128+n) / -2 内部错误
-        static int RunOnce(const std::string &file_name, const std::string &input, int cpu_limit, int mem_limit)
+        static int RunOnce(const std::string &file_name, const std::string &input, int cpu_limit, int mem_limit,
+                           int *time_ms = nullptr, int *mem_kb = nullptr)
         {
             // 把这次要喂给程序的输入落盘：run.hpp 会把它 dup2 到子进程的 fd 0。
             // 没传 input 时也要写一个空文件——要保证"文件一定存在"，读 stdin 的程序才有一个确定的 EOF，
@@ -121,17 +122,21 @@ namespace compile_run
                 LOG(ERROR) << "写入标准输入文件失败: " << PathUtil::StdIn(file_name) << "\n";
                 return -2;
             }
-            int run_code = Runner::Run(file_name, cpu_limit, mem_limit);
+            int run_code = Runner::Run(file_name, cpu_limit, mem_limit, time_ms, mem_kb);
             if (run_code < 0)
                 return -2;
             return run_code;
         }
         // 把一次运行的结果打包成一个 JSON 对象（status / reason / stdout / stderr）
-        static Json::Value MakeResultValue(int status_code, const std::string &file_name)
+        static Json::Value MakeResultValue(int status_code, const std::string &file_name,
+                                           int time_ms = 0, int mem_kb = 0)
         {
             Json::Value v;
             v["status"] = status_code;
             v["reason"] = CodeToDesc(status_code, file_name);
+            // 只有真的跑过才有意义：编译失败 / 内部错误时保持 0
+            v["time"] = time_ms;
+            v["memory"] = mem_kb;
             // 只要不是内部错误就把输出带回去：WA/TLE/MLE 的输出对用户排查同样有用
             if (status_code >= 0)
             {
@@ -168,10 +173,12 @@ namespace compile_run
 
             std::string file_name = FileUtil::UniqFileName();
             int status_code = Build(code, file_name);
+            int time_ms = 0;
+            int mem_kb = 0;
             if (status_code == 0)
-                status_code = RunOnce(file_name, input, cpu_limit, mem_limit);
+                status_code = RunOnce(file_name, input, cpu_limit, mem_limit, &time_ms, &mem_kb);
 
-            *out_json = ToJson(MakeResultValue(status_code, file_name));
+            *out_json = ToJson(MakeResultValue(status_code, file_name, time_ms, mem_kb));
             RemoveTempFile(file_name);
         }
         // 新接口：编译一次、按顺序跑 N 组输入（ACM 判题走这条）。
@@ -205,8 +212,10 @@ namespace compile_run
             {
                 for (Json::ArrayIndex i = 0; i < inputs.size(); i++)
                 {
-                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit);
-                    results.append(MakeResultValue(run_code, file_name));
+                    int time_ms = 0;
+                    int mem_kb = 0;
+                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit, &time_ms, &mem_kb);
+                    results.append(MakeResultValue(run_code, file_name, time_ms, mem_kb));
                 }
             }
             out_value["results"] = results;

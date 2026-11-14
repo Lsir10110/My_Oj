@@ -20,6 +20,7 @@
 | S6 | 2026-11-14 | 修通标准输入通路（input -> stdin） | 脚本 26 项断言 | 完成 |
 | S7 | 2026-11-14 | 题目支持 ACM 模式 + 逐组比对（第 13 题试点） | 脚本 36 项断言 | 完成 |
 | S8 | 2026-11-14 | compile_server 编译一次跑多组（`/compile_and_run_batch`） | 脚本 38 项断言 | 完成 |
+| S9 | 2026-11-14 | 时间/内存度量（`wait4` + `rusage`），详情页展示耗时与峰值内存 | 脚本 42 项断言 | 完成 |
 
 ---
 
@@ -977,14 +978,104 @@ for (Json::ArrayIndex i = 0; i < inputs.size(); i++) {
 - 仍是同步请求：N 组用例串行跑，一组 TLE 的题会占住 worker 到超时（S11 队列再解决）；
 - 每组 stdout 都整份返回给 oj_server 再丢弃（只有第一组失败的对比会用到），大输出题会多传数据。
 
-## 12. 下一步（S9）
+## 12. S9 时间 / 内存度量（`wait4` + `rusage`）
 
-S9 做**时间/内存度量**：现在 `verdict` 里的 TLE/MLE 靠"被信号杀死"反推，
-`SIGABRT` 究竟是 `bad_alloc`、用户自己 `abort()` 还是断言失败，分不清；
-实际耗时、峰值内存也没有任何数字，`cpu_limit / mem_limit` 只是用来设 `rlimit`。
+### 为什么做
 
-做法（只动 compile_server 的 `run.hpp` + 结果结构）：把 `waitpid` 换成 `wait4(pid, &status, 0, &ru)`，
-`ru_utime + ru_stime` 作为耗时（毫秒，至少 1ms），`ru_maxrss` 作为峰值内存（KB）；
-在 `/compile_and_run` 和 `/compile_and_run_batch` 的每组结果里**新增** `time` / `memory` 两个字段
-（只加不改，老的调用方不受影响），`oj_server` 落到 `submission` 表新增两列，前端先不动。
+到 S8 为止，判题结论只有"状态码"这一个依据：`TLE` 靠"被 SIGXCPU 杀掉"反推、
+`MLE` 靠"被 SIGABRT 杀掉"反推，实际花了多少 CPU、占了多少内存，一个数字都没有。
+用户看到 TLE 也不知道自己是 1.01s 还是 100s，更没法自己优化。
+
+S9 把这两个数字量出来：`run.hpp` 里把 `waitpid` 换成 `wait4`，一次系统调用同时拿到
+退出状态和 `struct rusage`。
+
+### 改了哪
+
+`compile_server/run.hpp`：
+
+```cpp
+static int Run(const std::string &file_name, int cpu_limit, int mem_limit,
+               int *time_ms = nullptr, int *mem_kb = nullptr)
+...
+struct rusage ru;
+wait4(pid, &status, 0, &ru);
+```
+
+- 时间 = `ru_utime + ru_stime`（**用户态 + 内核态的 CPU 时间**，不是墙钟）；
+- 内存 = `ru_maxrss`（Linux 上单位是 KB）；
+- 两个都是**出参指针**，传 `nullptr` 就不要，老的调用方式不受影响。
+
+`compile_run.hpp`：`RunOnce` 往下透传这两个指针，`MakeResultValue` 多两个参数，
+结果 JSON 里**新增** `time` / `memory` 两个字段（`/compile_and_run` 与 `/compile_and_run_batch` 都有）。
+
+`oj_server` 侧：`MakeResult()` 加 `time_ms / memory_kb` 两个默认参数；
+`RecordSubmission()` 从结果 JSON 里读出来写库；ACM 判题取**所有用例里最大的那个**
+（`max_time / max_mem`），因为那才是这题的真实开销、也是离超限最近的一组。
+
+### 数据库
+
+`dp/003_add_time_memory.sql`（只加列，老数据默认 0）：
+
+```sql
+ALTER TABLE submission
+    ADD COLUMN time_ms INT UNSIGNED NOT NULL DEFAULT 0 AFTER mem_limit,
+    ADD COLUMN memory_kb INT UNSIGNED NOT NULL DEFAULT 0 AFTER time_ms;
+```
+
+`submission_model.hpp` 的 `Insert` / `GetById` 跟着加列（`GetById` 的 `row[]` 下标整体后移两位，
+`code/stdout/stderr/create_time` 从 7/8/9/10 变成 9/10/11/12）。
+
+### 前端
+
+只动了详情页：元信息卡加一行「运行耗时 / 峰值内存」，值形如 `2 ms / 3564 KB`；
+没有真正运行过的记录（CE、判题机不可用）显示 `—`。列表页没动。
+
+**踩到的坑**：模板里 `{{time}}` 已经被"提交时间"占用了，新的运行耗时只能另起名字 `{{runtime}}`，
+否则会把提交时间覆盖成 `2 ms`。
+
+### 一个"本来想改、测完决定不改"的地方
+
+S8 的总结里我说过"S9 可以配合内存数据，把 SIGABRT 判得更准"。实测下来这个想法站不住：
+
+用 `RLIMIT_AS` 限制 30MB，程序 `new char[200MB]` → 进程立刻收到 `SIGABRT`（`bad_alloc` 没被捕获），
+但带回的 `memory` 只有 **3640 KB**——因为这块内存在 `mmap` 阶段就被拒绝，**一个页面都没碰到**，
+`ru_maxrss`（驻留集）自然不会涨。
+
+结论：`ru_maxrss` 量的是"真正用到的物理内存"，不是"申请了多少地址空间"。
+想区分"内存不够 abort" 和"用户自己 abort()"，得靠别的手段（拦截分配失败、读 `/proc/pid/status` 的
+`VmPeak`、或者用 cgroup 的内存峰值）。所以**判定逻辑一个字没改**，`SIGABRT` 仍按 MLE 处理，
+S9 只负责把数字量出来、显示出来。这个限制写在这里，免得下次又绕一圈。
+
+### 怎么测的
+
+直接打 8081，一组三用例：
+
+| 用例 | 期望 | 实测 |
+|---|---|---|
+| 2 亿次加法循环 | 时间长 | `time=243ms memory=3516KB` |
+| `new char[200MB]`（限 30MB） | MLE | `status=134 time=2ms memory=3640KB` |
+| `usleep(500000)` | 墙钟 0.5s、CPU 时间几乎为 0 | `status=0 time=11ms` |
+
+第三条同时证明了"量的是 CPU 时间不是墙钟"。
+
+回归脚本新增第 9 节 4 项：AC 带回 time/memory、落库与返回一致、详情页显示、CE 的耗时为 0。
+总计 **42 项全绿**，`--offline` **44 项**。
+
+### 遗留
+
+- 精度只到毫秒，快程序会显示 `0 ms`，被当成"没运行过"显示成 `—`，暂不区分；
+- 只有 CPU 时间，没有墙钟时间（sleep 类程序显示得特别小，这是对的，但用户可能困惑）；
+- 列表页还没有这两列；
+- 内存只有峰值，没有"哪个用例峰值最高"的标注（ACM 取 max 已足够）。
+
+## 13. 下一步（S10）
+
+S10 是**编译服务加固**，按小步拆成 4 个独立提交，一次只做一件事：
+
+1. `compile_server` 请求体上限（`svr.set_payload_max_length`）+ 拒绝超大代码；
+2. 并发上限：同时处理的判题请求数封顶，超了直接返回"忙"，而不是把机器拖死；
+3. 输出上限：stdout/stderr 读回前先看文件大小，超过阈值就截断并标记；
+4. 鉴权：给 `/compile_and_run*` 加一个共享密钥头，只有 oj_server 能调（现在 8081 对任何人都开放）。
+
+第一步（请求体上限 + 代码大小）改动最小，建议从它开始。
 

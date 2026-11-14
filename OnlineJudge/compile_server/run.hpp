@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <fcntl.h>
+#include <cstring>
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -34,7 +35,11 @@ namespace ns_runner
             mem_rlimit.rlim_cur = mem_limit * 1024; // 单位KB
             setrlimit(RLIMIT_AS, &mem_rlimit);
         }
-        static int Run(const std::string &file_name, int cpu_limit, int mem_limit)
+        // time_ms / mem_kb 是"出参"：调用方传指针就带回去，传 nullptr 就不要。
+        // 时间取的是子进程真正吃掉 CPU 的时间（用户态+内核态），不是墙钟；
+        // 内存取 ru_maxrss，Linux 上单位是 KB。
+        static int Run(const std::string &file_name, int cpu_limit, int mem_limit,
+                       int *time_ms = nullptr, int *mem_kb = nullptr)
         {
             int pid = fork();
             std::string _execute = PathUtil::Exe(file_name);
@@ -77,11 +82,23 @@ namespace ns_runner
                 close(_stderr_fd);
 
                 int status = 0;
-                if (waitpid(pid, &status, 0) < 0)
+                struct rusage ru;
+                memset(&ru, 0, sizeof(ru));
+                // wait4 = waitpid + 附带 rusage：一次系统调用拿到"退出状态"和"资源用量"，
+                // 不用再单独 getrusage(RUSAGE_CHILDREN)（那样还会把别的子进程算进来）
+                if (wait4(pid, &status, 0, &ru) < 0)
                 {
                     LOG(ERROR) << "内部等待子进程失败" << "\n";
                     return -3;
                 }
+                if (time_ms != nullptr)
+                {
+                    long ms = (ru.ru_utime.tv_sec + ru.ru_stime.tv_sec) * 1000 +
+                              (ru.ru_utime.tv_usec + ru.ru_stime.tv_usec) / 1000;
+                    *time_ms = static_cast<int>(ms);
+                }
+                if (mem_kb != nullptr)
+                    *mem_kb = static_cast<int>(ru.ru_maxrss);
                 // 用 shell 的约定统一成"一个数"，调用方只看这个数就知道发生了什么：
                 //   0~127   程序自己的退出码（0 = 正常结束）
                 //   128+n   被信号 n 杀死（如 128+24=152 超时、128+6=134 abort）

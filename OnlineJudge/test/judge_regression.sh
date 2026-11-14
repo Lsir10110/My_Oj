@@ -382,7 +382,42 @@ if [ "$acm_rows" -ge 7 ]; then ok "ACM 提交已落库（$acm_rows 条）"; else
     bad "ACM 提交落库条数不足，实际 $acm_rows"
 fi
 
-# ---------- 9. 汇总 ----------
+# ---------- 9. 耗时 / 内存度量（S9） ----------
+echo "== 9. 耗时 / 内存度量 =="
+resp=$(curl -s -m 30 -X POST "$OJ/judge/1" -b "$COOKIE" -H 'Content-Type: application/json' \
+            --data-binary "@$TMPD/ac.json")
+got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("time",0) > 0, d.get("memory",0) > 0))')
+if [ "$got" = "True|True" ]; then
+    ok "AC 提交带回了耗时与峰值内存"
+else
+    bad "耗时/内存缺失：$got"
+fi
+
+lastid=$(sql "select max(id) from submission")
+row=$(sql "select time_ms, memory_kb from submission where id=$lastid")
+if [ -n "$row" ] && [ "$row" != "0	0" ]; then
+    ok "耗时/内存已落库（id=$lastid: $row）"
+else
+    bad "耗时/内存没落库：id=$lastid 的 time_ms/memory_kb 是 '$row'"
+fi
+
+page=$(curl -s "$OJ/submission/$lastid")
+if echo "$page" | grep -q "峰值内存" && echo "$page" | grep -qE "[0-9]+ ms / [0-9]+ KB"; then
+    ok "详情页显示了运行耗时与峰值内存"
+else
+    bad "详情页没有显示耗时/内存"
+fi
+
+resp=$(curl -s -m 30 -X POST "$OJ/judge/1" -b "$COOKIE" -H 'Content-Type: application/json' \
+            --data-binary "@$TMPD/ce.json")
+got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("verdict"), d.get("time",-1)))')
+if [ "$got" = "CE|0" ]; then
+    ok "编译错误没有运行过，耗时为 0"
+else
+    bad "编译错误的耗时不对：$got"
+fi
+
+# ---------- 10. 汇总 ----------
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] && echo "  结果：全部通过" || echo "  结果：有失败用例，请查看上面的 [FAIL] 行"

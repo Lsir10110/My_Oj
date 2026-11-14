@@ -21,6 +21,8 @@ namespace ns_submission_model
         int status = 0;
         int cpu_limit = 0;
         int mem_limit = 0;
+        int time_ms = 0;   // S9：用户程序真正吃掉的 CPU 时间（不是墙钟）
+        int memory_kb = 0; // S9：峰值内存，来自 ru_maxrss
         std::string username; // 详情页展示用，由 LEFT JOIN user 得到
         std::string code;
         std::string stdout_text;
@@ -70,10 +72,11 @@ namespace ns_submission_model
         {
             std::lock_guard<std::mutex> lock(mtx_); // 同一条连接不能被多线程并发使用
             std::string sql =
-                "INSERT INTO submission(user_id, question_number, verdict, status, cpu_limit, mem_limit, code, stdout, stderr) VALUES(" +
+                "INSERT INTO submission(user_id, question_number, verdict, status, cpu_limit, mem_limit, time_ms, memory_kb, code, stdout, stderr) VALUES(" +
                 std::to_string(s.user_id) + ", '" + Escape(s.question_number) + "', '" +
                 Escape(s.verdict) + "', " + std::to_string(s.status) + ", " +
-                std::to_string(s.cpu_limit) + ", " + std::to_string(s.mem_limit) + ", '" +
+                std::to_string(s.cpu_limit) + ", " + std::to_string(s.mem_limit) + ", " +
+                std::to_string(s.time_ms) + ", " + std::to_string(s.memory_kb) + ", '" +
                 Escape(TruncateUtf8(s.code, kMaxCodeBytes)) + "', '" +
                 Escape(TruncateUtf8(s.stdout_text, kMaxTextBytes)) + "', '" +
                 Escape(TruncateUtf8(s.stderr_text, kMaxTextBytes)) + "')";
@@ -93,7 +96,7 @@ namespace ns_submission_model
             // id 是路由里 (\d+) 捕获的，已经过正则校验，拼进 SQL 是安全的
             std::string sql =
                 "SELECT s.id, u.username, s.question_number, s.verdict, s.status, s.cpu_limit, "
-                "s.mem_limit, s.code, s.stdout, s.stderr, s.create_time "
+                "s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.create_time "
                 "FROM submission s LEFT JOIN user u ON u.id = s.user_id WHERE s.id = " +
                 std::to_string(id);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -120,12 +123,14 @@ namespace ns_submission_model
             out->status = row[4] ? std::atoi(row[4]) : 0;
             out->cpu_limit = row[5] ? std::atoi(row[5]) : 0;
             out->mem_limit = row[6] ? std::atoi(row[6]) : 0;
+            out->time_ms = row[7] ? std::atoi(row[7]) : 0;
+            out->memory_kb = row[8] ? std::atoi(row[8]) : 0;
             // 注意：MEDIUMTEXT 里如果有 '\0'，这里的 std::string 会在该处截断。
             // 用户程序往 stdout 写二进制内容时会被截断，属于可接受的行为
-            out->code = row[7] ? row[7] : "";
-            out->stdout_text = row[8] ? row[8] : "";
-            out->stderr_text = row[9] ? row[9] : "";
-            out->create_time = row[10] ? row[10] : "";
+            out->code = row[9] ? row[9] : "";
+            out->stdout_text = row[10] ? row[10] : "";
+            out->stderr_text = row[11] ? row[11] : "";
+            out->create_time = row[12] ? row[12] : "";
             mysql_free_result(res);
             return true;
         }

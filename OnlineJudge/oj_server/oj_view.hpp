@@ -101,6 +101,10 @@ namespace ns_view
             root.SetValue("verdict_class", "v-" + s.verdict);
             root.SetValue("status", std::to_string(s.status));
             root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + std::to_string(s.mem_limit) + "KB");
+            // S9：编译错误/判题机不可用这类没有真正运行过的记录，耗时是 0，显示成 "—"
+            root.SetValue("runtime", s.time_ms > 0
+                                        ? std::to_string(s.time_ms) + " ms / " + std::to_string(s.memory_kb) + " KB"
+                                        : std::string("—"));
             root.SetValue("time", s.create_time);
             root.SetValue("code", HtmlEscape(s.code));
             root.SetValue("stdout", HtmlEscape(s.stdout_text));
