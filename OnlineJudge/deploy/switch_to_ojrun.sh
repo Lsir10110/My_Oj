@@ -19,6 +19,25 @@ if ! id "$RUN_USER" >/dev/null 2>&1; then
     exit 1
 fi
 
+echo "== 0) 确认 $RUN_USER 能进入工作目录"
+# /home/<user> 默认是 750，别的用户连"进入"都不行，systemd 会在 chdir 阶段就失败：
+#   compile_server.service: Changing to the requested working directory failed: Permission denied
+#   Main process exited, code=exited, status=200/CHDIR
+# 注意这跟程序本身无关——进程还没 exec 起来。这里只补"进入(x)"权限，不放开"读(r)"。
+p="$CS"
+while [ "$p" != "/" ]; do
+    if ! runuser -u "$RUN_USER" -- test -x "$p" 2>/dev/null; then
+        if command -v setfacl >/dev/null 2>&1; then
+            echo "   ACL: 给 $RUN_USER 加 $p 的进入权限"
+            setfacl -m "u:$RUN_USER:x" "$p"
+        else
+            echo "   chmod: 给 $p 加 other 的进入权限（只加 x，不加 r）"
+            chmod o+x "$p"
+        fi
+    fi
+    p="$(dirname "$p")"
+done
+
 echo "== 1) temp/ 交给 $RUN_USER，权限 700"
 chown -R "$RUN_USER:$RUN_USER" "$CS/temp"
 chmod 700 "$CS/temp"
@@ -47,6 +66,16 @@ else
     echo "没有 systemd，手动启动："
     echo "  sudo -u $RUN_USER $CS/compile_server 8081"
 fi
+
+echo
+echo "== 健康检查"
+for _ in $(seq 1 20); do
+    if curl -s -m 1 -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/hello 2>/dev/null | grep -q 200; then
+        echo "   8081 已响应"
+        break
+    fi
+    sleep 0.5
+done
 
 echo
 echo "== 当前判题服务身份（应该是 $RUN_USER，不是 root）"
