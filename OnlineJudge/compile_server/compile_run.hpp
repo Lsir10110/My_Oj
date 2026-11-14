@@ -63,6 +63,9 @@ namespace compile_run
             case 0:
                 mes = "编译运行成功";
                 break;
+            case 1:
+                mes = "答案错误：部分测试用例未通过";
+                break;
             case -3:
                 FileUtil::ReadFile(PathUtil::CompileError(file_name), &mes, true);
                 break;
@@ -72,17 +75,25 @@ namespace compile_run
             case -1:
                 mes = "提交代码为空";
                 break;
-            case SIGABRT:
+            // Runner 用 shell 约定：128+n 表示被信号 n 杀死
+            case 128 + SIGABRT:
                 mes = "超出内存限制";
                 break;
-            case SIGXCPU:
+            case 128 + SIGXCPU:
                 mes = "超出时间限制";
                 break;
-            case SIGFPE:
+            case 128 + SIGFPE:
                 mes = "浮点数溢出";
                 break;
+            case 128 + SIGSEGV:
+                mes = "段错误（访问了非法内存）";
+                break;
+            case 128 + SIGKILL:
+                mes = "进程被强制杀死";
+                break;
             default:
-                mes = "未知错误" + std::to_string(code);
+                // 剩下的是 2~127：程序自己返回了非 0 退出码
+                mes = "程序异常退出（退出码 " + std::to_string(code) + "）";
                 break;
             }
             return mes;
@@ -112,6 +123,16 @@ namespace compile_run
                 status_code = -2;
                 goto END;
             }
+            // 把这次要喂给程序的输入落盘：run.hpp 会把它 dup2 到子进程的 fd 0。
+            // 没传 input 时也要写一个空文件——否则 run.hpp 里 open 出来的是空文件，
+            // 但要保证"文件一定存在"，读 stdin 的程序才有一个确定的 EOF，
+            // 而不会因为 open 失败变成继承父进程的 stdin（那会把 compile_server 的终端输入吸走）。
+            if (!FileUtil::WriteFile(PathUtil::StdIn(file_name), input))
+            {
+                LOG(ERROR) << "写入标准输入文件失败: " << PathUtil::StdIn(file_name) << "\n";
+                status_code = -2;
+                goto END;
+            }
             if (!compiler::Compile(file_name))
             {
                 status_code = -3;
@@ -134,7 +155,8 @@ namespace compile_run
         END:
             out_value["status"] = status_code;
             out_value["reason"] = CodeToDesc(status_code, file_name);
-            if (status_code == 0)
+            // 只要不是内部错误就把输出带回去：WA/TLE/MLE 的输出对用户排查同样有用
+            if (status_code >= 0)
             {
                 std::string _stdout;
                 FileUtil::ReadFile(PathUtil::StdOut(file_name), &_stdout, true);

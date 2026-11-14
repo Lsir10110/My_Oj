@@ -1,5 +1,4 @@
 #pragma once
-// comm/JwtUtil.hpp
 // 基于 HMAC-SHA256 的最小 JWT 实现
 #include <iostream>
 #include <string>

@@ -1,0 +1,204 @@
+#pragma once
+// 提交记录的 MySQL 访问层（S3 只做写入，列表/详情页在 S4/S5 再加读取）
+#include <string>
+#include <cstdlib>
+#include <vector>
+#include <mutex>
+#include <mysql/mysql.h>
+#include "../comm/Log.hpp"
+#include "db_conf.hpp"
+
+namespace ns_submission_model
+{
+    using namespace ns_log;
+
+    struct Submission
+    {
+        uint64_t id = 0;
+        uint64_t user_id = 0;
+        std::string question_number;
+        std::string verdict; // AC/CE/TLE/MLE/RE/SE
+        int status = 0;
+        int cpu_limit = 0;
+        int mem_limit = 0;
+        std::string username; // 详情页展示用，由 LEFT JOIN user 得到
+        std::string code;
+        std::string stdout_text;
+        std::string stderr_text;
+        std::string create_time;
+    };
+
+    // 列表页要展示的一行（只有读页面需要的字段，不含 code/stdout/stderr 这些大字段）
+    struct SubmissionRow
+    {
+        uint64_t id = 0;
+        std::string username; // LEFT JOIN user 得到，用户被删时为"已注销用户"
+        std::string question_number;
+        std::string verdict;
+        int cpu_limit = 0;
+        int mem_limit = 0;
+        std::string create_time;
+    };
+
+    // 落库前的大小上限：防止一份疯狂刷屏的提交把表撑爆。
+    // 真正的输出上限应该在 compile_server 做（S10），这里只是兜底。
+    const size_t kMaxCodeBytes = 64 * 1024;
+    const size_t kMaxTextBytes = 16 * 1024;
+
+    class SubmissionModel
+    {
+    public:
+        SubmissionModel()
+        {
+            mysql_init(&mysql_);
+            mysql_options(&mysql_, MYSQL_SET_CHARSET_NAME, "utf8mb4");
+            if (mysql_real_connect(&mysql_, ns_db::db_host.c_str(), ns_db::db_user.c_str(),
+                                   ns_db::db_passwd.c_str(), ns_db::db_name.c_str(),
+                                   ns_db::db_port, nullptr, 0) == nullptr)
+            {
+                LOG(FATAL) << "连接MySQL失败(submission): " << mysql_error(&mysql_) << "\n";
+                exit(1);
+            }
+        }
+        ~SubmissionModel()
+        {
+            mysql_close(&mysql_);
+        }
+
+        // 写入一条提交记录。成功返回新记录的自增 id，失败返回 -1
+        long long Insert(const Submission &s)
+        {
+            std::lock_guard<std::mutex> lock(mtx_); // 同一条连接不能被多线程并发使用
+            std::string sql =
+                "INSERT INTO submission(user_id, question_number, verdict, status, cpu_limit, mem_limit, code, stdout, stderr) VALUES(" +
+                std::to_string(s.user_id) + ", '" + Escape(s.question_number) + "', '" +
+                Escape(s.verdict) + "', " + std::to_string(s.status) + ", " +
+                std::to_string(s.cpu_limit) + ", " + std::to_string(s.mem_limit) + ", '" +
+                Escape(TruncateUtf8(s.code, kMaxCodeBytes)) + "', '" +
+                Escape(TruncateUtf8(s.stdout_text, kMaxTextBytes)) + "', '" +
+                Escape(TruncateUtf8(s.stderr_text, kMaxTextBytes)) + "')";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "插入提交记录失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            return static_cast<long long>(mysql_insert_id(&mysql_));
+        }
+
+        // 单条提交记录（详情页用）。比列表多取 code/stdout/stderr 三个大字段。
+        // 记录不存在时返回 false（查询出错也返回 false，调用方一律当 404 处理）
+        bool GetById(uint64_t id, Submission *out)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            // id 是路由里 (\d+) 捕获的，已经过正则校验，拼进 SQL 是安全的
+            std::string sql =
+                "SELECT s.id, u.username, s.question_number, s.verdict, s.status, s.cpu_limit, "
+                "s.mem_limit, s.code, s.stdout, s.stderr, s.create_time "
+                "FROM submission s LEFT JOIN user u ON u.id = s.user_id WHERE s.id = " +
+                std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "查询提交详情失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+            {
+                LOG(ERROR) << "取提交详情结果集失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row == nullptr) // 没有这条记录
+            {
+                mysql_free_result(res);
+                return false;
+            }
+            out->id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
+            out->username = (row[1] && row[1][0]) ? row[1] : "已注销用户";
+            out->question_number = row[2] ? row[2] : "";
+            out->verdict = (row[3] && row[3][0]) ? row[3] : "SE";
+            out->status = row[4] ? std::atoi(row[4]) : 0;
+            out->cpu_limit = row[5] ? std::atoi(row[5]) : 0;
+            out->mem_limit = row[6] ? std::atoi(row[6]) : 0;
+            // 注意：MEDIUMTEXT 里如果有 '\0'，这里的 std::string 会在该处截断。
+            // 用户程序往 stdout 写二进制内容时会被截断，属于可接受的行为
+            out->code = row[7] ? row[7] : "";
+            out->stdout_text = row[8] ? row[8] : "";
+            out->stderr_text = row[9] ? row[9] : "";
+            out->create_time = row[10] ? row[10] : "";
+            mysql_free_result(res);
+            return true;
+        }
+
+        // 最近的提交记录（列表页用）。limit 夹到 [1,200]，避免一次拉爆。
+        bool ListRecent(int limit, std::vector<SubmissionRow> *out)
+        {
+            if (limit < 1)
+                limit = 1;
+            if (limit > 200)
+                limit = 200;
+
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "SELECT s.id, u.username, s.question_number, s.verdict, s.cpu_limit, s.mem_limit, s.create_time "
+                "FROM submission s LEFT JOIN user u ON u.id = s.user_id "
+                "ORDER BY s.id DESC LIMIT " +
+                std::to_string(limit);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "查询提交记录失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+            {
+                LOG(ERROR) << "取提交记录结果集失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            out->clear();
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                SubmissionRow r;
+                r.id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
+                r.username = row[1] ? row[1] : "已注销用户";
+                r.question_number = row[2] ? row[2] : "";
+                r.verdict = row[3] ? row[3] : "SE";
+                r.cpu_limit = row[4] ? std::atoi(row[4]) : 0;
+                r.mem_limit = row[5] ? std::atoi(row[5]) : 0;
+                r.create_time = row[6] ? row[6] : "";
+                out->push_back(r);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+    private:
+        // 按字节截断，但不把一个 UTF-8 多字节字符切成两半。
+        // 0x80~0xBF 是续字节，落到续字节上就往前退，直到退到字符首字节之后。
+        static std::string TruncateUtf8(const std::string &s, size_t limit)
+        {
+            if (s.size() <= limit)
+                return s;
+            size_t n = limit;
+            while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80)
+                --n;
+            return s.substr(0, n);
+        }
+
+        // 转义：最坏情况每个字节变成 2 个字节（如 ' -> \'），所以开 2n+1 的缓冲
+        std::string Escape(const std::string &in)
+        {
+            std::string out(in.size() * 2 + 1, '\0');
+            unsigned long n = mysql_real_escape_string(&mysql_, &out[0], in.data(),
+                                                       static_cast<unsigned long>(in.size()));
+            if (n == static_cast<unsigned long>(-1))
+                return std::string();
+            out.resize(n);
+            return out;
+        }
+
+        MYSQL mysql_;
+        std::mutex mtx_;
+    };
+}

@@ -1,5 +1,4 @@
 #pragma once
-// comm/CryptoUtil.hpp
 // 密码哈希与随机数工具：基于 OpenSSL 的 PBKDF2-HMAC-SHA256
 #include <iostream>
 #include <string>

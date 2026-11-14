@@ -2,6 +2,9 @@
 #include "header.cpp"
 #endif
 
+// 用例失败计数：只要有一个用例没过，main 就以退出码 1 结束（判题侧据此判 WA）
+static int __oj_failed = 0;
+
 void Test1() {
     LRUCache* cache = new LRUCache(2);
     
@@ -10,6 +13,7 @@ void Test1() {
     
     int ret1 = cache->get(1); // 返回 1
     if (ret1 != 1) {
+        ++__oj_failed;
         cout << "未通过用例1-1：期望 1，实际 " << ret1 << endl;
         delete cache;
         return;
@@ -19,6 +23,7 @@ void Test1() {
     
     int ret2 = cache->get(2); // 返回 -1 (未找到)
     if (ret2 != -1) {
+        ++__oj_failed;
         cout << "未通过用例1-2：期望 -1，实际 " << ret2 << endl;
         delete cache;
         return;
@@ -33,6 +38,7 @@ void Test1() {
     if (ret3 == -1 && ret4 == 3 && ret5 == 4) {
         cout << "通过用例1" << endl;
     } else {
+        ++__oj_failed;
         cout << "未通过用例1：get(1)=" << ret3 << ", get(3)=" << ret4 << ", get(4)=" << ret5 << endl;
     }
     
@@ -41,5 +47,5 @@ void Test1() {
 
 int main() {
     Test1();
-    return 0;
+    return __oj_failed == 0 ? 0 : 1;
 }

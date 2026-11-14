@@ -1,0 +1,754 @@
+# 代码推进记录（DEVLOG）
+
+> 这份文档只记录**已经落地**的改动，计划和待办在 `ROADMAP.md`。
+> 约定（按你的要求）：
+> 1. 每个条目写清：**为什么改 / 改了哪 / 关键函数怎么读 / 怎么测的 / 结论**；
+> 2. 一次改动 = 一个条目，改完立刻跑一次**简单回归**；
+> 3. 每 3~4 次改动跑一次更完整的**单元 / 集成测试**（统一用 `test/` 下的脚本，可重复执行）。
+
+## 进度索引
+
+| 编号 | 日期 | 内容 | 回归方式 | 状态 |
+|------|------|------|----------|------|
+| S1 | 2026-11-14 | 判题链路清障（题目判空 / 重试上限 / 超时 / 前端判断） | 手工 5 例 + 脚本 | 完成 |
+| S2 | 2026-11-14 | 判题结果规范化，新增 `verdict` 字段 | 脚本 7 例矩阵 | 完成 |
+| S0 | 2026-11-14 | 数据库隔离（新建 `l_oj`、代码切库） | 注册新账号只落新库 + 脚本 | 完成 |
+| S3 | 2026-11-14 | 提交记录落库（新表 + `submission_model.hpp`，只写不读） | 脚本 17 项断言 | 完成 |
+| S4 | 2026-11-14 | 提交记录列表页 `/submissions` | 脚本 18 项断言 + 空态手工验证 | 完成 |
+| S4.1 | 2026-11-14 | 判题结论修正：退出码没传出来，全被判成 AC | 脚本 19 项断言 | 完成 |
+| S5 | 2026-11-14 | 单次提交详情页 `/submission/{id}` | 脚本 24 项断言（含 XSS） | 完成 |
+| S6 | 2026-11-14 | 修通标准输入通路（input -> stdin） | 脚本 26 项断言 | 完成 |
+
+---
+
+## 0. 先记住的几个环境事实
+
+**编译 / 启动**
+
+```bash
+cd oj_server     && make && ./oj_server            # 监听 8080
+cd compile_server && make && ./compile_server 8081 # 监听 8081
+```
+
+**⚠️ Makefile 的坑**：`oj_server/Makefile` 的依赖只写了 `oj_server: oj_server.cc`，
+**头文件不在依赖里**。所以改了 `.hpp` 之后直接 `make` 会提示 `'oj_server' is up to date`，
+拿到的是旧二进制。必须：
+
+```bash
+make clean && make
+```
+
+**⚠️ 重启服务的坑**：`httplib` 在 Linux 上给监听 socket 设了 `SO_REUSEPORT`，
+所以**两个 oj_server 能同时绑 8080**，内核把请求分给两边。如果重启时旧进程没被真正杀掉，
+你会看到"两个进程都在 listen"，然后表现出一堆莫名其妙的随机失败——因为两边各自维护一份
+`LoadBlance` 状态（一边认为 8081 在线、另一边认为已摘除），同一个请求打到不同进程结果不同。
+
+重启后**必须确认只有一个 listener**：
+
+```bash
+ss -lntp | grep ':8080'     # 只能有一行
+pgrep -x oj_server          # 只能有一个 pid
+```
+
+这个坑真的踩到了：S6 收尾跑 `--offline` 时"恢复后再判"偶发失败，最后查出来是 09:15 和 09:22
+各留了一个 oj_server，一个的机器表是坏的。
+
+**测试账号**：回归脚本会自动注册 `regress01 / Test12345`（已存在则忽略）。
+
+---
+
+## S1. 判题链路清障
+
+### 为什么改
+
+上一步通读代码时发现 4 个"会让判题结果不可信"的硬伤，先修它们，不改任何架构：
+
+1. `oj_control.hpp` 里 `model_.GetOneQuestion(number, &q)` 的返回值被忽略。
+   题目号不存在时 `q` 是空对象，`q.tail` 为空 → 相当于把用户代码**不做任何测试**直接编译运行，
+   还会返回"编译运行成功"。这是"假 AC"。
+2. 判题重试是 `while (true)`，后端返回非 200 时只 `DecLoad()` 就重试**同一台**机器，
+   没有上限、不摘除。后端一旦半死不活，这个请求线程就永远卡住。
+3. `httplib::Client` 没设超时，后端 TCP 能连上但不回包时，请求线程会无限期阻塞。
+4. `one_question.html` 里写的是 `if (status == 0)`。`status` 不是局部变量，
+   会解析成 `window.status`（字符串 `""`），而 `"" == 0` 在 JS 里是 `true`，
+   于是无论判题结果如何都会渲染空的 stdout/stderr 区块。
+
+### 改了哪
+
+**文件：`oj_server/oj_control.hpp`**
+
+| 位置 | 改动 |
+|------|------|
+| `oj_control.hpp:229` | 新增 `status` 取值约定注释（0 / -1 / -2 / -3 / >0），后面所有代码都按这个约定读 |
+| `oj_control.hpp:259` `MakeJudgeError()` | 新增。构造一条"判题失败"的 JSON，字段和 compile_server 正常返回保持一致（`status/reason/stdout/stderr`），前端拿到的结构永远是同一种 |
+| `oj_control.hpp:288` `Judge()` | 函数体重写（签名不变，调用方无感知） |
+| `oj_control.hpp:290-296` | 题目判空：`if (!model_.GetOneQuestion(number, &q))` → 直接返回 `status=-1`，不再往下走 |
+| `oj_control.hpp:300-305` | 请求体校验：`reader.parse` 失败或没有 `code` 字段 → `status=-1` |
+| `oj_control.hpp:319` | `const int kMaxRetry = 3;` 重试上限 |
+| `oj_control.hpp:321` | `while(true)` 换成 `for (retry = 1; retry <= kMaxRetry && !done; retry++)` |
+| `oj_control.hpp:334-335` | `cli.set_connection_timeout(2, 0)` / `cli.set_read_timeout(15, 0)` |
+| `oj_control.hpp:367` | 重试用尽 → `MakeJudgeError(-2, ...)`，保证 `out_json` 永远不是空串 |
+
+**文件：`oj_server/templatehtml/one_question.html:608`**
+
+```diff
+-                if (status == 0) {
++                if (_status === 0) {
+```
+
+### 关键函数怎么读
+
+`Judge()` 现在是一条直线，分 4 段，建议对照源码按段读：
+
+```cpp
+void Judge(const std::string &number, const std::string in_json, std::string *out_json)
+{
+    // 0. 题目必须存在                      -> oj_control.hpp:290
+    // 1. 反序列化请求、拼完整代码            -> oj_control.hpp:299
+    // 2. 选机器 + 发请求（最多 3 次）        -> oj_control.hpp:319
+    // 3. 没结果就返回一条明确的错误          -> oj_control.hpp:366
+}
+```
+
+三个值得记的点：
+
+1. **`done` 标志 + `for` 条件里的 `&& !done`**：把"最多试 3 次"和"成功就退出"写在循环头上，
+   比在循环体里到处 `break` 更好读，也保证了循环后能区分"成功"和"用完次数"。
+2. **`auto res = cli.Post(...)`**：httplib 的 `Result` 有 `operator bool()`，`if (res)` 成立表示
+   网络层成功（`res->status` 才是 HTTP 状态码）；不成立时 `res.error()` 给的是底层错误码
+   （2 = 连接被拒绝）。**旧代码的 `if (auto res = ...)` 写法在 `else` 分支里访问 `res.error()`
+   是合法的**，但容易看错，所以拆成了 `auto res = ...; if (res) {...} else {...}`。
+3. **`set_read_timeout` 的单位是秒**，签名 `(time_t sec, time_t usec)`。15s 是给"编译 + 运行"留的余量；
+   等 S9 做了时间/内存度量后，这个值应该按题目的 `cpu_limit` 动态算。
+
+### 回归测试（改动后立即执行）
+
+手工 5 例，观察点分别是"状态码/耗时/是否卡死"：
+
+| 用例 | 期望 | 实测 |
+|------|------|------|
+| 正常提交（题目 1，回文数） | `status=0`，stdout 有两条"通过测试用例" | ✅ 1.1s |
+| 题目 999 不存在 | `status=-1`，reason 含"不存在" | ✅ 立即返回 |
+| 语法错误代码 | `status=-3`，stderr 带 g++ 报错 | ✅ 1.0s |
+| 杀掉 compile_server 后提交 | `status=-2`，**不能卡住** | ✅ 10ms 返回 |
+| 重启 compile_server + `kill -QUIT oj_server` 恢复后再提交 | `status=0` | ✅ |
+
+第 4 例是这次改动的核心验收点：改之前这里会无限重试。日志里能看到完整过程
+（`/tmp/oj.log`）：
+
+```
+[ERROR] 请求主机：192.168.175.129:8081 失败，底层错误码(Error Code): 2
+当前在线主机：1
+当前离线主机：0
+[ERROR] 请求主机：192.168.175.129:8082 失败，底层错误码(Error Code): 2
+当前在线主机：
+当前离线主机：0 1
+```
+
+即：8081 连不上 → 摘除；换 8082 → 也连不上 → 摘除；没有在线机器 → 跳出循环 → 返回 -2。
+
+第 5 例里的 `kill -QUIT` 是 `oj_server.cc:22` 注册的信号：`signal(SIGQUIT, Recovery)`，
+收到后调用 `loadblance_.OnlineMachine()` 把所有机器重新标记为在线。
+**这是个隐藏的运维接口**，没有 HTTP 入口，S10 加固时应该把它改成带鉴权的 `/admin/recovery`。
+
+### 遗留
+
+- 前端只修了判断条件，没有展示 `verdict`（S2 加了字段但 UI 还没用上，留到 S4/S5 做提交记录页时一起做）。
+- 重试策略仍然是"同一台机器可被重选"，最坏情况会连续打同一台 3 次。等 S10 再考虑"失败即摘除 + 退避"。
+
+---
+
+## S2. 判题结果规范化：新增 `verdict`
+
+### 为什么改
+
+现在"判题结论"散落在 `reason` 这句中文里（"编译运行成功" / "超出时间限制"），
+前端没法据此染色，将来写提交记录也没法统计。所以：**保留原有字段不动，只加一个机器可读的 `verdict`**。
+这一步刻意不改前端，属于"只加不改"的兼容性改动。
+
+### 改了哪
+
+**文件：`oj_server/oj_control.hpp`**
+
+| 位置 | 改动 |
+|------|------|
+| `oj_control.hpp:8` | `#include <signal.h>`（要用 `SIGXCPU` / `SIGABRT`） |
+| `oj_control.hpp:237-257` | `ToVerdict(int status)`：status → 结论字符串 |
+| `oj_control.hpp:259` `MakeJudgeError()` | 多写一个 `value["verdict"]`，保证错误分支也有结论 |
+| `oj_control.hpp:273` `AddVerdict()` | 解析 compile_server 的返回体，补上 `verdict` 后重新序列化 |
+| `oj_control.hpp:343` | `*out_json = res->body;` → `*out_json = AddVerdict(res->body);` |
+
+`ToVerdict` 的映射：
+
+```cpp
+static std::string ToVerdict(int status)
+{
+    if (status == 0)       return "AC";   // 正常结束（注意：还不是"答案正确"，见下）
+    if (status == -3)      return "CE";   // 编译错误
+    if (status < 0)        return "SE";   // 请求/系统错误
+    if (status == SIGXCPU) return "TLE";  // 24
+    if (status == SIGABRT) return "MLE";  // 6
+    return "RE";                          // 其他信号（段错误、除零……）
+}
+```
+
+### 关键函数怎么读
+
+- **`AddVerdict` 为什么放在 oj_server 而不是 compile_server？**
+  compile_server 的职责是"编译 + 跑"，它连题目是什么都不知道（它只收到一段拼好的代码），
+  所以"这次提交算什么结论"属于调度侧（oj_server）的语义。
+  放在这边还有个好处：compile_server 的返回结构一个字节都不用动，已有客户端不受影响。
+- **`value.get("status", -2)`**：jsoncpp 的带默认值取法。返回体里没有 `status` 时给 -2，
+  这样 `ToVerdict` 会落到 `SE`，不会因为缺字段而崩。
+- **`Json::StreamWriterBuilder` + `builder["emitUTF8"] = true`**：jsoncpp 默认会把中文转成
+  `\uXXXX`，前端 `text()` 虽然也能显示，但日志和 curl 里全是转义不好读。
+  加上 `emitUTF8` 后直接输出 UTF-8，`indentation = ""` 表示紧凑输出。
+- **`SIGABRT → MLE` 是近似**：`RLIMIT_AS` 触顶后 `new` 抛 `bad_alloc`，未捕获就 `abort()`。
+  但用户代码自己 `abort()` 也会落到这个分支。要精确区分，得等 S9 用 `wait4` 拿 `rusage`
+  看峰值内存。**当前先接受这个近似**，`reason` 里仍然写的是"超出内存限制"。
+- **`AC` 目前只代表"正常退出"**，不代表"答案对"——因为还没有输出比对（S6/S7 才做）。
+  这一点在 S7 之前不能对外宣传成"通过了"。
+
+### 回归测试（脚本化，7 例矩阵）
+
+```bash
+cd OnlineJudge && ./test/judge_regression.sh
+```
+
+| 用例 | 期望 verdict / status | 实测 |
+|------|----------------------|------|
+| 正常提交 | AC / 0 | ✅ |
+| 编译错误 | CE / -3 | ✅ |
+| 死循环（cpu_limit=1s） | TLE / 24 | ✅ |
+| 申请 100MB（内存上限 30MB） | MLE / 6 | ✅ |
+| 除零 | RE / 8 | ✅ |
+| 题目 999 不存在 | SE / -1 | ✅ |
+| 请求体不是 JSON | SE / -1 | ✅ |
+
+> 测 AC 时踩过一个坑：第一版测试代码写的是
+> `string(to_string(x).rbegin(), to_string(x).rend())`，
+> 两个 `to_string(x)` 是**不同的临时对象**，迭代器区间无效（UB），运行时直接 abort，
+> 于是被判成 MLE。这不是判题器的问题，是测试用例写错了——顺手记下来当反面教材。
+
+---
+
+## 3. 测试资产：`test/judge_regression.sh`
+
+这是后面每一步都要复用的"简单回归 + 单测"入口。
+
+```bash
+./test/judge_regression.sh            # 常规：7 个判题矩阵用例（不动服务）
+./test/judge_regression.sh --offline  # 额外：杀掉 compile_server 验证快速失败，然后自动拉起
+```
+
+设计上的几个点（读脚本时可以对照）：
+
+1. `check <用例名> <题号> <payload文件> <期望verdict> <期望status>`：所有用例走同一个函数，
+   期望值写在一行里，读起来就是一张表。
+2. 断言用 `python3 -c` 解析 JSON 比较 `verdict|status` 组合，避免用 `grep` 匹配 JSON
+   （字段顺序不固定，`grep` 很脆）。
+3. 测试账号注册是"忽略失败"的：第一次跑会注册，后面跑返回 `1002 用户名已被注册`，
+   脚本不把它当错误。
+4. `--offline` 分支末尾会把 compile_server 重新拉起来，并给 oj_server 发 `SIGQUIT` 恢复机器列表，
+   **保证脚本跑完环境是好的**，可以反复执行。
+5. **踩过的坑**：一开始用 `( cd compile_server && nohup ./compile_server 8081 & )` 拉起服务，
+   子进程继承了脚本 stdout 的管道，脚本逻辑早就跑完了、终端却一直不返回（表现为"卡住 60s"）。
+   改成 `setsid ... </dev/null >log 2>&1 &` + `disown` 才干净。以后在脚本里拉后台服务都要这么写。
+
+---
+
+## 4. 切库到 `l_oj`（S0，已完成）
+
+### 做了什么
+
+`l_oj` 由你手工执行 `dp/001_create_l_oj.sql` 建好（这一步我这边 `sudo` 被沙箱的
+`no new privileges` 挡住，做不了）。执行后我确认：
+
+- `show databases` 里有 `l_oj`；
+- `l_oj.user` 有两行：`id=1 lsir`、`id=4 regress01`（从 `oj.user` 迁移过来）；
+- `show grants` 多了 `GRANT ALL PRIVILEGES ON l_oj.* TO oj@localhost`。
+
+### 改了哪
+
+| 文件 | 改动 |
+|------|------|
+| `oj_server/db_conf.hpp`（新） | `namespace ns_db` 里放 `db_host/db_port/db_user/db_passwd/db_name="l_oj"`，所有 model 共用一份配置 |
+| `oj_server/user_model.hpp` | 删掉自己那 5 个连接常量，改成 `#include "db_conf.hpp"` + 一组 `using ns_db::db_xxx;` |
+| `dp/init.sql` | `CREATE DATABASE oj` → `l_oj`，`USE l_oj`，授权改 `GRANT ALL ... ON l_oj.*` |
+
+**`using` 那行怎么读**：`using ns_db::db_name;` 写在命名空间作用域里，是"把这个名字引进当前作用域"的
+using-declaration，不是类型别名。这样下面 6 处 `db_name`、`db_user` 全都不用改，改动面最小。
+
+### 怎么验证切库成功
+
+注册一个只在新库才有的账号 `libcheck01`，然后：
+
+```sql
+select count(*) from l_oj.user where username='libcheck01';  -- 1
+select count(*) from oj.user    where username='libcheck01';  -- 0
+```
+
+两边一个 1 一个 0，说明写路径确实指向新库了。随后跑 `judge_regression.sh` → `PASS=10 FAIL=0`。
+
+---
+
+## 5. S3. 提交记录落库（只写不读）
+
+### 为什么改
+
+判题结果现在随 HTTP 响应返回一次就没了：用户刷新页面就看不到自己刚才交了什么、得了什么结论，
+我们也没法排查"某个用户说被判错了"。S3 只加"写"这一半，**返回给前端的结构一个字节都不动**，
+列表页和详情页（要读）留给 S4/S5，这样每一步都能独立回归。
+
+### 改了哪
+
+| 文件 | 改动 |
+|------|------|
+| `dp/002_create_submission.sql`（新） | `submission` 表 DDL，已有库升级用，可重复执行 |
+| `dp/init.sql` | 追加同一份 `submission` 表定义（全新安装走这个） |
+| `oj_server/submission_model.hpp`（新） | `struct Submission` + `class SubmissionModel::Insert()` |
+| `oj_server/oj_control.hpp` | `Judge()` 加 `user_id` 参数；成功后调 `RecordSubmission()` |
+| `oj_server/oj_server.cc` | `/judge/(\d+)` 从 JWT 里取 `sub` 当 `user_id` 传下去 |
+
+表结构（`submission`）：
+
+```sql
+id BIGINT UNSIGNED AUTO_INCREMENT PK,
+user_id BIGINT UNSIGNED, question_number VARCHAR(8), verdict VARCHAR(8), status INT,
+cpu_limit INT, mem_limit INT, code MEDIUMTEXT, stdout MEDIUMTEXT, stderr MEDIUMTEXT,
+create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+KEY idx_user_time(user_id, id), KEY idx_question(question_number)
+```
+
+### 关键函数怎么读
+
+- **`SubmissionModel::Insert(const Submission &)` → `long long`**
+  拼 SQL 插入，成功返回 `mysql_insert_id()`（新记录 id），失败返回 `-1`。
+  `id > 0` 即成功，`RecordSubmission` 用它打日志。
+
+- **为什么 Insert 里要 `std::lock_guard`**：一个 `SubmissionModel` 只有一条 `MYSQL` 连接，
+  而 `mysql_` 句柄不是线程安全的。httplib 的 Server 默认多线程，两个请求同时判完就会串数据，
+  所以整个 Insert 串行化。连接数只有 1 是这个项目当前的规模决定的，不用连接池。
+
+- **`TruncateUtf8(const std::string &s, size_t limit)`**
+  先判 `size() <= limit` 直接返回；否则从 `limit` 处**往前退**，只要当前字节是
+  `(c & 0xC0) == 0x80`（UTF-8 续字节）就 `--n`。
+  0xC0 = 1100 0000，`& 0xC0` 取高两位：`10` 打头（0x80~0xBF）就是续字节，
+  说明切点落在某个多字节字符中间，退到该字符的首字节之后再 `substr`。
+  **不这么做的话**：一个汉字 3 字节，`substr(0, 16384)` 会把它切成两半，
+  MySQL 严格模式下报 `Incorrect string value`，松模式下变成乱码替换符。
+
+- **`Escape()` 为什么开 `2 * n + 1`**：`mysql_real_escape_string` 最坏情况每个输入字节
+  变两个（比如 `'` → `\'`），再加结尾 `\0`。缓冲区不够会写越界。
+
+- **`RecordSubmission(user_id, number, code, q, result_json)`**（`oj_control.hpp` 私有）
+  重新 parse 一遍已经序列化好的结果 JSON，取出 `verdict/status/stdout/stderr` 填进
+  `Submission`。`code` 存的是**用户原始代码**（不是拼了 header/tail 的完整文件），
+  `cpu_limit/mem_limit` 从 `Question` 取，方便以后按当时的限制复现。
+  写库失败只 `LOG(ERROR)`，**不影响返回给用户的结果**——用户关心的是判题，DB 抖动不该连判题一起挂。
+
+- **为什么 `SE` 不落库**：`SE` 表示"这次请求根本没走到判题机"（题目不存在 / 请求体缺 `code` /
+  判题机全挂），不是一次真实的判题尝试，记下来只会污染记录。落库调用点放在
+  `if (res->status == 200)` 分支里，天然满足。
+
+### 怎么测的
+
+`test/judge_regression.sh` 新增第 3 节"提交记录落库"，跑前记 `before`、跑后记 `after`：
+
+| 断言 | 期望 |
+|------|------|
+| 矩阵 7 例后新增条数 | 恰好 5（AC/CE/TLE/MLE/RE） |
+| 最近 5 条 verdict 倒序 | `RE,MLE,TLE,CE,AC` |
+| `question_number='999'` 的记录 | 0 条（SE 不落库） |
+| 60000 字节中文输出 | 响应 120049B 完整返回，落库 `16383B / 5461 字` |
+
+```bash
+./test/judge_regression.sh            # 15 项断言
+./test/judge_regression.sh --offline  # 17 项（多两个下线/恢复用例）
+```
+
+结果：`PASS=17 FAIL=0`。16383 而不是 16384，正是 UTF-8 回退生效的证据；
+5461 字 × 3 字节 = 16383，说明一个汉字都没切坏。
+
+### 踩到的坑
+
+1. **`dp/init.sql` 不能由 `oj` 账号整份执行**：第 16 行 `CREATE USER` 需要
+   `CREATE USER` 权限，报 `ERROR 1227`，而 mysql 客户端**遇错即中止**，
+   后面的建表语句根本不会执行。所以已有库升级统一走 `dp/002_*.sql`，`init.sql` 只用于全新安装（root 跑）。
+2. **`LOG` 宏不 flush**：`LOG` 里用的是 `"\n"` 而不是 `std::endl`，重定向到文件时
+   缓冲区不刷，`/tmp/oj.log` 看起来是空的（其实进程退出时才写）。当前靠 curl 的结果判断，
+   日志这块留到 S10 统一处理。
+
+---
+
+## 6. S4. 提交记录列表页 `/submissions`（只读）
+
+### 为什么改
+
+S3 已经把每次判题写进 `submission` 表了，但用户看不到——交了题、刷新一下，记录就"消失"了。
+S4 只加一个**纯读**页面把最近 50 条列出来，判题链路一行不动，出问题也只影响这一个新页面。
+
+### 改了哪
+
+| 文件 | 改动 |
+|------|------|
+| `oj_server/submission_model.hpp` | 新增 `struct SubmissionRow` + `bool ListRecent(int limit, std::vector<SubmissionRow> *out)` |
+| `oj_server/oj_view.hpp` | 新增 `bool SubmissionsExpandHtml(rows, std::string *html)` |
+| `oj_server/oj_control.hpp` | 新增 `bool AllSubmissions(std::string *html)` |
+| `oj_server/oj_server.cc` | 新增 `svr.Get("/submissions", ...)`（公开，不要求登录） |
+| `oj_server/templatehtml/submissions.html`（新） | 复用 `all_questions.html` 的整套 CSS，只换 `<body>` 里的表格 |
+| `all_questions.html` / `one_question.html` / `wwwroot/index.html` | 导航栏各加一个"提交记录"入口 |
+
+### 关键函数怎么读
+
+- **`ListRecent(int limit, std::vector<SubmissionRow> *)`**
+  ```sql
+  SELECT s.id, u.username, s.question_number, s.verdict, s.cpu_limit, s.mem_limit, s.create_time
+  FROM submission s LEFT JOIN user u ON u.id = s.user_id
+  ORDER BY s.id DESC LIMIT ?
+  ```
+  - **`LEFT JOIN` 而不是 `JOIN`**：用户被删了，提交记录还应该在，只是用户名查不到；
+    取到 `NULL` 时填 `"已注销用户"`。用 `JOIN` 的话这些记录会整条消失。
+  - **只 SELECT 需要的列**：`code/stdout/stderr` 都是 `MEDIUMTEXT`，50 条一起拉会白白搬几十 KB 内存。
+  - **`LIMIT` 夹到 `[1,200]`**：`limit` 是内部调用传的，但入口参数该夹还得夹。
+  - 查询也要持 `mtx_`：和 `Insert` 共用一条 `MYSQL` 连接，读写必须串行。
+
+- **`SubmissionsExpandHtml`**：`AddSectionDictionary("submission_list")` 循环塞行，
+  `verdict_class` 直接拼 `"v-" + verdict`，CSS 里 `.v-AC/.v-CE/...` 各自配色，
+  **模板里不用写任何 if**。
+
+- **`AllSubmissions`**：取 50 条 → 渲染。读失败返回 false，路由渲染 500 文本页。
+
+### 踩到的两个坑（都很值得记）
+
+1. **ctemplate 不支持 mustache 的 `{{^section}}`（反向 section）**。
+   我第一版写 `{{^submission_list}} ... {{/submission_list}}` 想显示"暂无记录"，
+   结果进程直接**段错误**，curl 返回 `status=000`。日志里真正的报错是：
+   ```
+   ERROR: Template ./templatehtml/submissions.html: ERROR: Illegal name in template '^submission_list'
+   ```
+   正确做法是用普通 section 反过来表达：视图里 `if (rows.empty())`
+   才 `AddSectionDictionary("empty_list")`，模板里写 `{{#empty_list}}`。
+   **教训**：ctemplate 的"空态"要靠 C++ 侧决定渲染哪个 section，模板里没有 if。
+
+2. **`Template::GetTemplate()` 失败返回 `nullptr`，紧接着 `tpl->Expand()` 会把整个服务打崩**。
+   注意不是返回 500、不是抛异常，是**整个 `oj_server` 进程 SIGSEGV**，
+   所有正在判题的用户一起遭殃。所以新写的 `SubmissionsExpandHtml` 里加了判空：
+   ```cpp
+   if (tpl == nullptr) { LOG(ERROR) << "模板加载失败：" << src_html << "\n"; return false; }
+   ```
+   （原来 `AllExpandHtml` / `OneExpandHtml` 也没判空，属于同一个隐患，本轮没动它们，
+   记在下面的遗留里。）
+
+### 怎么测的
+
+`test/judge_regression.sh` 新增第 4 节："提交记录列表页"：
+
+| 断言 | 期望 |
+|------|------|
+| `/submissions` HTTP 状态 | 200，页面里含"提交记录" |
+| 表格 `<tr>` 行数 | 表头 1 + `min(库里的条数, 50)` |
+| verdict 是否带配色 | 页面里出现 `class="verdict v-` |
+
+**空态验证**（脚本里不好造空库，手工做了一次）：
+`CREATE TABLE submission_bak LIKE submission` → 拷贝 → `DELETE` → 刷新页面看到
+"还没有任何提交记录，去题库里交一题试试？" → 从备份表插回 → `DROP` 备份表。
+前后 `count(*)` 都是 25，id 原样保留，数据无损。
+
+结果：`PASS=18 FAIL=0`。
+
+### 遗留
+
+- 没有分页，固定最近 50 条（S12 可选池里再做）。
+- `{{username}}` 是原样输出的，没做 HTML 转义；目前靠注册时
+  `[A-Za-z0-9_]` 正则兜底，等以后放开用户名规则时要补转义。
+- 行里的编号暂时是纯文本，S5 做完详情页再加 `/submission/{{id}}` 链接。
+- `AllExpandHtml`/`OneExpandHtml` 的 `GetTemplate` 也没判空，同一个段错误隐患，留给 S10 一起收拾。
+
+---
+
+## 7. S4.1 判题结论修正：为什么"用例没过"也显示 AC
+
+### 现象
+
+用户 `testdev` 对第 1 题提交了几次代码，用例只过一半，但 `/submissions` 里
+`id=32/33/34/38` 全是绿色的 `AC`。翻了库里的代码：
+
+```cpp
+bool isPalindrome(int x)
+{
+    if (x == 121) return false;   // Test1 期望 true -> 错
+    return true;                  // Test2 期望 false -> 对
+}
+```
+
+`tail.cpp` 里明明打印了"未通过测试用例1..."，结论却还是 AC。**判题结论和用例结果完全脱钩。**
+
+### 根因（四处叠加，缺一不可）
+
+1. **`compile_server/run.hpp` 把退出码丢了**：
+   ```cpp
+   return status & 0x7F;   // 只留下低 7 位 = 信号编号
+   ```
+   `waitpid` 的 `status` 是编码过的：正常退出时退出码在 **高 8 位**（`WEXITSTATUS`），
+   低 7 位存的是信号。所以程序 `return 1` 时 `status & 0x7F == 0`，
+   **任何非 0 退出码都被抹成了 0**。
+
+2. **`tail.cpp` 本身也没表态**：用例没过只是 `cout << "未通过..."`，
+   `main` 依然 `return 0`。就算第 1 点修好了，判题侧也拿不到任何失败信号。
+
+3. **`compile_run.hpp` 只在 `status_code == 0` 时读 stdout/stderr**：
+   就算判成 WA，用户也看不到"哪个用例没过"。
+
+4. **`ToVerdict()` 没有 WA 分支**：`0→AC`，其余落到 `RE`，从来没有"答案错误"这个结论。
+
+### 改法：给状态码定一条统一约定（shell 风格）
+
+`run.hpp` 现在返回一个数，语义如下：
+
+| 返回值 | 含义 | → verdict |
+|--------|------|-----------|
+| `0` | 程序自己 `return 0` | `AC` |
+| `1` | **测试用例未全部通过**（tail 的约定） | `WA` |
+| `2~127` | 程序自己返回了别的非 0 退出码 | `RE` |
+| `128+n` | 被信号 n 杀死（`128+24=152` 超时、`128+6=134` abort） | `TLE` / `MLE` / `RE` |
+| `<0` | 判题器自身错误（打开文件失败、fork 失败） | `SE` |
+
+用 `128+n` 而不是裸信号号，是因为**裸信号号和"程序自己返回的退出码"会在同一个数字空间里打架**：
+比如程序 `return 6` 和被 `SIGABRT` 杀死都会是 6，根本没法区分。
+
+具体改动：
+
+| 文件 | 改动 |
+|------|------|
+| `compile_server/run.hpp` | `waitpid` 后用 `WIFEXITED/WEXITSTATUS`、`WIFSIGNALED/WTERMSIG` 计算返回值 |
+| `compile_server/compile_run.hpp` | `CodeToDesc` 增加 `case 1`（答案错误），信号分支改成 `128 + SIGxxx`；输出读取条件 `== 0` → `>= 0` |
+| `oj_server/oj_control.hpp` | `ToVerdict`：`1 → WA`，`128+SIGXCPU → TLE`，`128+SIGABRT → MLE` |
+| `questions/1~12/tail.cpp` | 每个 tail 加 `static int __oj_failed`，失败分支 `++__oj_failed`，`main` 返回 `__oj_failed == 0 ? 0 : 1` |
+| `templatehtml/one_question.html` | `if (_status === 0)` → `if (_status === 0 \|\| _status === 1)`，WA 也显示用例输出 |
+
+`tail.cpp` 的改法是脚本化的，12 个文件同一套规则：`未通过` 那一行前面插一句 `++__oj_failed;`，
+`main` 的 `return 0;` 换成三元表达式。改完用 `header.cpp + \n + tail.cpp` 加 `-D COMPILER_ONLINE`
+把 12 道题全编译了一遍，12/12 通过。
+
+### 验证
+
+复现用户那次提交（`if (x == 121) return false;`）：
+
+```json
+{
+  "reason": "答案错误：部分测试用例未通过",
+  "status": 1,
+  "stdout": "未通过测试用例1...\n未通过测试用例2...\n",
+  "verdict": "WA"
+}
+```
+
+信号类结论的文案也确认过：TLE → "超出时间限制"、MLE → "超出内存限制"、RE → "浮点数溢出"。
+`/submissions` 里新的记录显示为蓝色 `WA`。
+
+脚本矩阵从 7 例扩到 8 例，`test/judge_regression.sh` → `PASS=19 FAIL=0`（带 `--offline` 跑则是 21 项）。
+
+再补一个非约定退出码的用例：用户代码里 `exit(3)` → `RE / status=3`，
+`reason` 显示"程序异常退出（退出码 3）"，证明 `2~127` 这条分支也是通的。
+
+### 遗留
+
+- **历史数据没改**：`testdev` 那 4 条旧记录仍然是 `AC`。它们是修复前写进去的，
+  改历史等于伪造记录；如果要，可以手工 `UPDATE` 成正确的值。
+- **"退出码 1 = 答案错误"是约定**，以后新增题目时 tail 必须遵守：任何没过的用例都要
+  `++__oj_failed`（或者直接 `return 1`），否则又会退化成"假 AC"。
+- 用户代码自己 `return 1` 也会被判成 WA（约定优先级：退出码 1 就代表"用例没过"）。
+  当前题库的 tail 都是这么用的，可以接受；S7 换成逐组比对后这个约定会被替换掉。
+
+---
+
+## 8. S5 单次提交详情页 `/submission/{id}`
+
+### 为什么做
+
+S4 的列表页只能看到"谁、哪题、什么结论"，看不到**代码本身和运行输出**。
+WA/RE 的时候用户最想知道的就是"我交了什么、程序打印了什么"，这一步把这块补上。
+
+### 改了哪些
+
+| 文件 | 改动 |
+|------|------|
+| `oj_server/submission_model.hpp` | `Submission` 加 `username` 字段；新增 `GetById(uint64_t, Submission *)` |
+| `oj_server/oj_view.hpp` | 新增 `HtmlEscape()`；新增 `SubmissionExpandHtml()` |
+| `oj_server/oj_control.hpp` | 新增 `OneSubmission(const std::string &id_str, std::string *html)` |
+| `oj_server/oj_server.cc` | 新增路由 `svr.Get(R"(/submission/(\d+))")`，找不到返回 404 |
+| `oj_server/templatehtml/submission.html` | 新模板（复用列表页 CSS + 详情页样式） |
+| `oj_server/templatehtml/submissions.html` | 编号列改成 `<a href="/submission/{{id}}">#{{id}}</a>` |
+
+### 关键函数怎么读
+
+**`SubmissionModel::GetById`** —— 比 `ListRecent` 多取 `code/stdout/stderr` 三个 MEDIUMTEXT：
+
+```sql
+SELECT s.id, u.username, s.question_number, s.verdict, s.status, s.cpu_limit,
+       s.mem_limit, s.code, s.stdout, s.stderr, s.create_time
+FROM submission s LEFT JOIN user u ON u.id = s.user_id WHERE s.id = <id>
+```
+
+- `id` 是路由里 `(\d+)` 捕获的，正则已经保证是纯数字，直接拼进 SQL 不会注入（**但别把这个习惯带到别处**，
+  真正的字符串参数一律走 `Escape()`）。
+- `mysql_fetch_row` 返回 `nullptr` 就是"没这条记录"，直接 `return false`，上层统一当 404。
+- 注意 MEDIUMTEXT 里如果有 `'\0'`，`std::string(row[i])` 会在那里截断。用户程序往 stdout 写二进制
+  内容时会被截断一半，属于可接受的行为（页面上本来也没法显示二进制）。
+
+**`View::SubmissionExpandHtml`** —— 模板里没有 `{{^xxx}}`（ctemplate 不支持取反 section），
+所以"输出为空"这件事由 C++ 决定挂哪个 section：
+
+```cpp
+if (s.stdout_text.empty())
+    root.AddSectionDictionary("no_stdout")->SetValue("hint", "程序没有输出任何内容");
+else
+    root.AddSectionDictionary("stdout_block");
+```
+
+**`Control::OneSubmission`** —— 只做三件事：`strtoull` 转 id、`GetById`、交给 view 渲染。
+
+### 踩到的坑：ctemplate 默认**不**转义
+
+一开始直接把 `s.code` 塞进模板，页面渲染出来是：
+
+```html
+// <script>alert(1)</script>
+```
+
+**原样输出，能被浏览器执行** —— 等于任何人在自己代码里写一段脚本，就能在所有看这条记录的人
+浏览器里跑起来（存储型 XSS）。
+
+原因：ctemplate 的 `{{VAR}}` 默认不做 HTML 转义（题目描述恰恰要保留原始 HTML 标签，所以它也
+不能全局开转义）。正确做法是**用户可控的字段自己转义一次**，于是加了：
+
+```cpp
+static std::string HtmlEscape(const std::string &in);  // & < > " ' 五个字符
+```
+
+作用在 `username` / `code` / `stdout` / `stderr` 上（列表页的 `username` 也顺手加了）。
+转义后再验：页面里是 `&lt;script&gt;alert(1)&lt;/script&gt;`，脚本不会执行。
+
+> 记这条坑的另一个原因：以后再加任何"把用户内容塞进模板"的页面，都要先问一句"转义了吗"。
+
+### 模板长什么样
+
+- 顶部 `<h1>提交 #{{id}} <span class="verdict v-XX">XX</span></h1>`
+- 元信息卡片（`display: grid`，自适应列）：用户 / 题目（链接回 `/question/N`）/ 状态码 / 时间内存限制 / 提交时间
+- 代码块：深色 `#0f172a`，等宽字体，`max-height: 560px` 可滚动
+- 运行输出：浅色，`max-height: 300px`
+- 错误输出：浅红底 `#fef2f2`，红色字
+- 底部"← 返回提交记录"
+
+### 回归结果
+
+`test/judge_regression.sh` 新增第 5 节（全部通过，总计 `PASS=24 FAIL=0`）：
+
+- 详情页正常渲染（拿到 `提交 #id`）
+- 结论带配色 class
+- 有运行输出块
+- `/submission/999999` 返回 404
+- 代码里的 `<script>` 被转义（提交一份带脚本的代码，断言页面里出现 `&lt;script&gt;` 且不出现 `<script>alert`）
+
+### 遗留
+
+- **不要求登录就能看任何人的代码**（包括别人的解法）。ACM/OJ 常规做法是公开，如果要隐私，
+  等 S10 之后加"只能看自己的 / 比赛期间隐藏"的策略。
+- `stdout` 里的 `\0` 会截断（见上）。
+- 题目被删除后，详情页的"第 N 题"链接会 404（列表页同理）。
+- 判题结束后的题目页没有"查看本次提交"的入口 —— `Judge()` 现在不返回 submission id，
+  要加的话得在返回 JSON 里多带一个 `submission_id`，留给后面做。
+
+---
+
+## 9. S6 修通标准输入通路（input -> `stdin`）
+
+### 为什么做
+
+`/judge` 的请求里一直有个 `input` 字段，`oj_server` 也老老实实把它转发给了 compile_server，
+但**它从来没生效过**——链路在 compile_server 内部断了两个地方：
+
+1. `compile_run.hpp` 的 `Start()`：`std::string input = in_value["input"].asString();`
+   读出来了，然后就再也没出现过——**从来没写进文件**。
+2. `run.hpp` 的 `Run()`：`open(_stdin.c_str(), ...)` 打开了 `.stdin`，
+   但子进程里只 `dup2` 了 1 和 2（stdout/stderr），**fd 0 没接**。
+
+结果就是：`.stdin` 文件永远是空的，程序里的 `cin >> x` 读到的是"父进程的 stdin"。
+
+### 不只是"读不到输入"这么简单
+
+第 2 点其实比"读不到"更危险。子进程没重定向 fd 0，就会**继承 compile_server 的 fd 0**：
+
+- compile_server 是从终端启动的 → 用户程序一句 `cin >> x` 就去抢终端输入，
+  整个判题服务会一直等着那次读，看起来像"卡死"；
+- 从 `setsid ... </dev/null` 启动的 → 读到 EOF，表现为"输入莫名其妙是空的"。
+
+两种表现都很迷惑人，所以正确的做法是**无论如何都把 fd 0 指向一个文件**：
+有 input 就写进去，没有就写一个空文件（立刻 EOF）。
+
+### 改了哪些
+
+| 文件 | 改动 |
+|------|------|
+| `compile_server/compile_run.hpp` | 写完源码后，把 `input` 落到 `PathUtil::StdIn(file_name)`；写失败返回 -2 |
+| `compile_server/run.hpp` | 子进程里补一行 `dup2(_stdin_fd, 0);`（放在 stdout/stderr 之前） |
+
+两个改动都只有几行，`oj_server` 完全没动——`Judge()` 里本来就有
+`compile_value["input"] = in_value["input"].asString();`。
+
+### 怎么验证
+
+题库现在全是"函数式"判题（tail.cpp 里写死 `Test1()/Test2()`，不读 stdin），
+走 `/judge` 根本看不出 input 有没有生效。所以这一节**直接打 compile_server**：
+
+```bash
+curl -s -X POST http://127.0.0.1:8081/compile_and_run \
+     -H 'Content-Type: application/json' \
+     --data-binary @stdin_ok.json
+```
+
+程序：
+
+```cpp
+#include <iostream>
+int main() {
+    long long a = 0, b = 0;
+    if (!(std::cin >> a >> b)) { std::cout << "READ_FAIL" << std::endl; return 0; }
+    std::cout << a + b << std::endl;
+    return 0;
+}
+```
+
+| 用例 | 结果 |
+|------|------|
+| `input = "3 4\n"` | `status=0, stdout="7\n"` |
+| `input = ""` | `status=0, stdout="READ_FAIL\n"`（立刻 EOF，不阻塞） |
+
+注意 payload 里必须带 `cpu_limit`/`mem_limit`——直接调 compile_server 时没人帮你补这两个值，
+缺省是 0，`RLIMIT_AS=0` 会让程序一起来就崩。走 `/judge` 时是 `oj_server` 从题目配置里填的。
+
+回归脚本加了第 6 节，总计 `PASS=26 FAIL=0`（带 `--offline` 是 28 项）。
+
+顺手把 `--offline` 分支的一个偶发失败修掉了：原来恢复判题机是"起进程 → `sleep 1` →
+`kill -QUIT oj_server` → 立刻判题"，偶尔 8081 还没开始 accept 就被标成在线，
+于是三连失败判成 `SE/-2`。现在改成**轮询 `/hello` 直到返回 200** 再恢复，并且最终那次
+判题允许重试 3 轮（因为 `Recovery()` 只是把两台机器都标在线，并不去探测，
+第一次挑中没起的 8082 是正常的）。
+
+### 遗留
+
+- **现在 input 传进去也没人读**：12 道题的 tail 都是函数式的。真正用上要等 S7（ACM 模式 + 逐组比对）。
+- 输入大小没有上限，`FileUtil::WriteFile` 来者不拒。跟"输出上限"一起放到 S10 做。
+- 题目页面还没有输入框，前端目前根本不发 `input`。同样是 S7 的事。
+
+---
+
+## 10. 下一步（S7）
+
+S7 让题目支持 ACM 模式：`questions.list` 加一个可选的第 6 列 `mode`（`func` / `acm`），
+ACM 模式的题用"给一组输入、比对预期输出"的方式判，先从**一道题试点**，不推翻现有 12 道函数式题目。
+
+S6 已经把输入送进 stdin 了，但还没有"标准答案"这个东西——S7 要补的是：
+题目目录下放 `cases/1.in`、`cases/1.out` 这样的测试数据，逐组运行、逐组比对，
+任何一组不过就判 WA。这也是第一次引入"答案比对"，会先在最简单的一道题上验证清楚再推广。

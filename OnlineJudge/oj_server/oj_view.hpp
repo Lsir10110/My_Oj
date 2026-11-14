@@ -2,12 +2,36 @@
 #include <iostream>
 #include <ctemplate/template.h>
 #include <vector>
+#include "../comm/Log.hpp"
 #include "oj_model.hpp"
+#include "submission_model.hpp"
 
 namespace ns_view
 {
     const std::string template_path = "./templatehtml/";
     using namespace ns_model;
+
+    // ctemplate 的 {{VAR}} 默认不做 HTML 转义（题目描述恰恰要保留原始 HTML 标签），
+    // 所以凡是"用户可控"的字段（用户名 / 代码 / 标准输出）都得自己先转义一遍，
+    // 否则在代码里写一句 <script> 就能在详情页执行。
+    static std::string HtmlEscape(const std::string &in)
+    {
+        std::string out;
+        out.reserve(in.size() + in.size() / 8);
+        for (size_t i = 0; i < in.size(); ++i)
+        {
+            switch (in[i])
+            {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            case '\'': out += "&#39;"; break;
+            default: out += in[i];
+            }
+        }
+        return out;
+    }
     class View
     {
     public:
@@ -33,6 +57,71 @@ namespace ns_view
 
             // 开始完成渲染功能
             tpl->Expand(html, &root);
+        }
+        bool SubmissionsExpandHtml(const std::vector<ns_submission_model::SubmissionRow> &rows, std::string *html)
+        {
+            std::string src_html = template_path + "submissions.html";
+            ctemplate::TemplateDictionary root("submissions");
+            for (auto &r : rows)
+            {
+                ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("submission_list");
+                sub->SetValue("id", std::to_string(r.id));
+                sub->SetValue("username", HtmlEscape(r.username));
+                sub->SetValue("number", r.question_number);
+                sub->SetValue("verdict", r.verdict);
+                // 供 CSS 上色：v-AC / v-CE / v-TLE / v-MLE / v-RE / v-SE
+                sub->SetValue("verdict_class", "v-" + r.verdict);
+                sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + std::to_string(r.mem_limit) + "KB");
+                sub->SetValue("time", r.create_time);
+            }
+            if (rows.empty())
+            {
+                ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("empty_list");
+                sub->SetValue("empty_hint", "还没有任何提交记录，去题库里交一题试试？");
+            }
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            // 模板语法错/文件缺失时 GetTemplate 返回 nullptr，直接 Expand 会让整个进程段错误
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+        // 单次提交详情页
+        bool SubmissionExpandHtml(const ns_submission_model::Submission &s, std::string *html)
+        {
+            std::string src_html = template_path + "submission.html";
+            ctemplate::TemplateDictionary root("submission");
+            root.SetValue("id", std::to_string(s.id));
+            root.SetValue("username", HtmlEscape(s.username));
+            root.SetValue("number", s.question_number);
+            root.SetValue("verdict", s.verdict);
+            root.SetValue("verdict_class", "v-" + s.verdict);
+            root.SetValue("status", std::to_string(s.status));
+            root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + std::to_string(s.mem_limit) + "KB");
+            root.SetValue("time", s.create_time);
+            root.SetValue("code", HtmlEscape(s.code));
+            root.SetValue("stdout", HtmlEscape(s.stdout_text));
+            root.SetValue("stderr", HtmlEscape(s.stderr_text));
+            // ctemplate 不支持 {{^section}} 这种取反，空输出只能由 C++ 侧决定显示哪一块
+            if (s.stdout_text.empty())
+                root.AddSectionDictionary("no_stdout")->SetValue("hint", "程序没有输出任何内容");
+            else
+                root.AddSectionDictionary("stdout_block");
+            if (s.stderr_text.empty())
+                root.AddSectionDictionary("no_stderr")->SetValue("hint", "没有错误输出");
+            else
+                root.AddSectionDictionary("stderr_block");
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
         }
         void OneExpandHtml(const Question &q, std::string *html)
         {

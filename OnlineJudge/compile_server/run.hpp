@@ -61,6 +61,9 @@ namespace ns_runner
             }
             else if (pid == 0)
             {
+                // 0/1/2 全部重定向到临时文件：不接 stdin 的话，
+                // 子进程会继承 compile_server 自己的终端标准输入，读一下就把服务卡住了
+                dup2(_stdin_fd, 0);
                 dup2(_stderr_fd, 2);
                 dup2(_stdout_fd, 1);
                 SetProclimit(cpu_limit, mem_limit);
@@ -73,13 +76,35 @@ namespace ns_runner
                 close(_stdout_fd);
                 close(_stderr_fd);
 
-                int status;
-                waitpid(pid, &status, 0);
-                LOG(INFO) << "运行完毕,info: " << (status & 0x7F) << "\n";
-                return status & 0x7F;
+                int status = 0;
+                if (waitpid(pid, &status, 0) < 0)
+                {
+                    LOG(ERROR) << "内部等待子进程失败" << "\n";
+                    return -3;
+                }
+                // 用 shell 的约定统一成"一个数"，调用方只看这个数就知道发生了什么：
+                //   0~127   程序自己的退出码（0 = 正常结束）
+                //   128+n   被信号 n 杀死（如 128+24=152 超时、128+6=134 abort）
+                int code;
+                if (WIFEXITED(status))
+                {
+                    code = WEXITSTATUS(status);
+                }
+                else if (WIFSIGNALED(status))
+                {
+                    code = 128 + WTERMSIG(status);
+                }
+                else
+                {
+                    LOG(ERROR) << "内部子进程状态异常: " << status << "\n";
+                    return -3;
+                }
+                LOG(INFO) << "运行完毕, 退出码: " << code << "\n";
+                return code;
                 /*
-                    返回值大于0 收到信号，异常
-                    返回值为0 正常
+                    返回值大于等于128 收到信号，异常
+                    返回值0 正常
+                    返回值1 测试用例未全部通过（tail.cpp 的约定）
                     返回值小于0 内部错误
                 */
             }

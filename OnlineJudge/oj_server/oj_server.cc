@@ -42,6 +42,31 @@ int main()
         ctrl.OneQuestion(number,&html);
         res.set_content(html,"text/html;charset=utf-8"); });
 
+    // 提交记录列表（公开，不要求登录）
+    svr.Get("/submissions", [&ctrl](const Request &req, Response &res)
+            {
+                std::string html;
+                if (!ctrl.AllSubmissions(&html))
+                {
+                    res.status = 500;
+                    res.set_content("提交记录加载失败", "text/plain;charset=utf-8");
+                    return;
+                }
+                res.set_content(html, "text/html;charset=utf-8"); });
+
+    // 单次提交详情（公开，不要求登录）
+    svr.Get(R"(/submission/(\d+))", [&ctrl](const Request &req, Response &res)
+            {
+                std::string html;
+                if (!ctrl.OneSubmission(req.matches[1], &html))
+                {
+                    res.status = 404;
+                    res.set_content("<h2>404</h2><p>这条提交记录不存在。</p>",
+                                    "text/html;charset=utf-8");
+                    return;
+                }
+                res.set_content(html, "text/html;charset=utf-8"); });
+
     // ---------------- 用户系统路由 ----------------
     // 注册
     svr.Post("/register", [](const Request &req, Response &res)
@@ -99,8 +124,10 @@ int main()
                      return;
                  }
                  std::string number = req.matches[1];
+                 // sub 是 JWT 里的用户 id（登录时写入），用于把提交记录挂到人身上
+                 uint64_t user_id = static_cast<uint64_t>(user["sub"].asInt64());
                  std::string result;
-                 ctrl.Judge(number, req.body, &result);
+                 ctrl.Judge(user_id, number, req.body, &result);
                  res.set_content(result, "application/json;charset=utf-8"); });
 
     svr.listen("0.0.0.0", 8080);

@@ -11,6 +11,9 @@ void PrintVector(const vector<int>& v) {
     cout << "]" << endl;
 }
 
+// 用例失败计数：只要有一个用例没过，main 就以退出码 1 结束（判题侧据此判 WA）
+static int __oj_failed = 0;
+
 void Test1() {
     vector<int> nums = {2, 7, 11, 15};
     int target = 9;
@@ -19,6 +22,7 @@ void Test1() {
     if (nums[ret[0]] + nums[ret[1]] == target) {
         cout << "通过用例1" << endl;
     } else {
+        ++__oj_failed;
         cout << "未通过用例1" << endl;
     }
 }
@@ -30,6 +34,7 @@ void Test2() {
     if (nums[ret[0]] + nums[ret[1]] == target && ret[0] != ret[1]) {
         cout << "通过用例2" << endl;
     } else {
+        ++__oj_failed;
         cout << "未通过用例2" << endl;
     }
 }
@@ -37,5 +42,5 @@ void Test2() {
 int main() {
     Test1();
     Test2();
-    return 0;
+    return __oj_failed == 0 ? 0 : 1;
 }

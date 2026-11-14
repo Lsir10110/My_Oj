@@ -1,0 +1,311 @@
+#!/bin/bash
+# ============================================================
+# 判题链路回归脚本（S1 + S2）
+#
+# 覆盖点：
+#   1. 判题矩阵：AC / WA / CE / TLE / MLE / RE / SE×2（status 用 shell 约定，见 DEVLOG S4.1）
+#   2. 落库校验：本次矩阵恰好新增 6 条，SE 不落库，大输出按 UTF-8 边界截断到 16KB
+#   3. 提交记录列表页 /submissions：行数与库一致、verdict 有配色
+#   4. 提交详情页 /submission/{id}：正常渲染、404、代码里的 HTML 被转义（防 XSS）
+#   5. 标准输入通路：input 真的能送进子进程 stdin，空 input 立即 EOF 不阻塞
+#   6. --offline：判题机全下线 -> verdict SE 且 5s 内返回（S1 修复：不再死循环）
+#
+# 用法：
+#   ./test/judge_regression.sh              # 常规回归（不动服务）
+#   ./test/judge_regression.sh --offline    # 额外测"判题机下线"，会重启 compile_server
+#
+# 前置：
+#   oj_server 监听 8080，compile_server 监听 8081，
+#   当前目录为 OnlineJudge/（脚本会自己 cd 到项目根目录）
+# ============================================================
+set -u
+
+cd "$(dirname "$0")/.." || exit 1
+
+OJ="http://127.0.0.1:8080"
+RUNNER="http://127.0.0.1:8081"
+USER_NAME="regress01"
+USER_PASS="Test12345"
+COOKIE="/tmp/oj_regress_cookie.txt"
+TMPD="/tmp/oj_regress_payload"
+PASS=0
+FAIL=0
+
+ok()   { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
+bad()  { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
+
+# sql <查询>：直接查库，用来验证"落库"这类 HTTP 层看不到的效果
+sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
+
+# check <用例名> <题目号> <payload文件> <期望verdict> <期望status>
+check() {
+    local name="$1" number="$2" payload="$3" want_v="$4" want_s="$5"
+    local resp
+    resp=$(curl -s -m 30 -X POST "$OJ/judge/$number" -b "$COOKIE" \
+                -H 'Content-Type: application/json' --data-binary "@$payload")
+    local got
+    got=$(printf '%s' "$resp" | python3 -c '
+import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    print("PARSE_ERROR|-999"); sys.exit()
+print("%s|%s" % (d.get("verdict"), d.get("status")))
+')
+    if [ "$got" = "$want_v|$want_s" ]; then
+        ok "$name  (verdict=$want_v status=$want_s)"
+    else
+        bad "$name  期望 $want_v|$want_s，实际 $got"
+    fi
+}
+
+# ---------- 0. 前置检查 ----------
+echo "== 0. 服务连通性 =="
+if ! curl -s -m 3 -o /dev/null "$OJ/all_questions"; then
+    echo "  [FAIL] oj_server(8080) 未响应，请先启动：cd oj_server && ./oj_server"
+    exit 1
+fi
+ok "oj_server 8080 可达"
+if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:8081/hello"; then
+    echo "  [FAIL] compile_server(8081) 未响应，请先启动：cd compile_server && ./compile_server 8081"
+    exit 1
+fi
+ok "compile_server 8081 可达"
+
+# ---------- 1. 准备测试账号 ----------
+echo "== 1. 准备测试账号 =="
+curl -s -m 5 -o /dev/null -X POST "$OJ/register" -H 'Content-Type: application/json' \
+     -d "{\"username\":\"$USER_NAME\",\"password\":\"$USER_PASS\"}"   # 已存在会返回 1002，忽略
+code=$(curl -s -m 5 -o /tmp/oj_regress_login.json -w '%{http_code}' -X POST "$OJ/login" \
+       -H 'Content-Type: application/json' \
+       -d "{\"username\":\"$USER_NAME\",\"password\":\"$USER_PASS\"}" -c "$COOKIE")
+if [ "$code" = "200" ]; then ok "登录成功($USER_NAME)"; else
+    bad "登录失败 HTTP $code: $(cat /tmp/oj_regress_login.json)"; exit 1
+fi
+uid=$(sql "select id from user where username='$USER_NAME'")
+if [ -n "$uid" ]; then ok "拿到测试账号 id=$uid"; else
+    bad "查不到 $USER_NAME 的 id（app 可能连的不是 l_oj）"; exit 1
+fi
+
+# ---------- 2. 生成 payload ----------
+mkdir -p "$TMPD"
+python3 - "$TMPD" <<'PY'
+import json, sys
+out = sys.argv[1]
+body = """    {
+%s
+    }
+"""
+head = """#include <bits/stdc++.h>
+using namespace std;
+class Solution
+{
+public:
+    bool isPalindrome(int x)
+%s
+};
+"""
+def w(name, code):
+    json.dump({"code": code, "input": ""}, open(out + "/" + name, "w"))
+
+w("ac.json", head % body % "        if (x < 0) return false;\n"
+                            "        string s = to_string(x), r = s;\n"
+                            "        reverse(r.begin(), r.end());\n"
+                            "        return s == r;")
+w("ce.json", "#include <bits/stdc++.h>\nint main(){ this_is_not_cpp }\n")
+w("tle.json", head % body % "        while (true) {}")
+w("mle.json", head % body % "        vector<char> v(100ULL * 1024 * 1024, 1);\n"
+                            "        return v[0] == 1;")
+w("re.json",  head % body % "        int a = 1, b = 0;\n"
+                            "        return a / b == 0;")
+# 20000 个中文 = 60000 字节，用来验证落库时的 UTF-8 安全截断
+# 只过一半用例：121 判 false（错），-10 判 true（对）-> 应判 WA
+w("wa.json", head % body % "        if (x == 121) return false;\n"
+                           "        return true;")
+# 代码里塞一段 <script>，检查详情页有没有做 HTML 转义
+w("xss.json", head % body % "        // <script>alert(1)</script>\n"
+                            "        return false;")
+w("big.json", head % body % "        for (int i = 0; i < 20000; i++) cout << \"测\";\n"
+                            "        return false;")
+open(out + "/notjson.txt", "w").write("this is not json")
+PY
+
+# ---------- 3. 判题结果矩阵 ----------
+echo "== 2. 判题结果矩阵 =="
+before=$(sql "select count(*) from submission")
+check "正常提交"      1 "$TMPD/ac.json"  AC  0
+# WA 单独发一次：除了结论，还要确认"未通过"的用例信息能带回来
+wa_pick=$(curl -s -m 30 -X POST "$OJ/judge/1" -b "$COOKIE" \
+          -H 'Content-Type: application/json' --data-binary "@$TMPD/wa.json" \
+          | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["verdict"],d["status"],d["stdout"].count("未通过"))')
+if [ "$wa_pick" = "WA 1 2" ]; then ok "部分用例未通过 (WA/1，两条未通过信息可见)"; else
+    bad "部分用例未通过 期望 WA 1 2，实际 $wa_pick"
+fi
+check "编译错误"      1 "$TMPD/ce.json"  CE  -3
+check "运行超时"      1 "$TMPD/tle.json" TLE 152
+check "内存超限"      1 "$TMPD/mle.json" MLE 134
+check "运行错误"      1 "$TMPD/re.json"  RE  136
+check "题目不存在"    999 "$TMPD/ac.json" SE  -1
+check "请求体非JSON"  1 "$TMPD/notjson.txt" SE -1
+
+# ---------- 4. 落库校验 ----------
+echo "== 3. 提交记录落库 =="
+after=$(sql "select count(*) from submission")
+delta=$(( after - before ))
+if [ "$delta" -eq 6 ]; then ok "本次判题新增 $delta 条记录（AC/WA/CE/TLE/MLE/RE）"; else
+    bad "落库条数应为 6，实际 $delta"
+fi
+
+rows=$(sql "select verdict from submission where user_id=$uid order by id desc limit 6" | paste -sd, -)
+if [ "$rows" = "RE,MLE,TLE,CE,WA,AC" ]; then ok "最近 6 条结论与提交顺序一致 ($rows)"; else
+    bad "最近 6 条结论异常：$rows"
+fi
+
+se_cnt=$(sql "select count(*) from submission where user_id=$uid and question_number='999'")
+if [ "${se_cnt:-1}" = "0" ]; then ok "题目不存在不落库"; else
+    bad "题目不存在也落库了（$se_cnt 条）"
+fi
+
+# 大输出：HTTP 返回完整 60000 字节，落库被截断到 16KB，且不能切坏中文
+resp_bytes=$(curl -s -m 30 -X POST "$OJ/judge/1" -b "$COOKIE" \
+             -H 'Content-Type: application/json' --data-binary "@$TMPD/big.json" \
+             | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("stdout","").encode()))')
+stored=$(sql "select length(stdout) from submission where user_id=$uid order by id desc limit 1")
+chars=$(sql "select char_length(stdout) from submission where user_id=$uid order by id desc limit 1")
+if [ "$resp_bytes" -gt 60000 ] && [ "$stored" = "16383" ] && [ "$chars" = "5461" ]; then
+    ok "大输出截断正确（响应 ${resp_bytes}B，落库 ${stored}B / ${chars}字，未切坏 UTF-8）"
+else
+    bad "大输出截断异常：响应 ${resp_bytes}B，落库 ${stored}B / ${chars}字"
+fi
+
+# ---------- 4. 提交记录列表页（S4）----------
+echo "== 4. 提交记录列表页 =="
+page=$(curl -s -m 10 "$OJ/submissions")
+if echo "$page" | grep -q "提交记录"; then ok "/submissions 正常渲染"; else
+    bad "/submissions 没有渲染出页面"
+fi
+# 表格行数 = 表头 1 行 + min(库里的条数, 50)
+expect_rows=$(( $(sql "select count(*) from submission") ))
+[ "$expect_rows" -gt 50 ] && expect_rows=50
+got_rows=$(echo "$page" | grep -c '<tr>')
+if [ "$got_rows" -eq $(( expect_rows + 1 )) ]; then
+    ok "列表行数与库一致（$((got_rows-1)) 条）"
+else
+    bad "列表行数应为 $((expect_rows+1))（含表头），实际 $got_rows"
+fi
+if echo "$page" | grep -q 'class="verdict v-'; then ok "verdict 带上了配色 class"; else
+    bad "verdict 没有配色 class"
+fi
+
+# ---------- 5. 提交详情页 ----------
+echo "== 5. 提交详情页 =="
+sid=$(sql "select max(id) from submission where user_id=$uid")
+detail=$(curl -s -m 10 "$OJ/submission/$sid")
+if echo "$detail" | grep -q "提交 #$sid"; then ok "详情页正常渲染 (id=$sid)"; else
+    bad "详情页没有渲染出 #$sid"
+fi
+if echo "$detail" | grep -q 'class="verdict v-'; then ok "详情页带结论配色"; else
+    bad "详情页没有结论配色"
+fi
+if echo "$detail" | grep -q 'class="stdout-block"'; then ok "详情页显示了运行输出"; else
+    bad "详情页没有输出块"
+fi
+code404=$(curl -s -o /dev/null -w '%{http_code}' "$OJ/submission/999999")
+if [ "$code404" = "404" ]; then ok "不存在的记录返回 404"; else
+    bad "不存在的记录应返回 404，实际 $code404"
+fi
+
+# XSS：代码原样写进 <pre>，必须转义，否则详情页会执行别人的脚本
+curl -s -m 30 -X POST "$OJ/judge/1" -b "$COOKIE" \
+     -H 'Content-Type: application/json' --data-binary "@$TMPD/xss.json" >/dev/null
+xid=$(sql "select max(id) from submission")
+xpage=$(curl -s -m 10 "$OJ/submission/$xid")
+if echo "$xpage" | grep -q '&lt;script&gt;' && ! echo "$xpage" | grep -q '<script>alert'; then
+    ok "代码里的 HTML 被转义（防 XSS）"
+else
+    bad "详情页把 <script> 原样输出了"
+fi
+
+# ---------- 6. 标准输入通路 ----------
+# 这一节直接打 compile_server，绕过 oj_server：现在题库全是"函数式"判题，
+# tail.cpp 不读 stdin，只有直接调 compile_server 才能验证 input 字段有没有生效。
+echo "== 6. 标准输入通路 =="
+python3 - "$TMPD" <<'PYEOF'
+import json, sys
+out = sys.argv[1]
+prog = '''#include <iostream>
+int main() {
+    long long a = 0, b = 0;
+    if (!(std::cin >> a >> b)) { std::cout << "READ_FAIL" << std::endl; return 0; }
+    std::cout << a + b << std::endl;
+    return 0;
+}
+'''
+json.dump({"code": prog, "input": "3 4\n", "cpu_limit": 1, "mem_limit": 30000}, open(out + "/stdin_ok.json", "w"))
+json.dump({"code": prog, "input": "", "cpu_limit": 1, "mem_limit": 30000}, open(out + "/stdin_eof.json", "w"))
+PYEOF
+pick_runner() { python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("status"), (d.get("stdout") or "").strip()))'; }
+
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
+        --data-binary "@$TMPD/stdin_ok.json" | pick_runner)
+if [ "$got" = "0|7" ]; then ok "input 送进了子进程 stdin（3 4 -> 7）"; else
+    bad "stdin 没生效：期望 0|7，实际 $got"
+fi
+
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
+        --data-binary "@$TMPD/stdin_eof.json" | pick_runner)
+if [ "$got" = "0|READ_FAIL" ]; then ok "空 input 时立刻 EOF（不会去读服务端的终端）"; else
+    bad "空 input 表现异常：期望 0|READ_FAIL，实际 $got"
+fi
+
+# ---------- 7. 判题机下线 ----------
+if [ "${1:-}" = "--offline" ]; then
+    echo "== 7. 判题机下线（S1 死循环回归）=="
+    pkill -x compile_server
+    sleep 1
+    start=$(date +%s%N)
+    resp=$(curl -s -m 30 -X POST "$OJ/judge/1" -b "$COOKIE" \
+                -H 'Content-Type: application/json' --data-binary "@$TMPD/ac.json")
+    end=$(date +%s%N)
+    cost_ms=$(( (end - start) / 1000000 ))
+    got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("verdict"), d.get("status")))')
+    if [ "$got" = "SE|-2" ] && [ "$cost_ms" -lt 5000 ]; then
+        ok "判题机全下线时快速失败 (verdict=SE status=-2, ${cost_ms}ms)"
+    else
+        bad "判题机全下线时表现异常：$got, ${cost_ms}ms"
+    fi
+
+    # 恢复环境：重启 compile_server，并给 oj_server 发 SIGQUIT 触发 OnlineMachine
+    # 注意：必须 setsid + disown + 三件套重定向，否则子进程会继承脚本的 stdout 管道，
+    #       脚本看似跑完了、终端却一直挂着不返回。
+    cd compile_server
+    setsid ./compile_server 8081 </dev/null >/tmp/compile_server.log 2>&1 &
+    disown
+    cd ..
+    # 等 8081 真的开始 accept 再恢复：只 sleep 固定秒数会遇到"机器被标记在线但其实还没监听"
+    for _ in $(seq 1 40); do
+        [ "$(curl -s -o /dev/null -m 1 -w '%{http_code}' "$RUNNER/hello")" = "200" ] && break
+        sleep 0.2
+    done
+    kill -QUIT "$(pgrep -x oj_server)" 2>/dev/null
+    # SIGQUIT 只是把两台机器都标回在线（它不会去探测），所以第一次可能正好挑到没起的 8082，
+    # 允许它内部重试一次；这里再兜 3 轮，避免偶发的"恢复后仍判 SE"
+    got=""
+    for _ in 1 2 3; do
+        got=$(curl -s -m 30 -X POST "$OJ/judge/1" -b "$COOKIE" \
+                    -H 'Content-Type: application/json' --data-binary "@$TMPD/ac.json" \
+                    | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("verdict"), d.get("status")))')
+        [ "$got" = "AC|0" ] && break
+        sleep 1
+    done
+    if [ "$got" = "AC|0" ]; then ok "恢复后再判 (verdict=AC status=0)"; else
+        bad "恢复后再判 期望 AC|0，实际 $got"
+    fi
+fi
+
+# ---------- 8. 汇总 ----------
+echo "============================================================"
+echo "  PASS=$PASS  FAIL=$FAIL"
+[ "$FAIL" -eq 0 ] && echo "  结果：全部通过" || echo "  结果：有失败用例，请查看上面的 [FAIL] 行"
+echo "============================================================"
+exit "$([ "$FAIL" -eq 0 ] && echo 0 || echo 1)"

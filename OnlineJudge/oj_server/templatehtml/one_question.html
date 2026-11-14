@@ -516,6 +516,7 @@
         <div class="navbar">
             <a href="/">首页</a>
             <a href="/all_questions">题库</a>
+            <a href="/submissions">提交记录</a>
             <a href="#">竞赛</a>
             <a href="#">讨论</a>
             <a href="#">求职</a>
@@ -605,7 +606,8 @@
                 });
                 reason_lable.appendTo(result_div);
 
-                if (status == 0) {
+                // 0 = AC，1 = WA：两种都要把用例输出显示出来
+                if (_status === 0 || _status === 1) {
                     var _stdout = data.stdout;
                     var _stderr = data.stderr;
 

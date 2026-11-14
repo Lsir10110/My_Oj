@@ -22,6 +22,9 @@ void FreeList(ListNode* head) {
     }
 }
 
+// 用例失败计数：只要有一个用例没过，main 就以退出码 1 结束（判题侧据此判 WA）
+static int __oj_failed = 0;
+
 void Test1() {
     // 构造 l1: 1->2->4
     ListNode* l1 = new ListNode(1, new ListNode(2, new ListNode(4)));
@@ -34,6 +37,7 @@ void Test1() {
     if (ret && ret->val == 1 && ret->next->val == 1 && ret->next->next->val == 2) {
         cout << "通过用例1" << endl;
     } else {
+        ++__oj_failed;
         cout << "未通过用例1，实际输出：";
         PrintList(ret);
     }
@@ -49,6 +53,7 @@ void Test2() {
     if (ret && ret->val == 0 && ret->next == nullptr) {
         cout << "通过用例2" << endl;
     } else {
+        ++__oj_failed;
         cout << "未通过用例2" << endl;
     }
     FreeList(ret);
@@ -57,5 +62,5 @@ void Test2() {
 int main() {
     Test1();
     Test2();
-    return 0;
+    return __oj_failed == 0 ? 0 : 1;
 }

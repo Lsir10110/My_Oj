@@ -1,5 +1,4 @@
 #pragma once
-// oj_server/user_model.hpp
 // 用户数据的 MySQL 访问层（风格对齐 oj_model.hpp）
 #include <iostream>
 #include <string>
@@ -7,6 +6,7 @@
 #include <mutex>
 #include <mysql/mysql.h>
 #include "../comm/Log.hpp"
+#include "db_conf.hpp"
 
 namespace ns_user_model
 {
@@ -23,12 +23,12 @@ namespace ns_user_model
         std::string create_time;
     };
 
-    // 数据库连接配置（TODO: 改成你自己的，注意不要把真实密码传到公开仓库）
-    const std::string db_host = "127.0.0.1";
-    const int db_port = 3306;
-    const std::string db_user = "oj";
-    const std::string db_passwd = "oj123456";
-    const std::string db_name = "oj";
+    // 数据库连接配置统一在 db_conf.hpp（用户表 / 提交记录表共用一份）
+    using ns_db::db_host;
+    using ns_db::db_port;
+    using ns_db::db_user;
+    using ns_db::db_passwd;
+    using ns_db::db_name;
 
     class UserModel
     {
