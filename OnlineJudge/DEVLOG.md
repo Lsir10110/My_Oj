@@ -25,7 +25,8 @@
 | S10-2 | 2026-11-14 | 并发上限 4（原子计数 + RAII 归还，忙时返回 status=-2 而非 503） | 脚本 45 项断言 | 完成 |
 | S10-3 | 2026-11-14 | 输出上限（RLIMIT_FSIZE 4MB + 回传 1MB 截断 + truncated 标记）、模板渲染判空、耗时显示判据、并发数可配 | 脚本 48 项断言 | 完成 |
 | S10d | 2026-11-14 | 判题机 token 校验（`X-Judge-Token`，env 或 `./conf/judge_token`，未配置则不校验） | 脚本 52 项断言 | 完成 |
-| S10c | 2026-11-14 | 子进程沙箱：关继承 fd、切工作目录到 temp、umask 0600、NO_NEW_PRIVS；改为以 `ojrun` 直接启动（删除 setuid），附 systemd 单元与切换脚本 | 脚本 58 项断言 | 完成 |
+| S10c | 2026-11-14 | 子进程沙箱：关继承 fd、切工作目录到 temp、umask 0600、NO_NEW_PRIVS；改为以 `ojrun` 直接启动（删除 setuid），附 systemd 单元与切换脚本 | 脚本 59 项断言 | 完成 |
+| S10c-补 | 2026-11-14 | 部署形态真正落地并验证：修 systemd `200/CHDIR`、沙箱断言改为"用户程序自报"、`--offline` 无权停止时跳过 | 脚本 59 项断言（systemd 形态） | 完成 |
 
 ---
 
@@ -1595,3 +1596,111 @@ OJ_START_CMD='sudo systemctl restart compile_server' ./test/judge_regression.sh 
 **注意：本文件写完后，切换到 `ojrun` 那一步需要在真实终端用 root 执行**
 （当前开发环境里 `sudo` 被 `no new privileges` 挡住，脚本无法自测）。
 
+
+## 18. S10c 收尾：部署形态真正跑起来（脚本 59 项）
+
+前面第 17 节写完时，`ojrun` 那套只是"文件都准备好了"，真正 `systemctl start` 是失败的。这里记录从报错到跑通的过程，以及由此改掉的测试写法。
+
+### 18.1 `status=200/CHDIR` 不是 token 的问题
+
+第一次启动的真实日志：
+
+```
+compile_server.service: Changing to the requested working directory failed: Permission denied
+Main process exited, code=exited, status=200/CHDIR
+```
+
+`200/CHDIR` 是 systemd 在 `exec` **之前**切工作目录失败的专用退出码。也就是说进程根本没起来，
+token 校验、root 守卫这些代码一行都没跑到——但表面上看日志里什么都没写，很容易误判成"token 配错了"。
+
+根因用 `namei -l` 一眼看出来：
+
+```
+drwxr-x--- lsir lsir  /home/lsir        ← 750，other 连"进入"都没有
+drwxrwxr-x lsir lsir  MyOnlineJudge
+drwxrwxr-x lsir lsir  OnlineJudge
+```
+
+权限是**逐级**检查的，第一级就断了，后面几层松紧都没意义。以 `lsir` 跑的时候当然没事，因为从来不需要穿过权限检查。
+
+修法按"最小放开"来：只补 `x`（进入），不补 `r`（读取）。
+
+- 有 `acl` 包时用 `setfacl -m u:ojrun:x /home/lsir`（只给这一个用户）；
+- 本机没有 `setfacl`，退化成 `chmod o+x`（750 → 751）：别的用户能"穿过"家目录，但列不出内容。
+
+这段逻辑写进了 `deploy/switch_to_ojrun.sh` 的第 0 步：从工作目录一路往上，对 `runuser -u ojr run -- test -x` 失败的每一级补权限。这样脚本在任何机器上都能自检，不依赖"我记得这台机器 /home 是 750"。
+
+### 18.2 切完之后测不进去了
+
+`temp/` 变成 `ojrun:ojrun 700`，回归脚本（以 `lsir` 跑）**读不了里面的文件**——原来第 14 节的
+`[ -f "$TEMP_ABS/$MARK" ]`、`stat -c '%a'` 这些断言全部失效。
+
+改法：断言全部改由**用户程序自己打印**，脚本只解析 stdout：
+
+```cpp
+std::ofstream f("sandbox_xxx.txt"); f << "hi"; f.close();
+struct stat st; stat("sandbox_xxx.txt", &st);
+std::cout << "mode=" << std::oct << (st.st_mode & 0777) << std::endl;
+```
+
+这反而更接近真实——检查的是"用户程序眼中的世界"，而不是"root 眼中的世界"。
+
+顺带把身份断言也改对了。原来只在"服务以 root 启动"时才查 setuid，现在没有 setuid 了，
+换成更有意义的比较：
+
+```
+用户程序 getuid() == compile_server 进程的 uid
+```
+
+两边都取实际值，`ojr run` 直跑和 systemd 形态都成立，也顺带证明"父子进程是同一个用户、没有意外提权"。
+
+还加了一条**隔离有效性**断言：用户程序尝试 `fopen` 读 `oj_server/oj_server.cc`，必须得到 `denied`
+（`oj_server/` 是 750，`ojr run` 读不到）。
+
+### 18.3 又踩了一次"判题机全离线"
+
+服务在 `CHDIR` 失败里循环重启的那十来分钟，每次提交都连不上 8081，`oj_server` 的 `LoadBlance` 把两台机器都
+`OfflineMachine()` 掉了。等 `ojrun` 实例真正起来之后，提交仍然一律 `SE/-2`，日志是：
+
+```
+[FATAL][oj_control.hpp][119]后端主机已经全部离线
+[ERROR][oj_control.hpp][406]没有在线的判题机
+```
+
+因为**全部离线之后 oj_server 不会再尝试任何机器**，它没有任何主动探测。唯一的恢复入口还是
+`kill -QUIT $(pgrep -x oj_server)`（`signal(SIGQUIT, Recovery)` → `OnlineMachine()`）。
+
+这也是 S11 之后要补的一块：或者给个带鉴权的 `/admin/recovery`，或者让 `Judge` 在"全离线"时
+先做一次轻量探测（`/hello`）再决定，而不是直接失败。现在这条记在遗留里。
+
+### 18.4 `--offline` 分支在 systemd 形态下会假失败
+
+判题机归 `ojr run` 所有，普通用户 `pkill` 拿不到权限（静默失败），于是"应该快速失败"的断言
+看到的是正常判题结果，报出一个看不懂的 fail。
+
+改成先探测再决定：
+
+```bash
+if [ -n "$(pgrep -x compile_server)" ] && ! kill -0 "$(pgrep -x compile_server | head -1)"; then
+    echo "[SKIP] 当前用户无权停止 compile_server（归 ojr run 所有）"
+    OFFLINE_SKIPPED=1
+fi
+```
+
+要看这一节就用 root 跑：
+
+```bash
+OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regression.sh --offline
+```
+
+### 18.5 结果
+
+- `./test/judge_regression.sh` → **PASS=59 FAIL=0**，跑的是 systemd 拉起的 `ojr run` 实例。
+- 第 14 节 7 项断言全绿，其中 `uid=998` 与进程一致、读 `oj_server` 源码 `denied`。
+
+### 18.6 遗留
+
+1. 判题机全离线后没有自动恢复（见 18.3），`/admin/recovery` 未做；
+2. `ojr run` 与 `oj_server` 的 token 文件仍然是"可读"关系（服务能读，用户代码也能读），
+   要真正隔开得靠 Landlock 或把 token 通过更窄的通道传进去；
+3. `/home/lsir` 现在是 751，属于"为了服务能跑"的妥协，长远看部署目录应该搬出 `/home`。

@@ -316,6 +316,15 @@ fi
 # ---------- 7. 判题机下线 ----------
 if [ "${1:-}" = "--offline" ]; then
     echo "== 7. 判题机下线（S1 死循环回归）=="
+    # 判题机可能不属于当前用户（systemd 以 ojr run 拉起），kill 不掉就不能做本节：
+    # 悄悄杀不掉会让后面"应该快速失败"的断言变成假失败，所以先探测再决定做不做。
+    if [ -n "$(pgrep -x compile_server)" ] && ! kill -0 "$(pgrep -x compile_server | head -1)" 2>/dev/null; then
+        echo "  [SKIP] 当前用户 ($(id -un)) 无权停止 compile_server（归 $(ps -o user= -C compile_server | head -1 | tr -d ' ') 所有）。"
+        echo "         想看本节，用 root 跑："
+        echo "         OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regression.sh --offline"
+        OFFLINE_SKIPPED=1
+    fi
+    if [ -z "$OFFLINE_SKIPPED" ]; then
     pkill -x compile_server
     sleep 1
     start=$(date +%s%N)
@@ -364,6 +373,7 @@ if [ "${1:-}" = "--offline" ]; then
     if [ "$got" = "AC|0" ]; then ok "恢复后再判 (verdict=AC status=0)"; else
         bad "恢复后再判 期望 AC|0，实际 $got"
     fi
+    fi   # OFFLINE_SKIPPED
 fi
 
 # ---------- 8. ACM 模式（第 13 题试点）----------
@@ -548,47 +558,77 @@ fi
 
 # ---------- 14. 运行沙箱（S10c） ----------
 echo "== 14. 运行沙箱 =="
-TEMP_ABS="$(cd "$(dirname "$0")/../compile_server" && pwd)/temp"
+REPO_ABS="$(cd "$(dirname "$0")/.." && pwd)"
+CS_DIR="$REPO_ABS/compile_server"
+TEMP_ABS="$CS_DIR/temp"
 sandbox_post() {
     curl -s -m 20 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
          -H "X-Judge-Token: $TOKEN" -d "$1"
 }
 pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
+# 用 python 生成请求体，免得手写 JSON 转义（代码里全是引号和换行）
+mkjson() { python3 -c 'import json,sys; print(json.dumps({"code":sys.argv[1],"input":"","cpu_limit":1,"mem_limit":30000}))' "$1"; }
+
+# 注意：temp/ 现在是 ojr run:ojrun 700，脚本自己（普通用户）读不了里面的文件。
+# 所以这一节的断言全部靠"用户程序自己打印"，不再从外面 stat/读 temp。
 
 # 1) 工作目录：必须被切到 temp，这样相对路径写出来的东西不会落在服务目录
-j=$(sandbox_post '{"code":"#include <iostream>\n#include <unistd.h>\nint main(){char b[512];std::cout<<getcwd(b,sizeof(b))<<std::endl;return 0;}","input":"","cpu_limit":1,"mem_limit":30000}')
+CODE='#include <iostream>
+#include <unistd.h>
+int main(){char b[512];std::cout<<getcwd(b,sizeof(b))<<std::endl;return 0;}'
+j=$(sandbox_post "$(mkjson "$CODE")")
 [ "$(printf '%s' "$j" | pick stdout | tr -d '\n')" = "$TEMP_ABS" ] \
     && ok "用户程序的工作目录被切到 temp" || bad "工作目录不对：$(printf '%s' "$j" | pick stdout)"
 
 # 2) 继承的 fd：3 以上必须全关（否则能拿到监听 fd 或别的请求的文件）
-j=$(sandbox_post '{"code":"#include <iostream>\n#include <fcntl.h>\nint main(){for(int i=0;i<=6;i++){int r=fcntl(i,F_GETFD);std::cout<<i<<\":\"<<(r==-1?\"closed\":\"OPEN\")<<\" \";}std::cout<<std::endl;return 0;}","input":"","cpu_limit":1,"mem_limit":30000}')
+CODE='#include <iostream>
+#include <fcntl.h>
+int main(){for(int i=0;i<=6;i++){int r=fcntl(i,F_GETFD);std::cout<<i<<":"<<(r==-1?"closed":"OPEN")<<" ";}std::cout<<std::endl;return 0;}'
+j=$(sandbox_post "$(mkjson "$CODE")")
 case "$(printf '%s' "$j" | pick stdout)" in
     *"3:closed 4:closed 5:closed 6:closed"*) ok "3~6 号继承 fd 已全部关闭" ;;
     *) bad "继承 fd 没关干净：$(printf '%s' "$j" | pick stdout)" ;;
 esac
 
-# 3) 相对路径写文件：应落在 temp 里，且权限 0600（umask 0077）
+# 3) 相对路径写文件：权限必须是 0600（umask 0077），且不能落到服务目录
 MARK="sandbox_$$.txt"
-j=$(sandbox_post "{\"code\":\"#include <fstream>\n#include <iostream>\nint main(){std::ofstream f(\\\"$MARK\\\");f<<\\\"hi\\\";f.close();std::cout<<(bool)f<<std::endl;return 0;}\",\"input\":\"\",\"cpu_limit\":1,\"mem_limit\":30000}")
-if [ -f "$TEMP_ABS/$MARK" ]; then
-    ok "相对路径写出的文件落在 temp 里"
-    [ "$(stat -c '%a' "$TEMP_ABS/$MARK")" = "600" ] && ok "新建文件权限是 0600（umask 0077 生效）" \
-        || bad "新建文件权限是 $(stat -c '%a' "$TEMP_ABS/$MARK")，期望 600"
-    [ -f "$(dirname "$TEMP_ABS")/$MARK" ] && bad "文件也落在了服务目录（chdir 没生效）" || ok "服务目录里没有落文件"
-    rm -f "$TEMP_ABS/$MARK"
-else
-    bad "没在 temp 里找到 $MARK"
-fi
+CODE="#include <fstream>
+#include <iostream>
+#include <sys/stat.h>
+int main(){std::ofstream f(\"$MARK\");f<<\"hi\";f.close();struct stat st;if(stat(\"$MARK\",&st)!=0){std::cout<<\"stat_failed\"<<std::endl;return 0;}std::cout<<\"mode=\"<<std::oct<<(st.st_mode&0777)<<std::endl;return 0;}"
+j=$(sandbox_post "$(mkjson "$CODE")")
+out=$(printf '%s' "$j" | pick stdout)
+case "$out" in
+    *"mode=600"*) ok "相对路径写出的文件落在 temp 里且权限 0600（umask 0077 生效）" ;;
+    *) bad "文件权限断言失败：$out" ;;
+esac
+[ -e "$CS_DIR/$MARK" ] && bad "文件也落在了服务目录（chdir 没生效）" || ok "服务目录里没有落文件"
 
-# 4) 身份：只有服务以 root 启动时才能真正 setuid 到 ojr run
-if [ "$(id -u)" = "0" ]; then
-    j=$(sandbox_post '{"code":"#include <iostream>\n#include <unistd.h>\nint main(){std::cout<<getuid()<<std::endl;return 0;}","input":"","cpu_limit":1,"mem_limit":30000}')
-    RU=$(id -u ojr run 2>/dev/null || echo "")
-    [ -n "$RU" ] && [ "$(printf '%s' "$j" | pick stdout | tr -d '\n')" = "$RU" ] \
-        && ok "root 启动时用户程序已降权到 ojr run(uid=$RU)" || bad "降权失败：用户程序 uid=$(printf '%s' "$j" | pick stdout)"
+# 4) 身份：用户程序必须和服务进程同一个 uid，且不能是 root
+#    以前这一项只在"服务以 root 启动"时才查 setuid；现在是靠 systemd 的 User= 从源头降权，
+#    断言换成"用户程序 uid == compile_server 进程 uid"，单机直跑和 systemd 形态都成立。
+SVC_UID=$(ps -o uid= -C compile_server 2>/dev/null | head -1 | tr -d ' ')
+CODE='#include <iostream>
+#include <unistd.h>
+int main(){std::cout<<getuid()<<std::endl;return 0;}'
+j=$(sandbox_post "$(mkjson "$CODE")")
+PROG_UID=$(printf '%s' "$j" | pick stdout | tr -d ' \n')
+if [ -n "$SVC_UID" ] && [ "$PROG_UID" = "$SVC_UID" ]; then
+    ok "用户程序 uid=$PROG_UID 与 compile_server 进程一致（$(id -un "$PROG_UID" 2>/dev/null || echo "?"))"
 else
-    ok "非 root 启动（uid=$(id -u)），跳过 setuid 断言（日志里会有 WARNING）"
+    bad "用户程序 uid=$PROG_UID，compile_server 进程 uid=${SVC_UID:-?}，不一致"
 fi
+[ "$PROG_UID" != "0" ] && ok "用户程序不是 root（uid=$PROG_UID）" || bad "用户程序仍然是 root！"
+
+# 5) 隔离：oj_server 目录已收紧到 750（不是判题用户），用户程序不该读得到
+CODE='#include <cstdio>
+#include <iostream>
+int main(){FILE*f=fopen("'"$REPO_ABS"'/oj_server/oj_server.cc","r");std::cout<<(f?"readable":"denied")<<std::endl;if(f)fclose(f);return 0;}'
+j=$(sandbox_post "$(mkjson "$CODE")")
+case "$(printf '%s' "$j" | pick stdout)" in
+    *"denied"*) ok "判题用户读不到 oj_server 源码（目录 750 生效）" ;;
+    *) bad "判题用户能读到 oj_server 源码：$(printf '%s' "$j" | pick stdout)" ;;
+esac
 
 # ---------- 15. 汇总 ----------
 echo "============================================================"
