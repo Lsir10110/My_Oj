@@ -76,9 +76,10 @@ namespace ns_view
                 sub->SetValue("id", std::to_string(r.id));
                 sub->SetValue("username", HtmlEscape(r.username));
                 sub->SetValue("number", r.question_number);
-                sub->SetValue("verdict", r.verdict);
-                // 供 CSS 上色：v-AC / v-CE / v-TLE / v-MLE / v-RE / v-SE
-                sub->SetValue("verdict_class", "v-" + r.verdict);
+                // S11c：异步判题刚入队时库里没有 verdict，列表里显示"判题中"而不是空白
+                sub->SetValue("verdict", r.verdict.empty() ? std::string("判题中") : r.verdict);
+                // 供 CSS 上色：v-AC / v-CE / v-TLE / v-MLE / v-RE / v-SE / v-PENDING
+                sub->SetValue("verdict_class", r.verdict.empty() ? std::string("v-PENDING") : ("v-" + r.verdict));
                 sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + std::to_string(r.mem_limit) + "KB");
                 sub->SetValue("time", r.create_time);
             }
@@ -105,8 +106,14 @@ namespace ns_view
             root.SetValue("id", std::to_string(s.id));
             root.SetValue("username", HtmlEscape(s.username));
             root.SetValue("number", s.question_number);
-            root.SetValue("verdict", s.verdict);
-            root.SetValue("verdict_class", "v-" + s.verdict);
+            // S11c：还没判完时库里 verdict 是空的，页面上不能显示成空白胶囊
+            const bool judged = (s.state == "done");
+            const std::string shown_verdict = judged ? s.verdict : std::string("判题中");
+            root.SetValue("verdict", shown_verdict);
+            root.SetValue("verdict_class", judged ? ("v-" + s.verdict) : std::string("v-PENDING"));
+            root.SetValue("judge_state", judged ? "0" : "1");
+            if (!judged)
+                root.AddSectionDictionary("judging_banner");
             root.SetValue("status", std::to_string(s.status));
             root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + std::to_string(s.mem_limit) + "KB");
             // S9：编译错误/判题机不可用这类没有真正运行过的记录显示成 "—"。

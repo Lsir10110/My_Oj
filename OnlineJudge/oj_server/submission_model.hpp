@@ -99,6 +99,29 @@ namespace ns_submission_model
             return FetchByIdLocked(id, out);
         }
 
+        // 只取判题进度（S11c 轮询用）：不碰 code/stdout/stderr 这些大字段。
+        bool GetState(uint64_t id, std::string *verdict, int *status, std::string *state)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "SELECT verdict, status, state FROM submission WHERE id = " + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return false;
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row == nullptr)
+            {
+                mysql_free_result(res);
+                return false;
+            }
+            *verdict = (row[0] && row[0][0]) ? row[0] : "";
+            *status = row[1] ? std::atoi(row[1]) : 0;
+            *state = (row[2] && row[2][0]) ? row[2] : "done";
+            mysql_free_result(res);
+            return true;
+        }
+
         // 认领一条待判记录（S11a）。没有待判的返回 false。
         // 做法是"先查一条 → 再带 state='pending' 条件更新"，affected_rows==1 才算抢到；
         // 以后即使起多个 worker，也不会同一条被判两次。

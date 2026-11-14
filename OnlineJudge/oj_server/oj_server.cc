@@ -143,6 +143,17 @@ int main()
                      ctrl.Judge(user_id, number, req.body, &result);
                  res.set_content(result, "application/json;charset=utf-8"); });
 
+    // S11c：判题进度轮询（前端提交后拿它刷"判题中"）。公开，不要求登录：
+    // 详情页本来就不登录也能看，这里没有多暴露任何东西。
+    svr.Get(R"(/submission/(\d+)/status)", [&ctrl](const Request &req, Response &res)
+            {
+        std::string number = req.matches[1];
+        std::string json;
+        bool found = false;
+        ctrl.SubmissionStatus(number, &json, &found);
+        res.status = found ? 200 : 404;
+        res.set_content(json, "application/json;charset=utf-8"); });
+
     svr.listen("0.0.0.0", 8080);
     return 0;
 }

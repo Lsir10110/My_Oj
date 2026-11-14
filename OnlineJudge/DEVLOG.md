@@ -29,6 +29,7 @@
 | S10c-补 | 2026-11-14 | 部署形态真正落地并验证：修 systemd `200/CHDIR`、沙箱断言改为"用户程序自报"、`--offline` 无权停止时跳过 | 脚本 59 项断言（systemd 形态） | 完成 |
 | S11a | 2026-11-14 | 提交表加判题状态（`state`/`judge_time`）、模型层加认领/回填/超时重置 | `test/queue_model_test.cc` 8 项 + 全量回归 59 项 | 完成 |
 | S11b | 2026-11-14 | 异步判题 worker + `OJ_ASYNC_JUDGE` 开关；`Judge` 支持"回填已有记录" | `test/async_regression.sh` 13 项（异步）+ 全量回归 59 项（同步） | 完成 |
+| S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
 
 ---
 
@@ -1891,3 +1892,94 @@ OJ_ASYNC_JUDGE=1 ./oj_server &        # 异步起服务
 异步打开后，提交页面拿到的 `stdout/stderr` 是空的，`verdict=PENDING`，前端目前什么都不显示。
 S11c 要做的是：拿到 `submission_id` 后轮询 `/submission/{id}`（或加一个轻量的 `/submission/{id}/status`），
 把"判题中"显示出来，判完再换成结果。在那之前**别把 `OJ_ASYNC_JUDGE` 打开给用户用**。
+
+## 21. S11c 前端轮询：让"判题中"看得见
+
+S11b 之后有个明显的体验退步：异步模式下提交完，前端拿到的是 `verdict=PENDING`、空输出，页面上
+什么都不显示——用户会以为提交丢了。这一节补的就是这一段。
+
+### 21.1 一个专门给轮询用的轻量接口
+
+```
+GET /submission/{id}/status
+```
+
+```json
+// 还没判完
+{"submission_id":697,"state":"pending","verdict":"","status":0,
+ "reason":"判题中，请稍候…","stdout":"","stderr":"","time":0,"memory":0}
+
+// 判完了
+{"submission_id":697,"state":"done","verdict":"AC","status":0,
+ "reason":"答案正确","stdout":"","stderr":"","time":2,"memory":14240}
+```
+
+两个实现要点：
+
+1. **别每秒钟拉 MEDIUMTEXT**。pending 阶段只 `SELECT verdict, status, state`（新加的
+   `SubmissionModel::GetState`），**判完**才去 `GetById` 取代码和输出。前端每秒轮询一次，
+   如果每次都把几 MB 的输出读出来，数据库和网络都会被白白消耗。
+2. **reason 是翻译出来的**。库里只存 verdict/status，没存那句"答案正确"。同步路径的理由是编译运行
+   服务现场生成的，异步路径没有地方存它，所以用 `VerdictReason(verdict)` 把结论翻回一句话
+   （`AC → 答案正确`、`WA → 答案错误：部分测试用例未通过` …）。这不算信息丢失，只是把冗余的
+   自然语言换成了枚举。
+
+### 21.2 题目页：提交后先显示"判题中"
+
+`templatehtml/one_question.html` 的 `submit()` 里分支：
+
+```js
+if (data.verdict === 'PENDING' && data.submission_id) show_pending(data.submission_id);
+else show_result(data);
+```
+
+`show_pending()` 画一个带呼吸圆点的"已提交 #id，正在判题… 3s"，每秒 `GET /submission/{id}/status`；
+`state === 'done'` 时直接用状态接口返回的 `stdout/stderr/reason` 调 `show_result()`，**不再多请求一次
+详情页**。超过 120 秒就停下，把文案换成"等待超时，请到「提交记录」里查看"——无限轮询比不轮询更糟。
+
+同步模式完全不受影响：响应里没有 `PENDING`，直接走原来的 `show_result()`。
+
+### 21.3 详情页：整页刷新而不是局部替换
+
+判题中的详情页挂一个横幅，`<body data-judge-state="1">` 带出状态，脚本发现是 `1` 就每秒问一次，
+`done` 之后 `location.reload()`。
+
+这里故意选了"整页刷新"而不是"局部更新 DOM"：结论、耗时、内存、输出块、胶囊颜色全都要变，
+局部替换要改五六处，漏一处就是错位；而这段代码只在"判题中"才跑，刷新一次的成本可以接受。
+
+还没判完时库里 `verdict` 是空字符串，页面上不能显示成空白胶囊，所以视图层把它换成"判题中" +
+`v-PENDING` 灰色样式（列表页同理：`r.verdict.empty()` → 显示"判题中"）。这类"空值兜底"放在
+C++ 侧做，比在模板里写判断干净。
+
+### 21.4 测试
+
+`test/async_regression.sh` 从 13 项扩到 22 项，新增两节：
+
+```
+== 5. 轮询接口 /submission/{id}/status ==
+  [PASS] 刚提交时状态是 pending/judging
+  [PASS] pending 时 reason 是判题中文案
+  [PASS] 判完后状态接口返回 state=done verdict=AC
+  [PASS] 判完后 reason 被翻译成人话（答案正确）
+  [PASS] 不存在的提交返回 404
+
+== 6. 判题中页面 ==
+  [PASS] 详情页显示判题中横幅
+  [PASS] 详情页带上了自动刷新的标记
+  [PASS] 列表页把未判完的记录显示成判题中
+  [PASS] 判完后详情页不再带自动刷新标记
+```
+
+第 6 节用一条 `slow.json`（会睡一会儿）的提交来抢"还在队列里"的时间窗，判完后必须确认
+`data-judge-state` 变回 `0`——否则用户会看到一个永远在刷新的页面。
+
+同步模式的 `judge_regression.sh` 仍然 **59 项全绿**。
+
+### 21.5 顺手：重写 README
+
+原来的 `ReadMe.md` 只有三行（三个模块各一句话），既没说怎么装、怎么跑，也没说各配置项在哪。
+按常见开源项目结构重写成 `README.md`：简介 / 功能特性 / 架构图 / 目录结构 / 依赖 / 快速开始
+（建库 → 编译 → 启动 → 改判题机地址）/ 配置项 / 判题结果对照表 / 测试 / 部署 / 进度 / 文档索引。
+
+写的时候特意把**每个命令都对着仓库核过**（Makefile 依赖、`dp/` 下四个脚本的顺序、环境变量名、
+测试脚本的参数），避免出现"文档说能跑、实际跑不起来"的情况。

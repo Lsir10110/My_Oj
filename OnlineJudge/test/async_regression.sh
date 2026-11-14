@@ -118,6 +118,73 @@ else
     bad "详情页看不到结论"
 fi
 
+echo "== 5. 轮询接口 /submission/{id}/status =="
+resp=$(submit 1 ac.json)
+sid=$(printf '%s' "$resp" | pick submission_id)
+st=$(curl -s "$OJ/submission/$sid/status")
+if [ "$(printf '%s' "$st" | pick state)" = "pending" ] || [ "$(printf '%s' "$st" | pick state)" = "judging" ]; then
+    ok "刚提交时状态是 pending/judging"
+else
+    bad "刚提交时状态不对：$st"
+fi
+if printf '%s' "$st" | grep -q "判题中"; then
+    ok "pending 时 reason 是"判题中"文案"
+else
+    bad "pending 时没有判题中文案：$st"
+fi
+# 判完之后同一个接口要能给出结论和输出
+for _ in $(seq 1 30); do
+    st=$(curl -s "$OJ/submission/$sid/status")
+    [ "$(printf '%s' "$st" | pick state)" = "done" ] && break
+    sleep 0.5
+done
+if [ "$(printf '%s' "$st" | pick state)" = "done" ] && [ "$(printf '%s' "$st" | pick verdict)" = "AC" ]; then
+    ok "判完后状态接口返回 state=done verdict=AC"
+else
+    bad "判完后状态接口不对：$st"
+fi
+if printf '%s' "$st" | grep -q "答案正确"; then
+    ok "判完后 reason 被翻译成人话（答案正确）"
+else
+    bad "判完后没有 reason：$st"
+fi
+if curl -s -o /dev/null -w '%{http_code}' "$OJ/submission/999999/status" | grep -q 404; then
+    ok "不存在的提交返回 404"
+else
+    bad "不存在的提交没有返回 404"
+fi
+
+echo "== 6. "判题中"页面 =="
+# 用一个会睡一会儿的提交，保证抓页面时它还在队列里
+resp=$(submit 1 slow.json)
+sid=$(printf '%s' "$resp" | pick submission_id)
+page=$(curl -s "$OJ/submission/$sid")
+if printf '%s' "$page" | grep -q "judging-banner"; then
+    ok "详情页显示"判题中"横幅"
+else
+    bad "详情页没有"判题中"横幅"
+fi
+if printf '%s' "$page" | grep -q 'data-judge-state="1"'; then
+    ok "详情页带上了自动刷新的标记"
+else
+    bad "详情页没有自动刷新标记"
+fi
+if curl -s "$OJ/submissions" | grep -q "v-PENDING\|判题中"; then
+    ok "列表页把未判完的记录显示成"判题中""
+else
+    bad "列表页没有"判题中""
+fi
+# 等它判完，页面应该变回正常结论
+for _ in $(seq 1 30); do
+    [ "$(curl -s "$OJ/submission/$sid/status" | pick state)" = "done" ] && break
+    sleep 0.5
+done
+if curl -s "$OJ/submission/$sid" | grep -q 'data-judge-state="0"'; then
+    ok "判完后详情页不再带自动刷新标记"
+else
+    bad "判完后详情页标记没有消失"
+fi
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 if [ "$FAIL" -eq 0 ]; then

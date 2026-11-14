@@ -327,6 +327,28 @@
             background: #52525b !important;
         }
 
+        .judging-line {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #1d4ed8;
+            font-size: 15px;
+        }
+        .judging-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #2563eb;
+            animation: judging-pulse 1.2s infinite;
+        }
+        @keyframes judging-pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .25; }
+        }
+        .judging-sec { color: #64748b; font-size: 13px; }
+        .result a { color: #2563eb; text-decoration: none; }
+        .result a:hover { text-decoration: underline; }
+
         /* ========== 底部提交区域 ========== */
         .container .part2 {
             width: 100%;
@@ -584,7 +606,12 @@
                     'input': ''
                 }),
                 success: function (data) {
-                    show_result(data);
+                    // S11c：异步判题时后端只回 PENDING + submission_id，结果要自己轮询
+                    if (data.verdict === 'PENDING' && data.submission_id) {
+                        show_pending(data.submission_id);
+                    } else {
+                        show_result(data);
+                    }
                 },
                 error: function (xhr) {
                     if (xhr.status === 401) {
@@ -595,6 +622,39 @@
                     }
                 }
             });
+            // 判题中的占位：每秒问一次状态，判完直接换成结果
+            function show_pending(sid) {
+                var result_div = $(".container .part2 .result");
+                result_div.empty();
+                var line = $("<p>", { class: 'judging-line' });
+                line.append($("<span>", { class: 'judging-dot' }));
+                line.append(document.createTextNode('已提交 #' + sid + '，正在判题… '));
+                var sec = $("<span>", { class: 'judging-sec', text: '0s' });
+                line.append(sec);
+                line.appendTo(result_div);
+
+                var waited = 0;
+                var timer = setInterval(function () {
+                    waited++;
+                    sec.text(waited + 's');
+                    if (waited > 120) { // 两分钟还没出结果就别继续问了
+                        clearInterval(timer);
+                        sec.text('等待超时，请到「提交记录」里查看');
+                        return;
+                    }
+                    $.getJSON('/submission/' + sid + '/status', function (d) {
+                        if (d.state === 'done') {
+                            clearInterval(timer);
+                            show_result({
+                                status: d.status, verdict: d.verdict, reason: d.reason,
+                                stdout: d.stdout, stderr: d.stderr,
+                                submission_id: sid, time: d.time, memory: d.memory
+                            });
+                        }
+                    });
+                }, 1000);
+            }
+
             function show_result(data) {
                 var result_div = $(".container .part2 .result");
                 result_div.empty();
@@ -624,6 +684,15 @@
                 }
                 else {
                     // 编译运行出错,do nothing
+                }
+
+                // 异步判题拿到 submission_id 时，给个入口去看完整详情
+                if (data.submission_id) {
+                    var detail = $("<a>", {
+                        href: '/submission/' + data.submission_id,
+                        text: '查看提交详情 →'
+                    });
+                    $("<p>").append(detail).appendTo(result_div);
                 }
             }
         }

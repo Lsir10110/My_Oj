@@ -1,0 +1,202 @@
+# OnlineJudge
+
+一个用 C++11 从零实现的在线判题系统（Online Judge）。前端是服务端渲染的 HTML 页面，后端拆成
+「调度（oj_server）」和「编译运行（compile_server）」两部分，通过 HTTP 通信，支持多判题机负载均衡。
+
+> 项目定位是**学习用**：代码量可控、每一步改动都有记录，重点在把判题链路（编译 → 沙箱运行 → 结果判定
+> → 落库 → 展示）拆开看清楚。完整演进过程见 [`ROADMAP.md`](ROADMAP.md) 与 [`DEVLOG.md`](DEVLOG.md)。
+
+## 功能特性
+
+- **题库**：12 道函数式题目（服务端拼 `tail.cpp` 中的测试用例）+ 1 道 ACM 模式试点题（case 逐组比对）
+- **判题**：编译错误、答案错误、超时、内存超限、运行错误、系统错误六类结论；CPU 时间与峰值内存度量
+- **提交记录**：每次提交落库，支持列表页 `/submissions` 与详情页 `/submission/{id}`（代码、输出、耗时内存）
+- **用户系统**：注册 / 登录 / 注销，PBKDF2 密码哈希 + JWT 会话 + 接口限流
+- **异步判题**（可选）：提交先入队立刻返回，后台 worker 消费，前端轮询进度
+- **多判题机**：最小负载选择、故障摘除与恢复、共享 token 鉴权
+- **运行沙箱**：独立用户身份运行用户代码、关闭继承 fd、切换工作目录、`umask` 收紧、`RLIMIT_CPU/AS/FSIZE`
+
+## 系统架构
+
+```
+浏览器
+  │  HTTP :8080
+  ▼
+oj_server（调度层）
+  │  ├── 题目/提交渲染（ctemplate）
+  │  ├── 用户与鉴权（MySQL + JWT）
+  │  └── 负载均衡 ── HTTP :8081 / :8082 ──► compile_server（编译运行层）
+  │                                              ├── g++ 编译（fork + execlp）
+  └── MySQL（l_oj 库）                           └── 沙箱运行用户程序（fork + rlimit）
+```
+
+| 模块 | 职责 |
+| --- | --- |
+| `comm/` | 公共设施：日志、文件/时间工具、PBKDF2、JWT、判题机 token、`httplib`（header-only） |
+| `compile_server/` | 接收代码 → 编译 → 在受限子进程中运行 → 回传 stdout/stderr/状态/耗时/内存 |
+| `oj_server/` | 题库与题目渲染、用户与鉴权、判题结果判定（verdict）、提交记录、负载均衡 |
+
+## 目录结构
+
+```
+OnlineJudge/
+├── comm/                      公共模块（Log / Util / Crypto / Jwt / JudgeToken / httplib）
+├── compile_server/            编译运行服务
+│   ├── compile_server.cc       HTTP 入口（/hello、/compile_and_run、/compile_and_run_batch）
+│   ├── compile.hpp / run.hpp   编译、沙箱运行
+│   ├── compile_run.hpp         编译+运行的编排与结果 JSON
+│   ├── conf/judge_token        判题机共享口令（不进版本库）
+│   └── temp/                   编译产物与运行输出（运行用户独占）
+├── oj_server/                 调度服务
+│   ├── oj_server.cc            HTTP 入口与路由
+│   ├── oj_model.hpp            题库读取（questions.list）
+│   ├── oj_view.hpp             ctemplate 渲染
+│   ├── oj_control.hpp          判题编排 / 负载均衡 / 队列 worker
+│   ├── user_model.hpp          user 表访问
+│   ├── submission_model.hpp    submission 表访问（落库、列表、详情、队列）
+│   ├── db_conf.hpp             数据库连接配置
+│   ├── questions/              题库（每题一个目录，ACM 题另有 cases/）
+│   ├── templatehtml/           ctemplate 模板
+│   ├── wwwroot/                静态页面（首页 / 登录 / 注册）
+│   └── conf/                   判题机列表、判题机 token
+├── dp/                         数据库脚本（建库 + 各阶段升级脚本）
+├── deploy/                     systemd 单元与切换脚本
+├── test/                       回归脚本与数据层单测
+├── ROADMAP.md                  拓展路线（已完成 / 待做）
+└── DEVLOG.md                   每一步改动的思路、关键函数与踩坑记录
+```
+
+## 依赖
+
+| 依赖 | 用途 | 说明 |
+| --- | --- | --- |
+| g++（C++11） | 编译本项目和用户代码 | |
+| MySQL 5.7+ / 8.x | 用户与提交记录 | 库名 `l_oj` |
+| jsoncpp | 请求/响应 JSON | `-ljsoncpp` |
+| ctemplate | 服务端模板渲染 | `-lctemplate` |
+| libmysqlclient | 数据库访问 | `-lmysqlclient` |
+| OpenSSL | PBKDF2 / HMAC | `-lcrypto` |
+| systemd（可选） | 以专用用户跑判题服务 | 见「部署」 |
+
+## 快速开始
+
+### 1. 准备数据库
+
+```bash
+# 全新安装：建库、建表、建账号（需要 root，脚本内含 CREATE USER）
+sudo mysql < dp/init.sql
+
+# 已有库升级：按顺序执行增量脚本（用有权限的账号即可）
+mysql -uoj -p -D l_oj < dp/002_create_submission.sql
+mysql -uoj -p -D l_oj < dp/003_add_time_memory.sql
+mysql -uoj -p -D l_oj < dp/004_add_submission_state.sql
+```
+
+数据库连接信息在 `oj_server/db_conf.hpp`。
+
+### 2. 编译
+
+两个模块各自一个 Makefile：
+
+```bash
+cd compile_server && make && cd ..
+cd oj_server      && make && cd ..
+```
+
+> `oj_server/Makefile` 只依赖 `oj_server.cc`，**改了 `.hpp` 必须 `make clean && make`**，否则会拿到旧二进制。
+
+### 3. 启动
+
+```bash
+# 判题机（多台就多开几个端口，并写进 oj_server/conf/service_machine.conf）
+cd compile_server && ./compile_server 8081
+
+# 调度服务
+cd oj_server && ./oj_server        # 监听 8080
+```
+
+打开 <http://127.0.0.1:8080> 即可。
+
+### 4. 判题机地址
+
+`oj_server/conf/service_machine.conf`，每行 `ip: 端口`：
+
+```
+127.0.0.1: 8081
+127.0.0.1: 8082
+```
+
+## 配置项
+
+| 配置 | 位置 | 作用 |
+| --- | --- | --- |
+| `OJ_JUDGE_TOKEN` / `conf/judge_token` | 环境变量 / 两侧各自的文件 | 判题机共享口令，配了才校验；空 = 单机开发模式不校验 |
+| `OJ_ASYNC_JUDGE` | 环境变量，`1` 开启 | 异步判题：提交入队立刻返回，后台 worker 判完回填 |
+| `OJ_MAX_CONCURRENT` | 环境变量，默认 `4` | 单台判题机的并发上限，超了返回「判题机繁忙」 |
+| 题库列表 | `oj_server/questions/questions.list` | 每行 `题号 标题 难度 时间限制 内存限制 [模式]`，第 6 列 `acm` 表示 ACM 模式 |
+| 题目内容 | `oj_server/questions/{题号}/` | `desc.txt` 描述、`header.cpp` 初始模板、`tail.cpp` 测试；ACM 题用 `cases/N.in`、`cases/N.out` |
+
+未配置 token 时两侧各自打印一条 `[WARN]`；配了之后所有判题请求都要带 `X-Judge-Token` 头。
+
+## 判题结果
+
+| verdict | 含义 | status 约定 |
+| --- | --- | --- |
+| `AC` | 通过 | `0` |
+| `WA` | 答案错误 | `1`（函数式：`tail.cpp` 有用例没过就 `return 1`） |
+| `CE` | 编译错误 | `-3`，代码过长 `-4` |
+| `TLE` | 超时 | `152`（`128 + SIGXCPU`） |
+| `MLE` | 内存超限 | `134`（`128 + SIGABRT`） |
+| `RE` | 运行错误 | `2~127`；被信号杀死为 `128 + 信号值` |
+| `SE` | 系统错误 | `-1` 请求/题目问题，`-2` 判题机不可用或繁忙 |
+| `PENDING` | 排队中（仅异步模式） | `0` |
+
+## 测试
+
+```bash
+# 同步模式回归：判题矩阵、落库、列表页、详情页、XSS、stdin、批量接口、ACM、耗时内存、上限、沙箱
+./test/judge_regression.sh            # 59 项
+./test/judge_regression.sh --offline  # 额外测「判题机全部下线」（需要能重启判题机）
+
+# 异步模式回归（先用 OJ_ASYNC_JUDGE=1 起 oj_server）
+./test/async_regression.sh            # 22 项：入队、排队、回填、轮询接口、"判题中"页面
+
+# 数据层单测（提交队列）
+cd oj_server && g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test \
+    ../test/queue_model_test.cc -lmysqlclient -lpthread && cd ..
+./test/queue_model_test               # 8 项
+```
+
+## 部署（systemd + 专用用户）
+
+判题服务运行用户代码，不应该和调度服务同权限，更不应该以 root 跑。仓库提供：
+
+- `deploy/compile_server.service`：以 `ojrun` 身份运行，`NoNewPrivileges`、`ProtectSystem=strict`、
+  `PrivateTmp`、只放开 `temp/` 可写；
+- `deploy/switch_to_ojrun.sh`（root 执行）：逐级确认 `ojrun` 能进入工作目录（必要时补 `x`）、
+  收紧 `temp/` 为 `700`、token 文件 `640`、`oj_server/` 为 `750`，然后安装并启动 systemd 单元，最后健康检查。
+
+```bash
+sudo ./deploy/switch_to_ojrun.sh
+```
+
+切到 systemd 之后，`--offline` 回归要用 `OJ_START_CMD` 覆盖启动方式：
+
+```bash
+OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regression.sh --offline
+```
+
+## 进度
+
+- 已完成：判题链路清障、结果规范化、提交落库、列表/详情页、stdin 通路、ACM 模式、一次编译多组运行、
+  时间内存度量、请求/代码/输出/并发四道上限、判题机 token、子进程沙箱与专用用户部署、
+  异步判题（数据层 + worker + 前端轮询）。
+- 待做：管理接口（判题机健康/恢复）、Landlock/seccomp 文件级白名单、题目管理与标签。
+  详见 [`ROADMAP.md`](ROADMAP.md)。
+
+## 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [`ROADMAP.md`](ROADMAP.md) | 慢速拓展路线：每一步的目标、改动面、验收标准 |
+| [`DEVLOG.md`](DEVLOG.md) | 已落地改动的记录：为什么改、改了哪些函数、怎么测的、踩过的坑 |

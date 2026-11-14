@@ -458,6 +458,72 @@ namespace ns_control
             LOG(INFO) << "提交已入队，id=" << id << "\n";
         }
 
+        // S11c：给前端轮询用的轻量接口。只回"判到哪了"，不带代码和输出。
+        // state=done 时顺手把 stdout/stderr 一起带回去，前端拿到就能直接渲染结果，
+        // 不用再请求一次详情页。
+        bool SubmissionStatus(const std::string &id_str, std::string *json, bool *found)
+        {
+            *found = false;
+            char *end = nullptr;
+            unsigned long long id = std::strtoull(id_str.c_str(), &end, 10);
+            if (end == id_str.c_str() || id == 0)
+            {
+                *json = "{\"error\":\"bad id\"}";
+                return false;
+            }
+            std::string verdict, state;
+            int status = 0;
+            if (!submission_model_.GetState(static_cast<uint64_t>(id), &verdict, &status, &state))
+            {
+                *json = "{\"error\":\"not found\"}";
+                return false;
+            }
+            *found = true;
+            Json::Value v;
+            v["submission_id"] = Json::UInt64(id);
+            v["state"] = state;
+            v["verdict"] = verdict;
+            v["status"] = status;
+            v["stdout"] = "";
+            v["stderr"] = "";
+            v["time"] = 0;
+            v["memory"] = 0;
+            if (state == "done")
+            {
+                // 判完了才去取大字段：pending 阶段每秒钟拉一次 MEDIUMTEXT 太浪费
+                ns_submission_model::Submission s;
+                if (submission_model_.GetById(static_cast<uint64_t>(id), &s))
+                {
+                    v["stdout"] = s.stdout_text;
+                    v["stderr"] = s.stderr_text;
+                    v["time"] = s.time_ms;
+                    v["memory"] = s.memory_kb;
+                }
+                v["reason"] = VerdictReason(verdict);
+            }
+            else
+            {
+                v["reason"] = "判题中，请稍候…";
+            }
+            Json::StreamWriterBuilder builder;
+            builder["emitUTF8"] = true;
+            builder["indentation"] = "";
+            *json = Json::writeString(builder, v);
+            return true;
+        }
+
+        // 结果 JSON 里不存 reason（历史设计），轮询接口用它把结论翻译回一句话
+        static std::string VerdictReason(const std::string &verdict)
+        {
+            if (verdict == "AC") return "答案正确";
+            if (verdict == "WA") return "答案错误：部分测试用例未通过";
+            if (verdict == "CE") return "编译错误";
+            if (verdict == "TLE") return "超出时间限制";
+            if (verdict == "MLE") return "超出内存限制";
+            if (verdict == "RE") return "运行错误";
+            return "判题服务内部错误";
+        }
+
         // 后台线程入口（不返回，直到进程退出）
         void StartWorker()
         {

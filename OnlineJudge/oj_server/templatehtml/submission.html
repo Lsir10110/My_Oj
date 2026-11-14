@@ -425,6 +425,25 @@
         .v-MLE { color: #c2410c; background: #ffedd5; }
         .v-RE  { color: #b91c1c; background: #fee2e2; }
         .v-SE  { color: #b91c1c; background: #fee2e2; }
+        .v-PENDING { color: #475569; background: #e2e8f0; }
+        .judging-banner {
+            margin: 14px 0 4px;
+            padding: 12px 16px;
+            border-radius: 8px;
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            color: #1d4ed8;
+            font-size: 14px;
+        }
+        .judging-banner .dot {
+            display: inline-block;
+            width: 8px; height: 8px;
+            margin-right: 8px;
+            border-radius: 50%;
+            background: #2563eb;
+            animation: pulse 1.2s infinite;
+        }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
         .v-WA  { color: #1d4ed8; background: #dbeafe; }
     
         /* ========== 提交详情 ========== */
@@ -546,7 +565,7 @@
     </style>
 </head>
 
-<body>
+<body data-judge-state="{{judge_state}}">
     <div class="container">
         <!-- 导航栏：登录态由 /me 接口动态渲染 -->
         <div class="navbar">
@@ -561,6 +580,12 @@
 
         <div class="detail">
             <h1>提交 #{{id}} <span class="verdict {{verdict_class}}">{{verdict}}</span></h1>
+
+            {{#judging_banner}}
+            <div class="judging-banner">
+                <span class="dot"></span>判题机正在处理这条提交，页面会自动刷新…<span id="wait_sec">0</span>s
+            </div>
+            {{/judging_banner}}
 
             <div class="meta">
                 <div class="meta-item">
@@ -610,6 +635,35 @@
 
             <a class="back" href="/submissions">← 返回提交记录</a>
         </div>
+
+        <script>
+            // S11c：记录还没判完时每秒问一次 /submission/{id}/status，判完就整页刷新。
+            // 用整页刷新而不是局部替换，是因为结论、耗时、输出、配色全都要变，
+            // 局部改容易漏（而且这段代码只在"判题中"才跑，刷新一次的成本可以接受）。
+            (function () {
+                if (document.body.dataset.judgeState !== '1') return;
+                var sid = {{id}};
+                var waited = 0;
+                var timer = setInterval(function () {
+                    waited++;
+                    var el = document.getElementById('wait_sec');
+                    if (el) el.textContent = waited;
+                    if (waited > 120) {   // 两分钟还没出来就让用户手动刷新，别无限轮询
+                        clearInterval(timer);
+                        return;
+                    }
+                    fetch('/submission/' + sid + '/status')
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            if (d.state === 'done') {
+                                clearInterval(timer);
+                                location.reload();
+                            }
+                        })
+                        .catch(function () { /* 网络抖一下不打断轮询 */ });
+                }, 1000);
+            })();
+        </script>
 
         <div class="footer">
             <!-- <hr> -->
