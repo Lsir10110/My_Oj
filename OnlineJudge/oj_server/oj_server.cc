@@ -24,6 +24,16 @@ int main()
     Control ctrl;
     ctrl_ptr = &ctrl;
 
+    // S11b：异步判题开关。默认关闭——打开后 /judge 只入队就返回，
+    // 由后台 worker 消费；关着的时候行为和以前完全一样。
+    const char *async_env = getenv("OJ_ASYNC_JUDGE");
+    if (async_env != nullptr && std::string(async_env) == "1")
+    {
+        ctrl.EnableAsyncJudge();
+        ctrl.StartWorker();
+        LOG(INFO) << "异步判题已开启（OJ_ASYNC_JUDGE=1），后台 worker 已启动\n";
+    }
+
     // 静态资源（wwwroot 下放 index.html / login.html / register.html）
     svr.set_base_dir("./wwwroot");
 
@@ -127,7 +137,10 @@ int main()
                  // sub 是 JWT 里的用户 id（登录时写入），用于把提交记录挂到人身上
                  uint64_t user_id = static_cast<uint64_t>(user["sub"].asInt64());
                  std::string result;
-                 ctrl.Judge(user_id, number, req.body, &result);
+                 if (ctrl.AsyncJudgeEnabled())
+                     ctrl.JudgeAsync(user_id, number, req.body, &result);
+                 else
+                     ctrl.Judge(user_id, number, req.body, &result);
                  res.set_content(result, "application/json;charset=utf-8"); });
 
     svr.listen("0.0.0.0", 8080);

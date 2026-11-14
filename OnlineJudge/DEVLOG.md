@@ -28,6 +28,7 @@
 | S10c | 2026-11-14 | 子进程沙箱：关继承 fd、切工作目录到 temp、umask 0600、NO_NEW_PRIVS；改为以 `ojrun` 直接启动（删除 setuid），附 systemd 单元与切换脚本 | 脚本 59 项断言 | 完成 |
 | S10c-补 | 2026-11-14 | 部署形态真正落地并验证：修 systemd `200/CHDIR`、沙箱断言改为"用户程序自报"、`--offline` 无权停止时跳过 | 脚本 59 项断言（systemd 形态） | 完成 |
 | S11a | 2026-11-14 | 提交表加判题状态（`state`/`judge_time`）、模型层加认领/回填/超时重置 | `test/queue_model_test.cc` 8 项 + 全量回归 59 项 | 完成 |
+| S11b | 2026-11-14 | 异步判题 worker + `OJ_ASYNC_JUDGE` 开关；`Judge` 支持"回填已有记录" | `test/async_regression.sh` 13 项（异步）+ 全量回归 59 项（同步） | 完成 |
 
 ---
 
@@ -1782,3 +1783,111 @@ cd .. && ./test/queue_model_test
 
 worker 线程 + `OJ_ASYNC_JUDGE` 开关：`/judge` 在开关打开时只插 `pending` 并立刻返回提交 id，
 后台线程 500ms 轮询 `ClaimPending` → 调判题机 → `Finish`。开关关掉时行为与现在完全一致（同步）。
+
+## 20. S11b 异步判题：worker 线程 + 开关
+
+S11a 备好了队列，这一节让 worker 真正跑起来。**默认仍然是同步**，只有 `OJ_ASYNC_JUDGE=1` 才切到异步——
+因为前端还没做轮询（S11c），现在切过去用户会看到"提交了但页面上什么都没有"。
+
+### 20.1 复用同步判题逻辑，而不是复制一份
+
+worker 要判的东西和同步路径完全一样（题目、代码、函数式/ACM 分流、输出比对、退出码语义），
+唯一的差别是**结果写哪儿**：同步路径新插一条，worker 回填认领来的那条。
+
+所以没有复制 `Judge`，而是给它加了一个参数：
+
+```cpp
+void Judge(uint64_t user_id, const std::string &number, const std::string in_json,
+           std::string *out_json, long long existing_id = -1);
+```
+
+`existing_id >= 0` 一路透传到 `RecordSubmission`，那里从 `Insert` 改成 `Finish`：
+
+```cpp
+if (existing_id >= 0) {
+    submission_model_.Finish(existing_id, s.verdict, s.status,
+                             s.stdout_text, s.stderr_text, s.time_ms, s.memory_kb);
+    return;
+}
+long long id = submission_model_.Insert(s);
+```
+
+默认值是 `-1`，路由层不传就是老行为，所以同步路径一个字都没改。
+
+### 20.2 入队接口 `JudgeAsync`
+
+和 `Judge` 的前半段一样（题目存在、有 code、不超过 64KB），但**不判**，只插一条 `state='pending'`
+就返回：
+
+```json
+{"status":0,"verdict":"PENDING","state":"pending","submission_id":674,
+ "reason":"已进入判题队列","stdout":"","stderr":"","time":0,"memory":0}
+```
+
+实测入队耗时 **14ms**（同步要 1s 左右）。用户拿到的 `submission_id` 就是 S11c 前端要轮询的东西。
+
+顺带说清楚一个设计选择：**校验放在入队时做，而不是等 worker**。否则"题目不存在"这种错要等
+worker 认领才暴露，用户白白等几秒；而且题目被删之后 worker 再判，结果也没意义。
+
+### 20.3 worker 主循环
+
+```cpp
+while (worker_running_) {
+    ns_submission_model::Submission s;
+    if (!submission_model_.ClaimPending(&s)) { sleep 500ms; continue; }   // 没活干
+    Judge(s.user_id, s.question_number, /* {"code": s.code} */, &out, s.id);
+    // 兜底：Judge 有些分支不落库（题目被删、判题机全挂），记录会永远卡在 judging
+    if (GetById(s.id, &chk) && chk.state == "judging")
+        Finish(s.id, "SE", -2, "", reason, 0, 0);
+}
+```
+
+三个细节：
+
+1. **没活干就睡 500ms**，不是忙等；有活干时连判，不用再等。
+2. **兜底回填**：`Judge` 的 `-1`（题目不存在）、`-2`（判题机全挂）分支历史上是不落库的（同步路径直接
+   返回给用户就行）。到了异步这里，那样会让记录永远停在 `judging`，用户刷新一辈子也等不到结果。
+   所以 worker 判完再看一眼状态，还卡着就补一条 `SE`。
+3. **`ResetStale(120)` 每 4 分钟跑一次**（480 个空转周期）：worker 崩过、机器重启过，会留下永远
+   `judging` 的记录，这条兜底把它们放回 `pending`。
+
+worker 只存了代码、没存 input（表里没这列）：函数式题目的用例在 `tail.cpp` 里用不到输入，
+ACM 题目的输入由 `JudgeAcm` 自己读 `cases/*.in`，所以 worker 传空 input 是对的。
+
+### 20.4 测试（新增 `test/async_regression.sh`）
+
+异步模式和同步模式**互斥**：打开异步后，`/judge` 不再同步返回结果，`judge_regression.sh` 里
+"提交完立刻断言 verdict"的用例全都不成立。与其在一份脚本里到处分支（每个用例写两遍），
+不如单独一套：
+
+```bash
+OJ_ASYNC_JUDGE=1 ./oj_server &        # 异步起服务
+./test/async_regression.sh
+```
+
+13 项断言，全绿：
+
+```
+[PASS] 提交立刻入队（verdict=PENDING submission_id=674, 14ms）
+[PASS] 入队耗时 14ms（同步判题要 1s 左右）
+[PASS] 刚提交完不是全部 done（当前 done=0/4，说明确实在排队）
+[PASS] 4 条提交在 20 秒内全部判完
+[PASS] 函数式 AC 判对（done|AC|0）
+[PASS] 函数式 WA 判对（done|WA|1）
+[PASS] 编译错误判对（done|CE|-3）
+[PASS] ACM 模式 AC 判对（done|AC|0）
+[PASS] AC 记录的 stdout 已回填（46 字节）
+[PASS] 耗时字段已回填（2ms）
+[PASS] 详情页显示后台判出来的结论
+```
+
+其中"刚提交完不是全部 done"这条是**故意这么写的**：如果机器快到 4 条瞬间判完，这条会 `[INFO]`
+跳过而不是判失败——它验的是"确实在排队"，不是"必须排队"。
+
+同步模式的老回归不受影响：`./test/judge_regression.sh` → **PASS=59 FAIL=0**。
+
+### 20.5 现在的取舍（S11c 要解决的）
+
+异步打开后，提交页面拿到的 `stdout/stderr` 是空的，`verdict=PENDING`，前端目前什么都不显示。
+S11c 要做的是：拿到 `submission_id` 后轮询 `/submission/{id}`（或加一个轻量的 `/submission/{id}/status`），
+把"判题中"显示出来，判完再换成结果。在那之前**别把 `OJ_ASYNC_JUDGE` 打开给用户用**。

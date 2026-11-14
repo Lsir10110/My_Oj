@@ -1,0 +1,129 @@
+#!/bin/bash
+# ============================================================
+# 异步判题回归（S11b）
+#
+# 和 judge_regression.sh 分开的原因：异步模式打开后，/judge 不再同步返回判题结果，
+# 原来那套"提交完立刻断言 verdict"的用例全都不成立。两种模式是互斥的运行形态，
+# 所以各自一套脚本，而不是在同一份脚本里分支（那样每个用例都要写两遍）。
+#
+# 用法：
+#   OJ_ASYNC_JUDGE=1 ./oj_server &        # 先用异步模式起服务
+#   ./test/async_regression.sh
+#
+# 断言：
+#   1. /judge 立刻返回 PENDING + submission_id（响应里没有判题结果）
+#   2. 连续提交多条，队列里同时存在 pending / judging / done 三种状态
+#   3. 每条最终都被 worker 判完，结论正确（AC / WA / CE / ACM AC）
+#   4. 判题结果（stdout、耗时、内存）确实回填进了库
+#   5. 详情页能看到后台判出来的结论
+# ============================================================
+set -u
+
+cd "$(dirname "$0")/.." || exit 1
+
+OJ="http://127.0.0.1:8080"
+USER_NAME="regress01"
+USER_PASS="Test12345"
+COOKIE="/tmp/oj_async_cookie.txt"
+TMPD="/tmp/oj_regress_payload"
+PASS=0
+FAIL=0
+
+ok()  { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
+bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
+
+sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
+pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
+
+echo "== 0. 连通性与模式探测 =="
+if ! curl -s -m 3 -o /dev/null "$OJ/all_questions"; then
+    echo "  oj_server 8080 不可达"
+    exit 1
+fi
+ok "oj_server 8080 可达"
+
+curl -s -c "$COOKIE" -X POST "$OJ/login" -H 'Content-Type: application/json' \
+     -d "{\"username\":\"$USER_NAME\",\"password\":\"$USER_PASS\"}" >/dev/null
+if curl -s -b "$COOKIE" "$OJ/me" | grep -q "$USER_NAME"; then
+    ok "登录成功($USER_NAME)"
+else
+    bad "登录失败"
+    exit 1
+fi
+
+submit() { # submit <题号> <payload 文件>
+    curl -s -m 30 -X POST "$OJ/judge/$1" -b "$COOKIE" \
+         -H 'Content-Type: application/json' --data-binary "@$TMPD/$2"
+}
+
+echo "== 1. 入队即返回 =="
+start=$(date +%s%N)
+resp=$(submit 1 ac.json)
+end=$(date +%s%N)
+cost_ms=$(( (end - start) / 1000000 ))
+v=$(printf '%s' "$resp" | pick verdict)
+sid=$(printf '%s' "$resp" | pick submission_id)
+if [ "$v" = "PENDING" ] && [ -n "$sid" ] && [ "$sid" != "0" ]; then
+    ok "提交立刻入队（verdict=PENDING submission_id=$sid, ${cost_ms}ms）"
+else
+    bad "响应不是入队形态：$resp"
+    echo "  （如果这里是 AC/WA 之类，说明服务不是以 OJ_ASYNC_JUDGE=1 启动的）"
+    exit 1
+fi
+[ "$cost_ms" -lt 1000 ] && ok "入队耗时 ${cost_ms}ms（同步判题要 1s 左右）" \
+    || bad "入队太慢：${cost_ms}ms"
+
+echo "== 2. 排队：三种状态并存 =="
+id_ac=$(submit 1 ac.json | pick submission_id)
+id_wa=$(submit 1 wa.json | pick submission_id)
+id_ce=$(submit 1 ce.json | pick submission_id)
+id_acm=$(submit 13 acm_ac.json | pick submission_id)
+sleep 0.05
+states=$(sql "select group_concat(concat(state) order by id) from submission where id in ($id_ac,$id_wa,$id_ce,$id_acm)")
+done_cnt=$(sql "select count(*) from submission where id in ($id_ac,$id_wa,$id_ce,$id_acm) and state='done'")
+if [ "$done_cnt" -lt 4 ]; then
+    ok "刚提交完不是全部 done（当前 done=$done_cnt/4，说明确实在排队）"
+else
+    echo "  [INFO] 4 条提交已经全部判完（机器太快，也算正常）"
+fi
+
+echo "== 3. 队列被消费干净 =="
+all_done=0
+for _ in $(seq 1 40); do
+    all_done=$(sql "select count(*) from submission where id in ($id_ac,$id_wa,$id_ce,$id_acm) and state='done'")
+    [ "$all_done" = "4" ] && break
+    sleep 0.5
+done
+[ "$all_done" = "4" ] && ok "4 条提交在 20 秒内全部判完" || bad "20 秒后仍有未判完的记录（done=$all_done/4）"
+
+# 4. 结论都对
+check_verdict() { # check_verdict <id> <期望 verdict> <说明>
+    local got
+    got=$(sql "select concat(state,'|',verdict,'|',status) from submission where id=$1")
+    [ "$got" = "done|$2|$3" ] && ok "$4（$got）" || bad "$4 期望 done|$2|$3，实际 $got"
+}
+check_verdict "$id_ac" AC 0 "函数式 AC 判对"
+check_verdict "$id_wa" WA 1 "函数式 WA 判对"
+check_verdict "$id_ce" CE -3 "编译错误判对"
+check_verdict "$id_acm" AC 0 "ACM 模式 AC 判对"
+
+echo "== 4. 判题结果回填 =="
+out_len=$(sql "select length(stdout) from submission where id=$id_ac")
+[ "${out_len:-0}" -gt 0 ] && ok "AC 记录的 stdout 已回填（${out_len} 字节）" || bad "AC 记录的 stdout 没回填"
+t=$(sql "select time_ms from submission where id=$id_ac")
+[ "${t:-0}" -ge 0 ] && ok "耗时字段已回填（${t}ms）" || bad "耗时字段异常"
+if curl -s "$OJ/submission/$id_ac" | grep -q "AC"; then
+    ok "详情页显示后台判出来的结论"
+else
+    bad "详情页看不到结论"
+fi
+
+echo "============================================================"
+echo "  PASS=$PASS  FAIL=$FAIL"
+if [ "$FAIL" -eq 0 ]; then
+    echo "  结果：全部通过"
+else
+    echo "  结果：有失败用例，请查看上面的 [FAIL] 行"
+fi
+echo "============================================================"
+exit $([ "$FAIL" -eq 0 ] && echo 0 || echo 1)

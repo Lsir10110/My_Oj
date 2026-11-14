@@ -8,6 +8,9 @@
 #include <signal.h>
 #include <dirent.h>
 #include <sstream>
+#include <thread>
+#include <chrono>
+#include <atomic>
 #include <jsoncpp/json/json.h>
 #include "../comm/Log.hpp"
 #include "../comm/Util.hpp"
@@ -328,7 +331,10 @@ namespace ns_control
             builder["indentation"] = "";
             return Json::writeString(builder, value);
         }
-        void Judge(uint64_t user_id, const std::string &number, const std::string in_json, std::string *out_json)
+        // existing_id >= 0 时表示"这条记录已经在库里了"（S11b 的 worker 认领来的），
+        // 判完只 UPDATE 不 INSERT；默认 -1 保持原来的同步语义。
+        void Judge(uint64_t user_id, const std::string &number, const std::string in_json, std::string *out_json,
+                   long long existing_id = -1)
         {
             // 0. 题目必须存在：否则 q.tail 为空，会把一份"没有任何测试"的代码当成正常题目判
             Question q;
@@ -353,14 +359,14 @@ namespace ns_control
             if (code.size() > kMaxCodeBytes)
             {
                 *out_json = MakeResult(-4, "CE", "提交的代码过长（上限 64KB）", "", "");
-                RecordSubmission(user_id, number, code, q, *out_json);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id);
                 return;
             }
 
             // 2. ACM 模式：输入由题目自带的用例提供，输出要跟标准答案比，跟函数式完全分开走
             if (q.mode == "acm")
             {
-                JudgeAcm(user_id, number, q, code, out_json);
+                JudgeAcm(user_id, number, q, code, out_json, existing_id);
                 return;
             }
 
@@ -376,7 +382,7 @@ namespace ns_control
             if (RequestBackend(writer.write(compile_value), &body))
             {
                 *out_json = AddVerdict(body);
-                RecordSubmission(user_id, number, code, q, *out_json);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id);
                 LOG(INFO) << "请求编译和运行服务成功...\n";
             }
             else
@@ -386,8 +392,126 @@ namespace ns_control
             }
         }
 
+        // ---------------- S11b 异步判题 ----------------
+        // 开关：oj_server.cc 里读 OJ_ASYNC_JUDGE 决定要不要打开。
+        // 关掉时完全走原来的同步路径，行为一字不变。
+        bool AsyncJudgeEnabled() const { return async_; }
+        void EnableAsyncJudge() { async_ = true; }
+
+        // 入队：只插一条 state='pending' 就返回，真正的判题交给后台 worker。
+        // 注意这里也要挡题目不存在/缺 code/代码过长——不然用户要等到 worker 才能看到错误。
+        void JudgeAsync(uint64_t user_id, const std::string &number,
+                        const std::string in_json, std::string *out_json)
+        {
+            Question q;
+            if (!model_.GetOneQuestion(number, &q))
+            {
+                *out_json = MakeJudgeError(-1, "题目 " + number + " 不存在");
+                LOG(WARNING) << "判题失败：题目 " << number << " 不存在\n";
+                return;
+            }
+            Json::Reader reader;
+            Json::Value in_value;
+            if (!reader.parse(in_json, in_value) || !in_value.isMember("code"))
+            {
+                *out_json = MakeJudgeError(-1, "请求格式错误：缺少 code 字段");
+                LOG(WARNING) << "判题失败：请求体缺少 code 字段\n";
+                return;
+            }
+            std::string code = in_value["code"].asString();
+            if (code.size() > kMaxCodeBytes)
+            {
+                *out_json = MakeResult(-4, "CE", "提交的代码过长（上限 64KB）", "", "");
+                RecordSubmission(user_id, number, code, q, *out_json);
+                return;
+            }
+
+            ns_submission_model::Submission s;
+            s.user_id = user_id;
+            s.question_number = number;
+            s.verdict = "";       // 还没判，先留空
+            s.status = 0;
+            s.cpu_limit = q.cpu_limit;
+            s.mem_limit = q.mem_limit;
+            s.code = code;
+            s.state = "pending";
+            long long id = submission_model_.Insert(s);
+            if (id <= 0)
+            {
+                *out_json = MakeJudgeError(-2, "提交入队失败，请稍后重试");
+                return;
+            }
+            Json::Value v;
+            v["status"] = 0;
+            v["verdict"] = "PENDING";
+            v["state"] = "pending";
+            v["submission_id"] = Json::UInt64(static_cast<Json::UInt64>(id));
+            v["reason"] = "已进入判题队列";
+            v["stdout"] = "";
+            v["stderr"] = "";
+            v["time"] = 0;
+            v["memory"] = 0;
+            Json::StreamWriterBuilder builder;
+            builder["emitUTF8"] = true;
+            builder["indentation"] = "";
+            *out_json = Json::writeString(builder, v);
+            LOG(INFO) << "提交已入队，id=" << id << "\n";
+        }
+
+        // 后台线程入口（不返回，直到进程退出）
+        void StartWorker()
+        {
+            worker_running_ = true;
+            worker_ = std::thread(&Control::WorkerLoop, this);
+        }
 
     private:
+        // worker 主循环：认领 -> 判 -> 回填。没活干就睡 500ms。
+        // 顺便每 4 分钟左右清一次卡在 judging 太久的记录（worker 崩过/机器重启过）。
+        void WorkerLoop()
+        {
+            int idle_ticks = 0;
+            while (worker_running_)
+            {
+                ns_submission_model::Submission s;
+                if (!submission_model_.ClaimPending(&s))
+                {
+                    if (++idle_ticks % 480 == 0) // 480 * 500ms = 4 分钟
+                    {
+                        int n = submission_model_.ResetStale(120);
+                        if (n > 0)
+                            LOG(WARNING) << "worker：把 " << n << " 条卡住的 judging 记录放回 pending\n";
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                    continue;
+                }
+                idle_ticks = 0;
+                LOG(INFO) << "worker 认领提交 #" << s.id << "，题目 " << s.question_number << "\n";
+
+                // worker 只存了代码，没存 input：函数式题目的用例在 tail.cpp 里，用不到输入；
+                // ACM 题目的输入来自 cases/*.in，JudgeAcm 自己会读。所以这里传空 input。
+                Json::Value in;
+                in["code"] = s.code;
+                Json::FastWriter writer;
+                std::string out_json;
+                Judge(s.user_id, s.question_number, writer.write(in), &out_json, static_cast<long long>(s.id));
+
+                // 兜底：Judge 在"题目被删了""判题机全挂了"这类分支上不落库，
+                // 记录会一直卡在 judging。这里发现还卡着就补一条 SE，别让用户永远等。
+                ns_submission_model::Submission chk;
+                if (submission_model_.GetById(s.id, &chk) && chk.state == "judging")
+                {
+                    std::string reason = "判题服务内部错误：结果未回填";
+                    Json::Value v;
+                    Json::Reader r;
+                    if (r.parse(out_json, v) && v.isMember("reason"))
+                        reason = v["reason"].asString();
+                    submission_model_.Finish(s.id, "SE", -2, "", reason, 0, 0);
+                    LOG(ERROR) << "worker：提交 #" << s.id << " 没能回填，补记为 SE：" << reason << "\n";
+                }
+            }
+        }
+
         static const int kMaxRetry = 3;
         // 与 compile_server 的 kMaxCodeBytes 保持一致
         static const size_t kMaxCodeBytes = 64 * 1024;
@@ -494,7 +618,7 @@ namespace ns_control
         // ACM 模式：整份代码编译一次，然后把所有用例的输入一起发给后端跑。
         // 后端返回每组一条结果，这里逐组比答案；任意一组不过立刻返回。
         void JudgeAcm(uint64_t user_id, const std::string &number, const Question &q,
-                      const std::string &code, std::string *out_json)
+                      const std::string &code, std::string *out_json, long long existing_id = -1)
         {
             std::vector<std::string> stems;
             if (!LoadCases(number, &stems))
@@ -548,7 +672,7 @@ namespace ns_control
             if (build_status == -3)
             {
                 *out_json = MakeResult(-3, "CE", value.get("reason", "编译错误").asString(), "", "");
-                RecordSubmission(user_id, number, code, q, *out_json);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id);
                 return;
             }
             if (build_status != 0)
@@ -594,7 +718,7 @@ namespace ns_control
                                            "第 " + std::to_string(i + 1) + " 组：程序异常退出（退出码 " +
                                                std::to_string(status) + "）",
                                            got, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id);
                     return;
                 }
                 // 被信号杀死：128+n，TLE / MLE / RE 由 ToVerdict 判断
@@ -604,7 +728,7 @@ namespace ns_control
                                            "第 " + std::to_string(i + 1) + " 组：" +
                                                r.get("reason", "程序异常退出").asString(),
                                            got, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id);
                     return;
                 }
 
@@ -617,20 +741,20 @@ namespace ns_control
                     *out_json = MakeResult(1, "WA",
                                            "答案错误：第 " + std::to_string(i + 1) + " 组测试用例未通过",
                                            diff, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id);
                     return;
                 }
             }
 
             *out_json = MakeResult(0, "AC", "答案正确：" + total + " 组测试用例全部通过", "", "",
                                    max_time, max_mem);
-            RecordSubmission(user_id, number, code, q, *out_json);
+            RecordSubmission(user_id, number, code, q, *out_json, existing_id);
         }
 
         // 把一次判题结果写进 submission 表。失败只记日志，不影响本次返回给用户的结果。
         void RecordSubmission(uint64_t user_id, const std::string &number,
                               const std::string &code, const Question &q,
-                              const std::string &result_json)
+                              const std::string &result_json, long long existing_id = -1)
         {
             Json::Value value;
             Json::Reader reader;
@@ -651,6 +775,13 @@ namespace ns_control
             s.stderr_text = value.get("stderr", "").asString();
             s.time_ms = value.get("time", 0).asInt();
             s.memory_kb = value.get("memory", 0).asInt();
+            if (existing_id >= 0) // S11b：认领来的记录，回填而不是新插
+            {
+                if (submission_model_.Finish(static_cast<uint64_t>(existing_id), s.verdict, s.status,
+                                             s.stdout_text, s.stderr_text, s.time_ms, s.memory_kb))
+                    LOG(INFO) << "提交记录已回填，id=" << existing_id << "，verdict=" << s.verdict << "\n";
+                return;
+            }
             long long id = submission_model_.Insert(s);
             if (id > 0)
                 LOG(INFO) << "提交记录已落库，id=" << id << "，verdict=" << s.verdict << "\n";
@@ -658,5 +789,8 @@ namespace ns_control
 
         LoadBlance loadblance_;
         ns_submission_model::SubmissionModel submission_model_;
+        bool async_ = false;
+        std::atomic<bool> worker_running_{false};
+        std::thread worker_;
     };
 }
