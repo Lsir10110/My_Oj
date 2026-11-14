@@ -28,6 +28,8 @@ namespace ns_submission_model
         std::string stdout_text;
         std::string stderr_text;
         std::string create_time;
+        std::string state = "done"; // S11：pending / judging / done
+        std::string judge_time;
     };
 
     // 列表页要展示的一行（只有读页面需要的字段，不含 code/stdout/stderr 这些大字段）
@@ -72,11 +74,12 @@ namespace ns_submission_model
         {
             std::lock_guard<std::mutex> lock(mtx_); // 同一条连接不能被多线程并发使用
             std::string sql =
-                "INSERT INTO submission(user_id, question_number, verdict, status, cpu_limit, mem_limit, time_ms, memory_kb, code, stdout, stderr) VALUES(" +
+                "INSERT INTO submission(user_id, question_number, verdict, status, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr) VALUES(" +
                 std::to_string(s.user_id) + ", '" + Escape(s.question_number) + "', '" +
                 Escape(s.verdict) + "', " + std::to_string(s.status) + ", " +
                 std::to_string(s.cpu_limit) + ", " + std::to_string(s.mem_limit) + ", " +
                 std::to_string(s.time_ms) + ", " + std::to_string(s.memory_kb) + ", '" +
+                Escape(s.state) + "', '" +
                 Escape(TruncateUtf8(s.code, kMaxCodeBytes)) + "', '" +
                 Escape(TruncateUtf8(s.stdout_text, kMaxTextBytes)) + "', '" +
                 Escape(TruncateUtf8(s.stderr_text, kMaxTextBytes)) + "')";
@@ -93,10 +96,88 @@ namespace ns_submission_model
         bool GetById(uint64_t id, Submission *out)
         {
             std::lock_guard<std::mutex> lock(mtx_);
+            return FetchByIdLocked(id, out);
+        }
+
+        // 认领一条待判记录（S11a）。没有待判的返回 false。
+        // 做法是"先查一条 → 再带 state='pending' 条件更新"，affected_rows==1 才算抢到；
+        // 以后即使起多个 worker，也不会同一条被判两次。
+        bool ClaimPending(Submission *out)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (mysql_query(&mysql_, "SELECT id FROM submission WHERE state='pending' ORDER BY id LIMIT 1") != 0)
+            {
+                LOG(ERROR) << "查询待判记录失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row == nullptr) // 队列空，这是常态，不打日志
+            {
+                mysql_free_result(res);
+                return false;
+            }
+            uint64_t id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
+            mysql_free_result(res);
+
+            std::string upd = "UPDATE submission SET state='judging', judge_time=NOW() WHERE id=" +
+                              std::to_string(id) + " AND state='pending'";
+            if (mysql_query(&mysql_, upd.c_str()) != 0)
+            {
+                LOG(ERROR) << "认领待判记录失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            if (mysql_affected_rows(&mysql_) != 1) // 被别的 worker 抢走了
+                return false;
+            return FetchByIdLocked(id, out);
+        }
+
+        // 判完回填（S11a）。verdict/status/输出/耗时内存一次性写回，并把 state 置 done。
+        bool Finish(uint64_t id, const std::string &verdict, int status,
+                    const std::string &stdout_s, const std::string &stderr_s,
+                    int time_ms, int memory_kb)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "UPDATE submission SET verdict='" + Escape(verdict) + "', status=" + std::to_string(status) +
+                ", stdout='" + Escape(TruncateUtf8(stdout_s, kMaxTextBytes)) + "', stderr='" +
+                Escape(TruncateUtf8(stderr_s, kMaxTextBytes)) + "', time_ms=" + std::to_string(time_ms) +
+                ", memory_kb=" + std::to_string(memory_kb) + ", state='done' WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "回填判题结果失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return mysql_affected_rows(&mysql_) == 1;
+        }
+
+        // 把卡在 judging 太久的记录放回 pending（worker 崩溃/重启留下的）。
+        // 返回重置了几条；没有就返回 0。
+        int ResetStale(int timeout_sec)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "UPDATE submission SET state='pending', judge_time=NULL WHERE state='judging' AND judge_time < NOW() - INTERVAL " +
+                std::to_string(timeout_sec) + " SECOND";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "重置卡住的判题记录失败: " << mysql_error(&mysql_) << "\n";
+                return 0;
+            }
+            return static_cast<int>(mysql_affected_rows(&mysql_));
+        }
+
+    private:
+        // GetById 的无锁版本：调用方自己持锁（ClaimPending 已经在锁里，不能重复加锁）
+        bool FetchByIdLocked(uint64_t id, Submission *out)
+        {
             // id 是路由里 (\d+) 捕获的，已经过正则校验，拼进 SQL 是安全的
             std::string sql =
                 "SELECT s.id, u.username, s.question_number, s.verdict, s.status, s.cpu_limit, "
-                "s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.create_time "
+                "s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.create_time, "
+                "s.state, s.judge_time "
                 "FROM submission s LEFT JOIN user u ON u.id = s.user_id WHERE s.id = " +
                 std::to_string(id);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -131,10 +212,13 @@ namespace ns_submission_model
             out->stdout_text = row[10] ? row[10] : "";
             out->stderr_text = row[11] ? row[11] : "";
             out->create_time = row[12] ? row[12] : "";
+            out->state = (row[13] && row[13][0]) ? row[13] : "done";
+            out->judge_time = row[14] ? row[14] : "";
             mysql_free_result(res);
             return true;
         }
 
+    public:
         // 最近的提交记录（列表页用）。limit 夹到 [1,200]，避免一次拉爆。
         bool ListRecent(int limit, std::vector<SubmissionRow> *out)
         {

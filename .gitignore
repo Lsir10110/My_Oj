@@ -19,3 +19,6 @@ bin-release/
 
 # 判题机共享口令（每台机器各自配置，不进版本库）
 **/conf/judge_token
+
+# 测试用编译产物（源码在 test/*.cc）
+**/test/queue_model_test

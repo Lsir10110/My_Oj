@@ -27,6 +27,7 @@
 | S10d | 2026-11-14 | 判题机 token 校验（`X-Judge-Token`，env 或 `./conf/judge_token`，未配置则不校验） | 脚本 52 项断言 | 完成 |
 | S10c | 2026-11-14 | 子进程沙箱：关继承 fd、切工作目录到 temp、umask 0600、NO_NEW_PRIVS；改为以 `ojrun` 直接启动（删除 setuid），附 systemd 单元与切换脚本 | 脚本 59 项断言 | 完成 |
 | S10c-补 | 2026-11-14 | 部署形态真正落地并验证：修 systemd `200/CHDIR`、沙箱断言改为"用户程序自报"、`--offline` 无权停止时跳过 | 脚本 59 项断言（systemd 形态） | 完成 |
+| S11a | 2026-11-14 | 提交表加判题状态（`state`/`judge_time`）、模型层加认领/回填/超时重置 | `test/queue_model_test.cc` 8 项 + 全量回归 59 项 | 完成 |
 
 ---
 
@@ -1704,3 +1705,80 @@ OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regres
 2. `ojr run` 与 `oj_server` 的 token 文件仍然是"可读"关系（服务能读，用户代码也能读），
    要真正隔开得靠 Landlock 或把 token 通过更窄的通道传进去；
 3. `/home/lsir` 现在是 751，属于"为了服务能跑"的妥协，长远看部署目录应该搬出 `/home`。
+
+## 19. S11a 数据层：把提交表变成本地队列
+
+S11 要把"提交即同步判题"改成"先入队、由 worker 后台判"。第一步只动数据层，**不改变任何现有行为**：
+老路径（同步判题）仍然插 `state='done'`，新方法只是先备着。
+
+### 19.1 表结构
+
+`dp/004_add_submission_state.sql`：
+
+```sql
+ALTER TABLE submission
+    ADD COLUMN state VARCHAR(16) NOT NULL DEFAULT 'done' AFTER memory_kb,
+    ADD COLUMN judge_time DATETIME NULL DEFAULT NULL AFTER create_time,
+    ADD KEY idx_state_id (state, id);
+```
+
+- `state`：`pending` 排队 / `judging` 正在判 / `done` 判完。**默认 `done`**，这样历史记录不用回填，老代码不改也不会插错。
+- `judge_time`：worker 认领时写 `NOW()`，用来发现"卡死在 judging"的记录（worker 崩了、重启了）。
+- `idx_state_id`：worker 每 500ms 查一次"最早的 pending"，这个索引就是给它用的，否则每次全表扫。
+
+### 19.2 模型层三个方法（`oj_server/submission_model.hpp`）
+
+```cpp
+bool ClaimPending(Submission *out);   // 取一条 pending 并原子地置为 judging
+bool Finish(uint64_t id, verdict, status, stdout, stderr, time_ms, memory_kb);
+int  ResetStale(int timeout_sec);     // 卡住的 judging 放回 pending，返回条数
+```
+
+**`ClaimPending` 为什么要"查一次再更新一次"**：先 `SELECT id ... WHERE state='pending' ORDER BY id LIMIT 1`，
+再 `UPDATE ... SET state='judging', judge_time=NOW() WHERE id=? AND state='pending'`，只有
+`mysql_affected_rows()==1` 才算抢到。现在只有一个 worker，`mtx_` 就够了；这么写是为了以后起多个 worker
+或者多台 oj_server 时不会同一条被判两次——`WHERE state='pending'` 是那道保险，不是装饰。
+
+顺便把 `GetById` 拆成了"加锁版本 + `FetchByIdLocked`"：`ClaimPending` 已经在锁里，再调 `GetById`
+会对 `std::mutex` 重复加锁直接死锁。这个坑很隐蔽，写的时候特意用无锁版本。
+
+`Finish` 一次把结论、输出、耗时内存全写回并置 `done`；输出仍然走 `TruncateUtf8(…, kMaxTextBytes)`，
+和同步路径的落库上限保持一致。
+
+### 19.3 单元测试（新增 `test/queue_model_test.cc`）
+
+数据层没有 HTTP 入口，所以单独写了个直接调模型的小程序：
+
+```bash
+cd oj_server
+g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test ../test/queue_model_test.cc \
+    -lmysqlclient -lpthread
+cd .. && ./test/queue_model_test
+```
+
+8 项断言：
+
+```
+[PASS] 插入 pending 记录 id=647
+[PASS] GetById 读回 state=pending
+[PASS] ClaimPending 认领到本记录并置为 judging
+[PASS] 同一条记录不会被二次认领
+[PASS] Finish 回填成功
+[PASS] 回填后 state=done、verdict/输出/耗时内存都对
+[PASS] ResetStale 把卡住的 judging 放回 pending（重置 1 条）
+[PASS] 刚开始判的记录不会被 ResetStale 误伤（本次重置 0 条）
+```
+
+最后两项是一对：只测"能重置"不够，还得测"不会误伤刚认领的记录"，否则 worker 正常判题中途就被自己
+的重置逻辑抢回去，会出现同一条被判两遍。
+
+测试用 `user_id=0`、`question_number='TESTQ'` 的临时记录，跑完自己删掉，不影响真实数据。
+
+### 19.4 回归
+
+`./test/judge_regression.sh` → **PASS=59 FAIL=0**，同步判题路径没受表结构变化影响。
+
+### 19.5 下一步 S11b
+
+worker 线程 + `OJ_ASYNC_JUDGE` 开关：`/judge` 在开关打开时只插 `pending` 并立刻返回提交 id，
+后台线程 500ms 轮询 `ClaimPending` → 调判题机 → `Finish`。开关关掉时行为与现在完全一致（同步）。

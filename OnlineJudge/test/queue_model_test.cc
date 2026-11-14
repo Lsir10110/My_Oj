@@ -1,0 +1,140 @@
+// S11a 数据层单元测试：直接测 SubmissionModel 的队列方法，不经过 HTTP。
+//
+// 编译（在 oj_server/ 目录下）：
+//   g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test ../test/queue_model_test.cc \
+//       -lmysqlclient -lpthread
+// 运行：
+//   ./test/queue_model_test
+//
+// 会往 l_oj.submission 里插入 user_id=0、question_number='TESTQ' 的临时记录，跑完自己删掉。
+#include "submission_model.hpp"
+
+#include <cstdio>
+#include <string>
+
+static int g_pass = 0, g_fail = 0;
+static void ok(const std::string &m) { printf("  [PASS] %s\n", m.c_str()); ++g_pass; }
+static void bad(const std::string &m) { printf("  [FAIL] %s\n", m.c_str()); ++g_fail; }
+
+int main()
+{
+    using ns_submission_model::Submission;
+    ns_submission_model::SubmissionModel model;
+
+    // 0) 清掉上次跑剩下的临时记录
+    system("mysql -uoj -poj123456 -D l_oj -N -B -e \"DELETE FROM submission WHERE question_number='TESTQ'\" 2>/dev/null");
+
+    // 1) 插入一条 pending
+    Submission s;
+    s.user_id = 0;
+    s.question_number = "TESTQ";
+    s.verdict = "";
+    s.status = 0;
+    s.cpu_limit = 1;
+    s.mem_limit = 30000;
+    s.code = "int main(){return 0;}";
+    s.state = "pending";
+    long long id = model.Insert(s);
+    if (id > 0)
+        ok("插入 pending 记录 id=" + std::to_string(id));
+    else
+    {
+        bad("插入 pending 记录失败");
+        return 1;
+    }
+
+    // 2) 详情里能读到 state=pending
+    Submission got;
+    if (model.GetById(id, &got) && got.state == "pending")
+        ok("GetById 读回 state=pending");
+    else
+        bad("GetById 的 state 不是 pending：" + got.state);
+
+    // 3) 认领：应该抢到这一条，并变成 judging
+    Submission claimed;
+    bool claimed_ok = false;
+    for (int i = 0; i < 50 && !claimed_ok; i++) // 队列里可能有别人正在处理的记录，多试几次
+    {
+        if (model.ClaimPending(&claimed) && claimed.id == static_cast<uint64_t>(id))
+            claimed_ok = true;
+    }
+    if (claimed_ok && claimed.state == "judging")
+        ok("ClaimPending 认领到本记录并置为 judging");
+    else
+        bad("ClaimPending 没有认领到本记录（id=" + std::to_string(claimed.id) + " state=" + claimed.state + "）");
+
+    // 4) 同一条不能被二次认领
+    Submission again;
+    bool stolen = false;
+    for (int i = 0; i < 50; i++)
+    {
+        if (!model.ClaimPending(&again))
+            break;
+        if (again.id == static_cast<uint64_t>(id))
+            stolen = true;
+    }
+    if (!stolen)
+        ok("同一条记录不会被二次认领");
+    else
+        bad("同一条记录被认领了两次");
+
+    // 5) 回填结果
+    if (model.Finish(id, "AC", 0, "hello\n", "", 12, 3400))
+        ok("Finish 回填成功");
+    else
+        bad("Finish 回填失败");
+    Submission fin;
+    if (model.GetById(id, &fin) && fin.state == "done" && fin.verdict == "AC" &&
+        fin.stdout_text == "hello\n" && fin.time_ms == 12 && fin.memory_kb == 3400)
+        ok("回填后 state=done、verdict/输出/耗时内存都对");
+    else
+        bad("回填后的内容不对：state=" + fin.state + " verdict=" + fin.verdict +
+            " stdout=" + fin.stdout_text + " time=" + std::to_string(fin.time_ms));
+
+    // 6) 卡住的 judging 能被重置回 pending
+    Submission stuck;
+    stuck.user_id = 0;
+    stuck.question_number = "TESTQ";
+    stuck.state = "pending";
+    long long id2 = model.Insert(stuck);
+    Submission c2;
+    bool got2 = false;
+    for (int i = 0; i < 50 && !got2; i++)
+        if (model.ClaimPending(&c2) && c2.id == static_cast<uint64_t>(id2))
+            got2 = true;
+    // 把 judge_time 改成 10 分钟前，模拟 worker 崩了
+    std::string sql = "mysql -uoj -poj123456 -D l_oj -e \"UPDATE submission SET judge_time=NOW()-INTERVAL 600 SECOND WHERE id=" +
+                      std::to_string(id2) + "\" 2>/dev/null";
+    system(sql.c_str());
+    int reset = model.ResetStale(120);
+    Submission after;
+    if (reset >= 1 && model.GetById(id2, &after) && after.state == "pending")
+        ok("ResetStale 把卡住的 judging 放回 pending（重置 " + std::to_string(reset) + " 条）");
+    else
+        bad("ResetStale 没有生效：reset=" + std::to_string(reset) + " state=" + after.state);
+
+    // 7) 干净记录不会被误重置
+    Submission fresh;
+    fresh.user_id = 0;
+    fresh.question_number = "TESTQ";
+    fresh.state = "pending";
+    long long id3 = model.Insert(fresh);
+    Submission c3;
+    bool got3 = false;
+    for (int i = 0; i < 50 && !got3; i++)
+        if (model.ClaimPending(&c3) && c3.id == static_cast<uint64_t>(id3))
+            got3 = true;
+    int reset2 = model.ResetStale(120);
+    Submission still;
+    if (model.GetById(id3, &still) && still.state == "judging")
+        ok("刚开始判的记录不会被 ResetStale 误伤（本次重置 " + std::to_string(reset2) + " 条）");
+    else
+        bad("刚开始判的记录被误重置了：state=" + still.state);
+
+    // 收尾：删掉临时记录
+    system("mysql -uoj -poj123456 -D l_oj -N -B -e \"DELETE FROM submission WHERE question_number='TESTQ'\" 2>/dev/null");
+
+    printf("============================================================\n");
+    printf("  PASS=%d  FAIL=%d\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

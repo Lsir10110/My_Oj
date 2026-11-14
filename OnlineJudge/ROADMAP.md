@@ -7,7 +7,7 @@
 > **版本控制**：从 S7 起，每完成一个模块就提交一次并推送到 `git@gitee.com:lsir0206/my-oj.git`（`master`）。
 > 已提交：`68bf5c5` = S1–S6，`d6453a5` = S7，`d4ef8f0` = 提交约定，`9e28a5d` = S8，`1775f4c` = S9，`d2382d0` = S10-1，`de77a13` = S10-2，`f13437e` = S10-3，`30c84fd` = S10d，`5ae47aa` = S10c，`056a13a` = 改为 ojr run 启动，`38f5ede` = 部署路径权限。仓库根是 `/home/lsir/MyOnlineJudge`（`OnlineJudge` 是其子目录）。
 
-> **进度**：S0–S10 全部完成（S10d 判题机 token、S10c 子进程沙箱 + 以 `ojrun` 直接启动）；`test/judge_regression.sh` 59 项断言全绿（systemd 形态，`--offline` 需 root 跑，普通用户自动跳过），改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)；部署形态见 `deploy/compile_server.service` 与 `deploy/switch_to_ojrun.sh`；**下一步 S11（异步判题队列）**。
+> **进度**：S0–S10 全部完成（S10d 判题机 token、S10c 子进程沙箱 + 以 `ojrun` 直接启动）；`test/judge_regression.sh` 59 项断言全绿（systemd 形态，`--offline` 需 root 跑，普通用户自动跳过），改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)；部署形态见 `deploy/compile_server.service` 与 `deploy/switch_to_ojrun.sh`；**S11a（判题状态数据层）已完成**；下一步 S11b（worker 线程 + `OJ_ASYNC_JUDGE` 开关）。
 
 ---
 
