@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include "../comm/Util.hpp"
 #include "../comm/Log.hpp"
@@ -43,6 +44,9 @@ namespace ns_compiler
                 int n = waitpid(pid, nullptr, 0);
                 if (FileUtil::IsFileExists(PathUtil::Exe(file_name)))
                 {
+                    // 编译子进程里 umask(0)，g++ 产出的可执行文件是 0777（谁都能改）。
+                    // 收回到 0755：降权后用户程序要能执行它，但不需要"可写"。
+                    chmod(PathUtil::Exe(file_name).c_str(), 0755);
                     LOG(INFO) << "编译成功" << "\n";
                     return true;
                 }

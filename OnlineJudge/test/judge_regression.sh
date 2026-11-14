@@ -536,7 +536,51 @@ else
     ok "未配置 token（单机开发模式），跳过鉴权断言"
 fi
 
-# ---------- 14. 汇总 ----------
+# ---------- 14. 运行沙箱（S10c） ----------
+echo "== 14. 运行沙箱 =="
+TEMP_ABS="$(cd "$(dirname "$0")/../compile_server" && pwd)/temp"
+sandbox_post() {
+    curl -s -m 20 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
+         -H "X-Judge-Token: $TOKEN" -d "$1"
+}
+pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
+
+# 1) 工作目录：必须被切到 temp，这样相对路径写出来的东西不会落在服务目录
+j=$(sandbox_post '{"code":"#include <iostream>\n#include <unistd.h>\nint main(){char b[512];std::cout<<getcwd(b,sizeof(b))<<std::endl;return 0;}","input":"","cpu_limit":1,"mem_limit":30000}')
+[ "$(printf '%s' "$j" | pick stdout | tr -d '\n')" = "$TEMP_ABS" ] \
+    && ok "用户程序的工作目录被切到 temp" || bad "工作目录不对：$(printf '%s' "$j" | pick stdout)"
+
+# 2) 继承的 fd：3 以上必须全关（否则能拿到监听 fd 或别的请求的文件）
+j=$(sandbox_post '{"code":"#include <iostream>\n#include <fcntl.h>\nint main(){for(int i=0;i<=6;i++){int r=fcntl(i,F_GETFD);std::cout<<i<<\":\"<<(r==-1?\"closed\":\"OPEN\")<<\" \";}std::cout<<std::endl;return 0;}","input":"","cpu_limit":1,"mem_limit":30000}')
+case "$(printf '%s' "$j" | pick stdout)" in
+    *"3:closed 4:closed 5:closed 6:closed"*) ok "3~6 号继承 fd 已全部关闭" ;;
+    *) bad "继承 fd 没关干净：$(printf '%s' "$j" | pick stdout)" ;;
+esac
+
+# 3) 相对路径写文件：应落在 temp 里，且权限 0600（umask 0077）
+MARK="sandbox_$$.txt"
+j=$(sandbox_post "{\"code\":\"#include <fstream>\n#include <iostream>\nint main(){std::ofstream f(\\\"$MARK\\\");f<<\\\"hi\\\";f.close();std::cout<<(bool)f<<std::endl;return 0;}\",\"input\":\"\",\"cpu_limit\":1,\"mem_limit\":30000}")
+if [ -f "$TEMP_ABS/$MARK" ]; then
+    ok "相对路径写出的文件落在 temp 里"
+    [ "$(stat -c '%a' "$TEMP_ABS/$MARK")" = "600" ] && ok "新建文件权限是 0600（umask 0077 生效）" \
+        || bad "新建文件权限是 $(stat -c '%a' "$TEMP_ABS/$MARK")，期望 600"
+    [ -f "$(dirname "$TEMP_ABS")/$MARK" ] && bad "文件也落在了服务目录（chdir 没生效）" || ok "服务目录里没有落文件"
+    rm -f "$TEMP_ABS/$MARK"
+else
+    bad "没在 temp 里找到 $MARK"
+fi
+
+# 4) 身份：只有服务以 root 启动时才能真正 setuid 到 ojr run
+if [ "$(id -u)" = "0" ]; then
+    j=$(sandbox_post '{"code":"#include <iostream>\n#include <unistd.h>\nint main(){std::cout<<getuid()<<std::endl;return 0;}","input":"","cpu_limit":1,"mem_limit":30000}')
+    RU=$(id -u ojr run 2>/dev/null || echo "")
+    [ -n "$RU" ] && [ "$(printf '%s' "$j" | pick stdout | tr -d '\n')" = "$RU" ] \
+        && ok "root 启动时用户程序已降权到 ojr run(uid=$RU)" || bad "降权失败：用户程序 uid=$(printf '%s' "$j" | pick stdout)"
+else
+    ok "非 root 启动（uid=$(id -u)），跳过 setuid 断言（日志里会有 WARNING）"
+fi
+
+# ---------- 15. 汇总 ----------
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] && echo "  结果：全部通过" || echo "  结果：有失败用例，请查看上面的 [FAIL] 行"

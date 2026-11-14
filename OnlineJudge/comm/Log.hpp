@@ -15,6 +15,13 @@ namespace ns_log
     };
     inline std::ostream &Log(const std::string &Level, const std::string &file_name, int line)
     {
+        // 日志基本都会被重定向到文件，而 cout 写文件是全缓冲的：
+        // 不开 unitbuf 的话，进程不退出就一条都看不到（排查时极容易误判"没走到这里"）。
+        static const bool _log_unitbuf = []() {
+            std::cout.setf(std::ios::unitbuf);
+            return true;
+        }();
+        (void)_log_unitbuf;
         std::string message = "[";
         message += Level;
         message += "]";
