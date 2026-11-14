@@ -1,0 +1,33 @@
+[Unit]
+Description=OnlineJudge compile_server (判题机，8081)
+Documentation=file:///home/lsir/MyOnlineJudge/OnlineJudge/DEVLOG.md
+After=network.target
+
+[Service]
+Type=simple
+# 从源头降权：服务本身就以低权限用户运行，用户提交的代码继承这个身份。
+# 这样就不需要 root 启动、也不需要 setuid。
+User=ojrun
+Group=ojrun
+
+WorkingDirectory=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server
+ExecStart=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server/compile_server 8081
+Restart=on-failure
+RestartSec=2
+
+# ---- 兜底加固：即使以后有人改了启动方式，这些也不会跟着松掉 ----
+# 不允许通过 setuid 程序提权（和 run.hpp 里的 PR_SET_NO_NEW_PRIVS 是双保险）
+NoNewPrivileges=yes
+# 整个文件系统只读，只放开 temp/ 给用户程序写临时文件
+ProtectSystem=strict
+ReadWritePaths=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server/temp
+# 私有 /tmp、私有设备、不建新特权
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+# 只保留判题需要的地址族（本地网络即可）
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

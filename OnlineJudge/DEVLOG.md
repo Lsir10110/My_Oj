@@ -25,7 +25,7 @@
 | S10-2 | 2026-11-14 | 并发上限 4（原子计数 + RAII 归还，忙时返回 status=-2 而非 503） | 脚本 45 项断言 | 完成 |
 | S10-3 | 2026-11-14 | 输出上限（RLIMIT_FSIZE 4MB + 回传 1MB 截断 + truncated 标记）、模板渲染判空、耗时显示判据、并发数可配 | 脚本 48 项断言 | 完成 |
 | S10d | 2026-11-14 | 判题机 token 校验（`X-Judge-Token`，env 或 `./conf/judge_token`，未配置则不校验） | 脚本 52 项断言 | 完成 |
-| S10c | 2026-11-14 | 子进程沙箱：关继承 fd、切工作目录到 temp、umask 0600、NO_NEW_PRIVS、root 启动时 setuid 到 `ojrun` | 脚本 58 项断言 | 完成 |
+| S10c | 2026-11-14 | 子进程沙箱：关继承 fd、切工作目录到 temp、umask 0600、NO_NEW_PRIVS；改为以 `ojrun` 直接启动（删除 setuid），附 systemd 单元与切换脚本 | 脚本 58 项断言 | 完成 |
 
 ---
 
@@ -1526,14 +1526,72 @@ setgroups(0, nullptr); setgid(pw->pw_gid); setuid(pw->pw_uid);
 回归脚本新增第 14 节 6 项；其中"是否真的降权"只在服务以 root 启动时才断言，
 否则自动跳过（当前开发环境就是跳过的那一支）。
 
+### 改成"从源头降权"：删掉 setuid
+
+既然真正的解法是"判题服务一开始就别有 root"，那 `setuid` 那一段就成了多余代码：
+它只有在服务以 root 启动时才有意义，而我们现在明确不要那种启动方式。
+所以把 `RunAsUser()`、`setgroups/setgid/setuid` 整段删掉了，只保留不依赖 root 的沙箱部分。
+
+同时在 `main()` 里加了一道反向检查：
+
+```cpp
+if (getuid() == 0) {
+    std::cerr << "[FATAL] 不要以 root 启动判题服务，请用低权限用户启动" << std::endl;
+    return 1;
+}
+std::cerr << "[INFO] 判题服务运行身份: uid=" << getuid() << " gid=" << getgid() << std::endl;
+```
+
+**以 root 启动直接拒绝**，而不是"起来以后再降权"——后者要求进程先拿到 root，
+切换前的窗口期反而是额外的攻击面。启动时把 uid 打出来，运维一眼能确认身份对不对。
+
+部署形态：
+
+```ini
+# deploy/compile_server.service
+[Service]
+User=ojrun
+Group=ojrun
+WorkingDirectory=.../compile_server
+ExecStart=.../compile_server 8081
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=.../compile_server/temp
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+```
+
+`deploy/switch_to_ojrun.sh` 把剩下的活一次做完（需要 root）：
+
+1. `chown -R ojr run:ojrun temp/` + `chmod 700 temp/`
+2. `chgrp ojr run conf/judge_token` + `chmod 640`（oj_server 读自己那份，各自单独配置）
+3. `chmod 750 oj_server/`（判题用户不该能读调度端源码）
+4. 安装 systemd 单元并启动
+
+权限落地后的效果：
+
+| 路径 | 之前 | 之后 |
+| --- | --- | --- |
+| `compile_server/temp/` | `lsir:lsir 777` | `ojrun:ojrun 700` |
+| `compile_server/conf/judge_token` | `lsir:lsir 664` | `lsir:ojrun 640` |
+| `oj_server/` | `lsir:lsir 775` | `lsir:lsir 750` |
+
+回归脚本的 `--offline` 分支会自己重启 `compile_server`，切到 systemd 之后要用
+
+```bash
+OJ_START_CMD='sudo systemctl restart compile_server' ./test/judge_regression.sh --offline
+```
+
+覆盖启动命令，否则它会以当前用户拉起一个新实例，身份和线上不一致。
+
 ### 现在的隔离强度（别高估）
 
-做到的是：**工作目录受限 + fd 不泄漏 + 新文件 0600 + 不可提权**。
+做到的是：**专用用户身份 + 工作目录受限 + fd 不泄漏 + 新文件 0600 + 不可提权**。
 
-没做到的：**没有 uid 隔离时，用户代码和 `compile_server` 是同一个用户**，
-所以它能读仓库里所有 `lsir` 可读的文件（包括 `oj_server` 的源码和 `conf/judge_token`）。
-要堵住这一点只有两条路：以 `ojrun` 启动服务（推荐，一行配置），或改用可无特权使用的
-Landlock/seccomp 做文件级白名单（下一个可选步骤）。
+仍然没做的：**没有内核级白名单**。以 `ojrun` 跑之后，用户代码能读的是"所有 other 可读"的文件
+（`/usr`、`/lib`、`/etc` 的一部分），只是读不到 `750` 的 `oj_server/` 和 `640` 的 token 了。
+再往下要限制的是"能读哪些系统文件"、"能调哪些系统调用"，那是 Landlock/seccomp 的活，作为可选步骤。
 
-另外 `temp/` 现在是 `777`，谁都能往里放东西；等以 `ojrun` 启动后应改成 `700` 并归 `ojrun` 所有。
+**注意：本文件写完后，切换到 `ojrun` 那一步需要在真实终端用 root 执行**
+（当前开发环境里 `sudo` 被 `no new privileges` 挡住，脚本无法自测）。
 

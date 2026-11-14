@@ -95,6 +95,17 @@ int main(int argc, char *argv[])
         CompileAndRun::StartBatch(req_json, &res_json);
         res.set_content(res_json,"application/json;charset=utf-8");
  } });
+    // 判题服务只做编译和执行，没有任何需要 root 的操作，不允许以 root 启动。
+    // 之前试过"root 启动后 fork 再 setuid"，那要求进程先拿到 root，攻击面反而更大；
+    // 现在改成从源头解决：用专用低权限用户（ojrun）直接启动。
+    if (getuid() == 0)
+    {
+        std::cerr << "[FATAL] 不要以 root 启动判题服务，请用低权限用户启动"
+                     "（见 deploy/compile_server.service）" << std::endl;
+        return 1;
+    }
+    std::cerr << "[INFO] 判题服务运行身份: uid=" << getuid() << " gid=" << getgid() << std::endl;
+
     if (ns_judge_token::Get().empty())
         std::cerr << "[WARN] 未配置判题机 token（环境变量 OJ_JUDGE_TOKEN 或 ./conf/judge_token\n"
                      "      当前任何能连到本机的人都可以直接调用判题接口。\n";

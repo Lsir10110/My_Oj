@@ -9,8 +9,6 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <sys/prctl.h>
-#include <pwd.h>
-#include <grp.h>
 #include <limits.h>
 #include "../comm/Log.hpp"
 #include "../comm/Util.hpp"
@@ -48,49 +46,9 @@ namespace ns_runner
             fsize_rlimit.rlim_cur = 4 * 1024 * 1024;
             setrlimit(RLIMIT_FSIZE, &fsize_rlimit);
         }
-        // 用户程序该以谁的身份跑：环境变量 OJ_RUN_USER，默认 ojr run；
-        // 显式设成空串（OJ_RUN_USER=）表示"不切身份"。
-        // 只初始化一次：这个函数会在子进程里再被调用，缓存能保证"只警告一次"。
-        static const struct passwd *RunAsUser()
-        {
-            // 缓存的是"确认可以用"的结果：不能先把 getpwnam 的指针存进去再决定不用，
-            // 否则子进程（fork 复制了这份 static）会拿着一个"父进程其实拒绝使用"的指针
-            static const struct passwd *cached = nullptr;
-            static bool inited = false;
-            if (inited)
-                return cached;
-            inited = true;
-
-            const char *name = getenv("OJ_RUN_USER");
-            if (name == nullptr)
-                name = "ojrun";
-            if (*name == '\0')
-                return cached = nullptr; // 显式关闭身份切换
-
-            const struct passwd *pw = getpwnam(name);
-            if (pw == nullptr)
-            {
-                LOG(ERROR) << "找不到用户 " << name << "，用户程序将以当前身份运行" << "\n";
-                return cached = nullptr;
-            }
-            if (getuid() != 0 && getuid() != pw->pw_uid)
-            {
-                // 非 root 又想切到别的用户：setuid 必然失败。
-                // 这件事只说一次，别每个请求刷一行日志。
-                static bool warned = false;
-                if (!warned)
-                {
-                    warned = true;
-                    LOG(WARNING) << "当前进程不是 root(uid=" << getuid()
-                                 << ")，无法切换到 " << name << "，用户程序仍以当前身份运行；"
-                                 << "要真正降权，请用 root 启动本服务，或直接用 " << name << " 启动" << "\n";
-                }
-                return cached = nullptr;
-            }
-            return cached = pw;
-        }
-
-        // 子进程里一次性收紧运行环境（S10c），返回 false 表示环境没准备好，不该执行用户程序
+        // 子进程里一次性收紧运行环境（S10c），返回 false 表示环境没准备好，不该执行用户程序。
+        // 身份问题不在这里解决：服务本身就应当以专用低权限用户启动（见 deploy/compile_server.service），
+        // 而不是"先以 root 起来再 setuid"——后者要求进程先拿到 root，反而扩大了攻击面。
         static bool SandboxChild(const char *temp_abs)
         {
             // 1) 关掉从父进程继承的多余 fd。
@@ -111,13 +69,6 @@ namespace ns_runner
             // 4) 就算 temp 里被人塞了个 setuid 二进制，也不让用户程序借它提权
             prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
 
-            // 5) 换身份：只有以 root 启动时这段才真的会执行
-            const struct passwd *pw = RunAsUser();
-            if (pw != nullptr && getuid() != pw->pw_uid)
-            {
-                if (setgroups(0, nullptr) != 0 || setgid(pw->pw_gid) != 0 || setuid(pw->pw_uid) != 0)
-                    return false;
-            }
             return true;
         }
 
@@ -132,9 +83,6 @@ namespace ns_runner
             std::string _stdout = PathUtil::StdOut(file_name);
             std::string _stderr = PathUtil::StdErr(file_name);
 
-            // 在 fork 之前把"降权要用的东西"备好：这样"不能降权"的警告只进服务端日志，
-            // 而不是写进某个用户的 stderr 文件里。
-            RunAsUser();
             // 子进程会 chdir 到 temp，所以可执行文件和 temp 都用绝对路径，
             // 不然 chdir 之后 "./temp/xxx.exe" 就不存在了
             char exe_abs[PATH_MAX];

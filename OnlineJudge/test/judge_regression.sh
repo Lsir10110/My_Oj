@@ -26,6 +26,8 @@ OJ="http://127.0.0.1:8080"
 RUNNER="http://127.0.0.1:8081"
 # 判题机共享口令（S10d）：脚本直连 8081 的请求都要带上，值取自 compile_server 的本地配置
 TOKEN="$(cat "$(cd "$(dirname "$0")/.." && pwd)/compile_server/conf/judge_token" 2>/dev/null || true)"
+# 判题机的启动命令（--offline 分支恢复环境时用），生产上可覆盖成 systemctl 形式
+OJ_START_CMD="${OJ_START_CMD:-}"
 [ -z "$TOKEN" ] && TOKEN="${OJ_JUDGE_TOKEN:-}"
 USER_NAME="regress01"
 USER_PASS="Test12345"
@@ -331,10 +333,18 @@ if [ "${1:-}" = "--offline" ]; then
     # 恢复环境：重启 compile_server，并给 oj_server 发 SIGQUIT 触发 OnlineMachine
     # 注意：必须 setsid + disown + 三件套重定向，否则子进程会继承脚本的 stdout 管道，
     #       脚本看似跑完了、终端却一直挂着不返回。
-    cd compile_server
-    setsid ./compile_server 8081 </dev/null >/tmp/compile_server.log 2>&1 &
-    disown
-    cd ..
+    # 启动方式可以用 OJ_START_CMD 覆盖：生产上如果判题机是 systemd 拉起的（以 ojr run 运行），
+    # 直接 ./compile_server 会以当前用户重启，和线上身份不一致；这时设
+    #   OJ_START_CMD="sudo systemctl restart compile_server"
+    # 即可。默认值保持单机开发的用法不变。
+    if [ -n "$OJ_START_CMD" ]; then
+        ( cd compile_server && eval "$OJ_START_CMD" ) </dev/null >>/tmp/compile_server.log 2>&1
+    else
+        cd compile_server
+        setsid ./compile_server 8081 </dev/null >/tmp/compile_server.log 2>&1 &
+        disown
+        cd ..
+    fi
     # 等 8081 真的开始 accept 再恢复：只 sleep 固定秒数会遇到"机器被标记在线但其实还没监听"
     for _ in $(seq 1 40); do
         [ "$(curl -s -o /dev/null -m 1 -w '%{http_code}' "$RUNNER/hello")" = "200" ] && break

@@ -5,9 +5,9 @@
 > 核心约束：**一次只加一个小模块**，单步改动面 ≤ 2~4 个文件、≤ 150 行，不新增独立服务、不改动 `comm / compile_server / oj_server` 三模块分层、不重写已有代码。
 >
 > **版本控制**：从 S7 起，每完成一个模块就提交一次并推送到 `git@gitee.com:lsir0206/my-oj.git`（`master`）。
-> 已提交：`68bf5c5` = S1–S6，`d6453a5` = S7，`d4ef8f0` = 提交约定，`9e28a5d` = S8，`1775f4c` = S9，`d2382d0` = S10-1，`de77a13` = S10-2，`f13437e` = S10-3，`30c84fd` = S10d。仓库根是 `/home/lsir/MyOnlineJudge`（`OnlineJudge` 是其子目录）。
+> 已提交：`68bf5c5` = S1–S6，`d6453a5` = S7，`d4ef8f0` = 提交约定，`9e28a5d` = S8，`1775f4c` = S9，`d2382d0` = S10-1，`de77a13` = S10-2，`f13437e` = S10-3，`30c84fd` = S10d，`5ae47aa` = S10c。仓库根是 `/home/lsir/MyOnlineJudge`（`OnlineJudge` 是其子目录）。
 
-> **进度**：S0（切库 `l_oj`）、S1（判题链路清障）、S2（结论规范化）、S3（提交落库）、S4（列表页）、S4.1（判题结论修正）、S5（详情页）、S6（stdin 通路）、S7（ACM 模式 + 逐组比对）、S8（编译一次跑多组）、S9（耗时/峰值内存）、S10-1（请求体/代码上限）、S10-2（并发上限）、S10-3（输出上限 + 遗留修复）、S10d（判题机 token）、S10c（子进程沙箱）全部完成；`test/judge_regression.sh` 58 项断言全绿（带 `--offline` 60 项），改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)；**S10 收尾，下一步 S11（异步判题队列）**。
+> **进度**：S0–S10 全部完成（S10d 判题机 token、S10c 子进程沙箱 + 以 `ojrun` 直接启动）；`test/judge_regression.sh` 58 项断言全绿（带 `--offline` 60 项），改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)；部署形态见 `deploy/compile_server.service` 与 `deploy/switch_to_ojrun.sh`；**下一步 S11（异步判题队列）**。
 
 ---
 
