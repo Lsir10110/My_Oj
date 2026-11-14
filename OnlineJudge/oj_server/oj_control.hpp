@@ -376,7 +376,8 @@ namespace ns_control
 
         // 向后端要一次判题结果。成功返回 true，body 是后端原始 JSON（还没有 verdict 字段）。
         // 机器连不上就立刻摘除；返回非 200 只记日志、换一台再试，最多 kMaxRetry 次。
-        bool RequestBackend(const std::string &compile_json, std::string *body)
+        bool RequestBackend(const std::string &compile_json, std::string *body,
+                            const std::string &path = "/compile_and_run")
         {
             for (int retry = 1; retry <= kMaxRetry; retry++)
             {
@@ -395,7 +396,7 @@ namespace ns_control
                 cli.set_read_timeout(15, 0);      // 判题含编译，给 15s
 
                 m->IncLoad();
-                auto res = cli.Post("/compile_and_run", compile_json, "application/json;charset=utf-8");
+                auto res = cli.Post(path.c_str(), compile_json, "application/json;charset=utf-8");
                 if (res)
                 {
                     if (res->status == 200)
@@ -468,7 +469,8 @@ namespace ns_control
             return !stems->empty();
         }
 
-        // ACM 模式：一组一组跑，跑完比输出。任意一组不过就立刻返回，不再跑剩下的。
+        // ACM 模式：整份代码编译一次，然后把所有用例的输入一起发给后端跑。
+        // 后端返回每组一条结果，这里逐组比答案；任意一组不过立刻返回。
         void JudgeAcm(uint64_t user_id, const std::string &number, const Question &q,
                       const std::string &code, std::string *out_json)
         {
@@ -481,6 +483,9 @@ namespace ns_control
             const std::string base = questions_path + number + "/cases/";
             const std::string total = std::to_string(stems.size());
 
+            // 1. 把所有用例读出来，一次性带上：编译只做一次，省掉 N-1 次 g++
+            Json::Value inputs(Json::arrayValue);
+            std::vector<std::string> expects;
             for (size_t i = 0; i < stems.size(); i++)
             {
                 std::string input, expected;
@@ -490,50 +495,74 @@ namespace ns_control
                     *out_json = MakeJudgeError(-2, "题目数据缺失：第 " + std::to_string(i + 1) + " 组用例不完整");
                     return;
                 }
+                inputs.append(input);
+                expects.push_back(expected);
+            }
 
-                Json::Value compile_value;
-                compile_value["code"] = code;
-                compile_value["input"] = input;
-                compile_value["cpu_limit"] = q.cpu_limit;
-                compile_value["mem_limit"] = q.mem_limit;
+            Json::Value compile_value;
+            compile_value["code"] = code;
+            compile_value["inputs"] = inputs;
+            compile_value["cpu_limit"] = q.cpu_limit;
+            compile_value["mem_limit"] = q.mem_limit;
 
-                Json::FastWriter writer;
-                std::string body;
-                if (!RequestBackend(writer.write(compile_value), &body))
-                {
-                    *out_json = MakeJudgeError(-2, "判题服务暂时不可用，请稍后重试");
-                    return;
-                }
+            Json::FastWriter writer;
+            std::string body;
+            if (!RequestBackend(writer.write(compile_value), &body, "/compile_and_run_batch"))
+            {
+                *out_json = MakeJudgeError(-2, "判题服务暂时不可用，请稍后重试");
+                return;
+            }
 
-                Json::Value value;
-                Json::Reader reader;
-                if (!reader.parse(body, value))
-                {
-                    *out_json = MakeJudgeError(-2, "判题机返回了无法解析的结果");
-                    return;
-                }
-                const int status = value.get("status", -2).asInt();
-                const std::string got = value.get("stdout", "").asString();
-                const std::string err = value.get("stderr", "").asString();
+            Json::Value value;
+            Json::Reader reader;
+            if (!reader.parse(body, value))
+            {
+                *out_json = MakeJudgeError(-2, "判题机返回了无法解析的结果");
+                return;
+            }
 
-                // 编译错误：不用再跑后面的用例了
-                if (status == -3)
-                {
-                    *out_json = MakeResult(-3, "CE", value.get("reason", "编译错误").asString(), got, err);
-                    RecordSubmission(user_id, number, code, q, *out_json);
-                    return;
-                }
-                // 判题侧自身出错
+            // 2. 顶层的 status 是"编译"的结果：编译挂了，N 组用例都是同一份错误
+            const int build_status = value.get("status", -2).asInt();
+            if (build_status == -3)
+            {
+                *out_json = MakeResult(-3, "CE", value.get("reason", "编译错误").asString(), "", "");
+                RecordSubmission(user_id, number, code, q, *out_json);
+                return;
+            }
+            if (build_status != 0)
+            {
+                *out_json = MakeJudgeError(build_status < 0 ? build_status : -2,
+                                           value.get("reason", "判题失败").asString());
+                return;
+            }
+
+            const Json::Value &results = value["results"];
+            if (!results.isArray() || results.size() != stems.size())
+            {
+                *out_json = MakeJudgeError(-2, "判题机返回的结果条数与用例数不一致");
+                return;
+            }
+
+            // 3. 逐组看结果、比答案
+            for (Json::ArrayIndex i = 0; i < results.size(); i++)
+            {
+                const Json::Value &r = results[i];
+                const int status = r.get("status", -2).asInt();
+                const std::string got = r.get("stdout", "").asString();
+                const std::string err = r.get("stderr", "").asString();
+
                 if (status < 0)
                 {
-                    *out_json = MakeJudgeError(status, value.get("reason", "判题失败").asString());
+                    *out_json = MakeJudgeError(status, r.get("reason", "判题失败").asString());
                     return;
                 }
                 // 1~127 是程序自己 return 的退出码。ACM 模式没有"退出码 1 = WA"的约定，一律算 RE
                 if (status >= 1 && status < 128)
                 {
                     *out_json = MakeResult(status, "RE",
-                                           "程序异常退出（退出码 " + std::to_string(status) + "）", got, err);
+                                           "第 " + std::to_string(i + 1) + " 组：程序异常退出（退出码 " +
+                                               std::to_string(status) + "）",
+                                           got, err);
                     RecordSubmission(user_id, number, code, q, *out_json);
                     return;
                 }
@@ -541,17 +570,19 @@ namespace ns_control
                 if (status >= 128)
                 {
                     *out_json = MakeResult(status, ToVerdict(status),
-                                           value.get("reason", "程序异常退出").asString(), got, err);
+                                           "第 " + std::to_string(i + 1) + " 组：" +
+                                               r.get("reason", "程序异常退出").asString(),
+                                           got, err);
                     RecordSubmission(user_id, number, code, q, *out_json);
                     return;
                 }
 
                 // status == 0：正常跑完，比答案
-                if (NormalizeOutput(got) != NormalizeOutput(expected))
+                if (NormalizeOutput(got) != NormalizeOutput(expects[i]))
                 {
                     const std::string diff = "第 " + std::to_string(i + 1) + " 组（共 " + total + " 组）\n" +
                                              "--- 你的输出 ---\n" + NormalizeOutput(got) + "\n" +
-                                             "--- 期望输出 ---\n" + NormalizeOutput(expected) + "\n";
+                                             "--- 期望输出 ---\n" + NormalizeOutput(expects[i]) + "\n";
                     *out_json = MakeResult(1, "WA",
                                            "答案错误：第 " + std::to_string(i + 1) + " 组测试用例未通过",
                                            diff, err);

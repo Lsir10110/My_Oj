@@ -44,8 +44,8 @@ namespace ns_runner
 
             umask(0);
             int _stdin_fd = open(_stdin.c_str(), O_CREAT | O_RDONLY, 0644);
-            int _stdout_fd = open(_stdout.c_str(), O_CREAT | O_WRONLY, 0644);
-            int _stderr_fd = open(_stderr.c_str(), O_CREAT | O_WRONLY, 0644);
+            int _stdout_fd = open(_stdout.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
+            int _stderr_fd = open(_stderr.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
             if (_stdin_fd < 0 || _stdout_fd < 0 || _stderr_fd < 0)
             {
                 LOG(ERROR) << "内部打开文件时出错" << "\n";

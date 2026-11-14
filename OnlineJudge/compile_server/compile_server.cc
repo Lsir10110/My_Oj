@@ -24,5 +24,14 @@ int main(int argc, char *argv[])
         CompileAndRun::Start(req_json, &res_json);
         res.set_content(res_json,"application/json;charset=utf-8");
  } });
+    // 批量接口：编译一次，按顺序跑 N 组输入。ACM 判题用它，省掉 N-1 次重复编译。
+    svr.Post("/compile_and_run_batch", [](const Request &req, Response &res)
+             {
+        std::string req_json = req.body;
+        std::string res_json;
+        if(!req_json.empty()){
+        CompileAndRun::StartBatch(req_json, &res_json);
+        res.set_content(res_json,"application/json;charset=utf-8");
+ } });
     svr.listen("0.0.0.0", atoi(argv[1]));
 }

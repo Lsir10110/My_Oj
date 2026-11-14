@@ -98,6 +98,64 @@ namespace compile_run
             }
             return mes;
         }
+        // 编译阶段：只做"写源码 + 编译"，跟运行完全分开。
+        // 返回 0 成功；-1 代码为空；-2 写文件失败；-3 编译失败
+        static int Build(const std::string &code, std::string file_name)
+        {
+            if (code.size() == 0)
+                return -1;
+            if (!FileUtil::WriteFile(PathUtil::Src(file_name), code))
+                return -2;
+            if (!compiler::Compile(file_name))
+                return -3;
+            return 0;
+        }
+        // 运行阶段：喂一组输入跑一次。返回 0 / 信号编号(128+n) / -2 内部错误
+        static int RunOnce(const std::string &file_name, const std::string &input, int cpu_limit, int mem_limit)
+        {
+            // 把这次要喂给程序的输入落盘：run.hpp 会把它 dup2 到子进程的 fd 0。
+            // 没传 input 时也要写一个空文件——要保证"文件一定存在"，读 stdin 的程序才有一个确定的 EOF，
+            // 而不会因为 open 失败变成继承父进程的 stdin（那会把 compile_server 的终端输入吸走）。
+            if (!FileUtil::WriteFile(PathUtil::StdIn(file_name), input))
+            {
+                LOG(ERROR) << "写入标准输入文件失败: " << PathUtil::StdIn(file_name) << "\n";
+                return -2;
+            }
+            int run_code = Runner::Run(file_name, cpu_limit, mem_limit);
+            if (run_code < 0)
+                return -2;
+            return run_code;
+        }
+        // 把一次运行的结果打包成一个 JSON 对象（status / reason / stdout / stderr）
+        static Json::Value MakeResultValue(int status_code, const std::string &file_name)
+        {
+            Json::Value v;
+            v["status"] = status_code;
+            v["reason"] = CodeToDesc(status_code, file_name);
+            // 只要不是内部错误就把输出带回去：WA/TLE/MLE 的输出对用户排查同样有用
+            if (status_code >= 0)
+            {
+                std::string _stdout;
+                FileUtil::ReadFile(PathUtil::StdOut(file_name), &_stdout, true);
+                v["stdout"] = _stdout;
+
+                std::string _stderr;
+                FileUtil::ReadFile(PathUtil::StdErr(file_name), &_stderr, true);
+                v["stderr"] = _stderr;
+            }
+            return v;
+        }
+        static std::string ToJson(const Json::Value &v)
+        {
+            Json::StreamWriterBuilder builder;
+            builder["emitUTF8"] = true;
+            builder["indentation"] = "   ";
+            std::unique_ptr<Json::StreamWriter> writer(builder.newStreamWriter());
+            std::ostringstream oss;
+            writer->write(v, &oss);
+            return oss.str();
+        }
+        // 老接口：编译一次、跑一次（函数式判题走这条）
         static void Start(std::string &in_json, std::string *out_json)
         {
             Json::Value in_value;
@@ -107,72 +165,53 @@ namespace compile_run
             std::string input = in_value["input"].asString();
             int cpu_limit = in_value["cpu_limit"].asInt();
             int mem_limit = in_value["mem_limit"].asInt();
-            Json::Value out_value;
-            std::string file_name;
-            int Run_code = 0;
-            int status_code = 0;
-            if (code.size() == 0)
-            {
-                status_code = -1;
-                goto END;
-            }
 
-            file_name = FileUtil::UniqFileName();
-            if (!FileUtil::WriteFile(PathUtil::Src(file_name), code))
+            std::string file_name = FileUtil::UniqFileName();
+            int status_code = Build(code, file_name);
+            if (status_code == 0)
+                status_code = RunOnce(file_name, input, cpu_limit, mem_limit);
+
+            *out_json = ToJson(MakeResultValue(status_code, file_name));
+            RemoveTempFile(file_name);
+        }
+        // 新接口：编译一次、按顺序跑 N 组输入（ACM 判题走这条）。
+        // 返回 {"status": 编译状态, "reason": ..., "results":[{status,reason,stdout,stderr}, ...]}
+        // 编译失败时 status != 0，results 为空数组——编译失败跑 N 次是同一份错误，没必要重复。
+        static void StartBatch(std::string &in_json, std::string *out_json)
+        {
+            Json::Value in_value;
+            Json::Reader reader;
+            Json::Value out_value;
+            if (!reader.parse(in_json, in_value) || !in_value["inputs"].isArray())
             {
-                status_code = -2;
-                goto END;
+                out_value["status"] = -1;
+                out_value["reason"] = "请求格式错误：缺少 inputs 数组";
+                out_value["results"] = Json::Value(Json::arrayValue);
+                *out_json = ToJson(out_value);
+                return;
             }
-            // 把这次要喂给程序的输入落盘：run.hpp 会把它 dup2 到子进程的 fd 0。
-            // 没传 input 时也要写一个空文件——否则 run.hpp 里 open 出来的是空文件，
-            // 但要保证"文件一定存在"，读 stdin 的程序才有一个确定的 EOF，
-            // 而不会因为 open 失败变成继承父进程的 stdin（那会把 compile_server 的终端输入吸走）。
-            if (!FileUtil::WriteFile(PathUtil::StdIn(file_name), input))
-            {
-                LOG(ERROR) << "写入标准输入文件失败: " << PathUtil::StdIn(file_name) << "\n";
-                status_code = -2;
-                goto END;
-            }
-            if (!compiler::Compile(file_name))
-            {
-                status_code = -3;
-                goto END;
-            }
-            Run_code = Runner::Run(file_name, cpu_limit, mem_limit);
-            if (Run_code < 0)
-            {
-                status_code = -2;
-                goto END;
-            }
-            else if (Run_code > 0)
-            {
-                status_code = Run_code;
-            }
-            else
-            {
-                status_code = 0;
-            }
-        END:
+            std::string code = in_value["code"].asString();
+            int cpu_limit = in_value["cpu_limit"].asInt();
+            int mem_limit = in_value["mem_limit"].asInt();
+            const Json::Value &inputs = in_value["inputs"];
+
+            std::string file_name = FileUtil::UniqFileName();
+            int status_code = Build(code, file_name);
             out_value["status"] = status_code;
             out_value["reason"] = CodeToDesc(status_code, file_name);
-            // 只要不是内部错误就把输出带回去：WA/TLE/MLE 的输出对用户排查同样有用
-            if (status_code >= 0)
-            {
-                std::string _stdout;
-                FileUtil::ReadFile(PathUtil::StdOut(file_name), &_stdout, true);
-                out_value["stdout"] = _stdout;
 
-                std::string _stderr;
-                FileUtil::ReadFile(PathUtil::StdErr(file_name), &_stderr, true);
-                out_value["stderr"] = _stderr;
+            Json::Value results(Json::arrayValue);
+            if (status_code == 0)
+            {
+                for (Json::ArrayIndex i = 0; i < inputs.size(); i++)
+                {
+                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit);
+                    results.append(MakeResultValue(run_code, file_name));
+                }
             }
-            Json::StreamWriterBuilder builder;
-            builder["emitUTF8"] = true;
-            builder["indentation"] = "   ";
-            std::unique_ptr<Json::StreamWriter> writer(builder.newStreamWriter());
-            std::ostringstream oss;
-            writer->write(out_value, &oss);
-            *out_json = oss.str();
+            out_value["results"] = results;
+
+            *out_json = ToJson(out_value);
             RemoveTempFile(file_name);
         }
     };

@@ -19,6 +19,7 @@
 | S5 | 2026-11-14 | 单次提交详情页 `/submission/{id}` | 脚本 24 项断言（含 XSS） | 完成 |
 | S6 | 2026-11-14 | 修通标准输入通路（input -> stdin） | 脚本 26 项断言 | 完成 |
 | S7 | 2026-11-14 | 题目支持 ACM 模式 + 逐组比对（第 13 题试点） | 脚本 36 项断言 | 完成 |
+| S8 | 2026-11-14 | compile_server 编译一次跑多组（`/compile_and_run_batch`） | 脚本 38 项断言 | 完成 |
 
 ---
 
@@ -877,11 +878,113 @@ AC，reason = "答案正确：3 组测试用例全部通过"
 
 ---
 
-## 11. 下一步（S8）
+## 11. S8 编译一次、跑多组（`/compile_and_run_batch`）
 
-S8 解决 S7 留下的浪费：ACM 模式现在**每组用例都重新编译一次**（3 组 = 3 次 g++）。
-compile_server 的接口是 `/compile_and_run`，编译和运行是绑死的；S8 把它拆成
-"编译一次，然后拿着同一个可执行文件跑 N 组输入"，ACM 判题只需要调用一次后端。
+### 为什么做
 
-这一步只动 compile_server（新增一个批量接口），`oj_server` 侧把 `JudgeAcm()` 的循环
-从"每组一次请求"改成"一次请求带 N 组输入"。不动表结构，不动前端。
+S7 的 ACM 判题是"一组用例一次完整请求"，而 compile_server 的 `/compile_and_run` 把
+**编译和运行绑死在一次请求里**，于是 3 组用例 = 3 次 `g++`，一次提交要 1.5s 左右。
+用户代码只有一份，编译结果完全可以复用，唯一变化的是喂进去的 stdin。
+
+### 改了哪（compile_server）
+
+`compile_run.hpp` 里把原来一把梭的 `Start()` 拆成三段，**老接口行为不变**：
+
+```cpp
+static int Build(const std::string &code, std::string file_name);            // 写源码 + 编译
+static int RunOnce(const std::string &file_name, const std::string &input,
+                   int cpu_limit, int mem_limit);                            // 喂一组输入跑一次
+static Json::Value MakeResultValue(int status_code, const std::string &file_name);  // 打包结果
+```
+
+- `Build` 返回 `0 / -1 空代码 / -2 写文件失败 / -3 编译失败`；
+- `RunOnce` 先写 `.stdin`，再 `Runner::Run`，`<0` 统一归成 `-2`；
+- `Start()` 变成 `Build` + 一次 `RunOnce` 的组合，老的 `/compile_and_run` 一字不改。
+
+新增 `StartBatch()` 和路由 `POST /compile_and_run_batch`，协议：
+
+```jsonc
+// 请求
+{ "code": "...", "inputs": ["3 4\n", "-1 1\n"], "cpu_limit": 1, "mem_limit": 30000 }
+
+// 响应：顶层 status 是"编译"的结果
+{ "status": 0, "reason": "编译运行成功",
+  "results": [ {"status":0,"reason":"...","stdout":"7\n","stderr":""}, ... ] }
+```
+
+编译失败时顶层 `status = -3`、`results` 是**空数组**——N 组用例共用同一份 g++ 报错，
+没必要把同一段错误重复 N 遍。
+
+### 顺手修掉的一个真 bug：输出文件没有 `O_TRUNC`
+
+`run.hpp` 里原来是：
+
+```cpp
+int _stdout_fd = open(_stdout.c_str(), O_CREAT | O_WRONLY, 0644);
+```
+
+单次运行看不出来（每次 `file_name` 都是新的），但 S8 要拿**同一个可执行文件、同一批临时文件**
+跑 N 次：第 2 次 `open` 从头写，写不完的长度会留着第 1 次的尾巴，于是"上一组的输出"串到下一组。
+
+改成 `O_CREAT | O_WRONLY | O_TRUNC`（stdout / stderr 两处）。回归里专门加了断言：
+程序读 `n` 输出 `n` 个 `AB`，输入 `100` 和 `1`，两组 stdout 长度必须是 `201` 和 `3`
+（`"AB"*100 + "\n"` / `"AB\n"`），而不是第二组带着第一组的残留。
+
+### 改了哪（oj_server）
+
+- `RequestBackend(json, body, path = "/compile_and_run")` 加了个路径参数，函数式仍走老接口；
+- `JudgeAcm()` 不再"每组一次请求"：先把所有 `cases/*.in` 读进 `Json::Value inputs`，
+  连 `code` 和时限一次发出去；拿回 `results` 后逐组比对，语义与 S7 一致
+  （`1..127 → RE`、`>=128 → ToVerdict`、`0 → NormalizeOutput` 比对、首个失败即返回）。
+
+### 关键函数怎么读
+
+`StartBatch()` 里最关键的一句是 `Build()` **在循环外面**：
+
+```cpp
+int status_code = Build(code, file_name);   // 只编译一次
+for (Json::ArrayIndex i = 0; i < inputs.size(); i++) {
+    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit);
+    results.append(MakeResultValue(run_code, file_name));
+}
+```
+
+`RunOnce` 每次都会重写 `.stdin`、重开 stdout/stderr（带 `O_TRUNC`），所以各组之间互不影响；
+临时文件清理放在最外层 `RemoveTempFile(file_name)`，只删一次。
+
+### 踩到的两个编译坑
+
+1. `compiler::Compile(std::string &file_name)` 收的是**非 const 引用**，
+   `Build(const std::string &code, const std::string &file_name)` 直接传不动
+   （报 `binding reference of type 'std::string&' to 'const std::string' discards qualifiers`）。
+   `Build` 的 `file_name` 改成**按值传**，拷贝一份给它改。
+2. `httplib::Client::Post(path, body, content_type)` 的三参重载只接受 `const char *`；
+   `path` 变成 `std::string` 变量后匹配到了四参的 `MultipartFormDataItems` 重载，
+   报 `candidate expects 4 arguments, 3 provided`。传 `path.c_str()` 即可。
+
+### 怎么测的
+
+- 直接打 8081：3 组输入 → `results` 三组 `status:0`，stdout `7 / 0 / 300`；编译失败 → `status:-3`、`results` 长度 0。
+- 截断验证：输入 `100` 与 `1` → stdout 长度 `[201, 3]`。
+- `./test/judge_regression.sh`：新增第 6.1 节 2 项（批量结果不串、编译失败 results 为空），
+  总计 **38 项全绿**；`--offline` **40 项**。
+- 耗时：同一道第 13 题 AC 提交，S7 约 1.5s → S8 **0.32 / 0.47 / 0.50s**（3 组用例只编译 1 次，
+  省下约 2 次 g++）。
+
+### 遗留
+
+- 批量接口没有限制 `inputs` 的条数和单组输入大小（和 S7 一样，留给 S10 加固）；
+- 仍是同步请求：N 组用例串行跑，一组 TLE 的题会占住 worker 到超时（S11 队列再解决）；
+- 每组 stdout 都整份返回给 oj_server 再丢弃（只有第一组失败的对比会用到），大输出题会多传数据。
+
+## 12. 下一步（S9）
+
+S9 做**时间/内存度量**：现在 `verdict` 里的 TLE/MLE 靠"被信号杀死"反推，
+`SIGABRT` 究竟是 `bad_alloc`、用户自己 `abort()` 还是断言失败，分不清；
+实际耗时、峰值内存也没有任何数字，`cpu_limit / mem_limit` 只是用来设 `rlimit`。
+
+做法（只动 compile_server 的 `run.hpp` + 结果结构）：把 `waitpid` 换成 `wait4(pid, &status, 0, &ru)`，
+`ru_utime + ru_stime` 作为耗时（毫秒，至少 1ms），`ru_maxrss` 作为峰值内存（KB）；
+在 `/compile_and_run` 和 `/compile_and_run_batch` 的每组结果里**新增** `time` / `memory` 两个字段
+（只加不改，老的调用方不受影响），`oj_server` 落到 `submission` 表新增两列，前端先不动。
+

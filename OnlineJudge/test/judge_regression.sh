@@ -272,6 +272,42 @@ if [ "$got" = "0|READ_FAIL" ]; then ok "空 input 时立刻 EOF（不会去读�
     bad "空 input 表现异常：期望 0|READ_FAIL，实际 $got"
 fi
 
+# ---------- 6.1 批量接口（编译一次、跑多组） ----------
+echo "== 6.1 批量接口 =="
+python3 - "$TMPD" <<'PYEOF'
+import json, sys
+out = sys.argv[1]
+prog = """
+#include <iostream>
+int main() {
+    int n = 0;
+    if (!(std::cin >> n)) return 0;
+    for (int i = 0; i < n; i++) std::cout << "AB";
+    std::cout << std::endl;
+    return 0;
+}
+"""
+json.dump({"code": prog, "inputs": ["100\n", "1\n"], "cpu_limit": 1, "mem_limit": 30000}, open(out + "/batch.json", "w"))
+json.dump({"code": "int main(){ this_is_not_cpp }", "inputs": ["1\n"], "cpu_limit": 1, "mem_limit": 30000}, open(out + "/batch_ce.json", "w"))
+PYEOF
+pick_batch() { python3 -c 'import json,sys; d=json.load(sys.stdin); rs=d.get("results") or []; print("%s|%s|%s" % (d.get("status"), len(rs), ",".join(str(len((r.get("stdout") or "").encode())) for r in rs)))'; }
+
+got=$(curl -s -m 60 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' \
+        --data-binary "@$TMPD/batch.json" | pick_batch)
+if [ "$got" = "0|2|201,3" ]; then
+    ok "批量接口：编译一次跑 2 组，后一组输出不含上一组残留（201,3）"
+else
+    bad "批量接口异常：期望 0|2|201,3，实际 $got"
+fi
+
+got=$(curl -s -m 60 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' \
+        --data-binary "@$TMPD/batch_ce.json" | pick_batch)
+if [ "$got" = "-3|0|" ]; then
+    ok "批量接口：编译失败时 results 为空数组"
+else
+    bad "批量接口编译失败处理异常：期望 -3|0|，实际 $got"
+fi
+
 # ---------- 7. 判题机下线 ----------
 if [ "${1:-}" = "--offline" ]; then
     echo "== 7. 判题机下线（S1 死循环回归）=="
