@@ -1,5 +1,27 @@
 #include "compile_run.hpp"
 #include "../comm/httplib.h"
+#include <atomic>
+
+// 同时最多处理这么多个判题请求。默认线程池有 8 个线程，
+// 但每个请求都会 fork 一个 g++ 和一个用户程序，真放 8 个进来机器就只剩编译了。
+static const int kMaxConcurrent = 4;
+static std::atomic<int> g_running(0);
+
+// 试图占一个并发名额：占到了返回 true，满了返回 false（并且把之前 +1 的退回去）
+static bool AcquireSlot()
+{
+    if (g_running.fetch_add(1) + 1 > kMaxConcurrent)
+    {
+        g_running.fetch_sub(1);
+        return false;
+    }
+    return true;
+}
+// RAII：不管处理函数怎么返回（正常/提前 return/异常），离开作用域都会把名额还回去
+struct SlotGuard
+{
+    ~SlotGuard() { g_running.fetch_sub(1); }
+};
 using namespace compile_run;
 using namespace httplib;
 void USAGE(std::string proc)
@@ -21,6 +43,11 @@ int main(int argc, char *argv[])
             { res.set_content("hello , 你好", "text/plain;charset=utf-8"); });
     svr.Post("/compile_and_run", [](const Request &req, Response &res)
              {
+        if(!AcquireSlot()){
+            res.set_content(CompileAndRun::BusyJson(),"application/json;charset=utf-8");
+            return;
+        }
+        SlotGuard guard;
         std::string req_json = req.body;
         std::string res_json;
         if(!req_json.empty()){
@@ -30,6 +57,11 @@ int main(int argc, char *argv[])
     // 批量接口：编译一次，按顺序跑 N 组输入。ACM 判题用它，省掉 N-1 次重复编译。
     svr.Post("/compile_and_run_batch", [](const Request &req, Response &res)
              {
+        if(!AcquireSlot()){
+            res.set_content(CompileAndRun::BusyJson(),"application/json;charset=utf-8");
+            return;
+        }
+        SlotGuard guard;
         std::string req_json = req.body;
         std::string res_json;
         if(!req_json.empty()){

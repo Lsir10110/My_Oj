@@ -445,7 +445,40 @@ else
     bad "compile_server 没有挡住超大代码：期望 -4|True，实际 $got"
 fi
 
-# ---------- 11. 汇总 ----------
+# ---------- 11. 并发上限（S10-2） ----------
+echo "== 11. 并发上限 =="
+counts=$(python3 - "$TMPD" "$RUNNER" <<'PYEOF'
+import json, subprocess, sys, concurrent.futures
+tmpd, runner = sys.argv[1], sys.argv[2]
+# 1.5s 墙钟睡眠：名额被占住，后来的请求应该立刻拿到"繁忙"
+code = "#include <unistd.h>\nint main(){usleep(1500000);return 0;}"
+path = tmpd + "/slow.json"
+open(path, "w").write(json.dumps({"code": code, "input": "", "cpu_limit": 5, "mem_limit": 30000}))
+
+def fire(_):
+    out = subprocess.run(["curl", "-s", "-m", "30", "-X", "POST", runner + "/compile_and_run",
+                          "-H", "Content-Type: application/json", "--data-binary", "@" + path],
+                         capture_output=True, text=True).stdout
+    try:
+        d = json.loads(out)
+    except Exception:
+        return "bad"
+    return "busy" if d.get("status") == -2 and "繁忙" in (d.get("reason") or "") else "ok"
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+    res = list(ex.map(fire, range(10)))
+print("%d %d" % (res.count("ok"), res.count("busy")))
+PYEOF
+)
+ok_cnt=${counts% *}
+busy_cnt=${counts#* }
+if [ "${ok_cnt:-0}" -ge 1 ] && [ "${busy_cnt:-0}" -ge 1 ]; then
+    ok "并发超过上限时立刻返回繁忙（放行 $ok_cnt 个，繁忙 $busy_cnt 个）"
+else
+    bad "并发上限没生效：放行=$ok_cnt 繁忙=$busy_cnt"
+fi
+
+# ---------- 12. 汇总 ----------
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] && echo "  结果：全部通过" || echo "  结果：有失败用例，请查看上面的 [FAIL] 行"

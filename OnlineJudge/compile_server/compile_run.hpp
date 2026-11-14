@@ -158,6 +158,18 @@ namespace compile_run
             }
             return v;
         }
+        // 并发满了时返回的结果：故意用 200 + status=-2，
+        // 因为 oj_server 把"非 200"当成"这台机器可能挂了"去摘除重试，
+        // 而"忙"是暂时的，过一会儿换个请求就好了，不该因此把机器下线。
+        static std::string BusyJson()
+        {
+            Json::Value v;
+            v["status"] = -2;
+            v["reason"] = "判题机繁忙，请稍后重试";
+            v["time"] = 0;
+            v["memory"] = 0;
+            return ToJson(v);
+        }
         static std::string ToJson(const Json::Value &v)
         {
             Json::StreamWriterBuilder builder;
