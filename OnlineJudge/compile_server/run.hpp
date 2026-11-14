@@ -34,6 +34,15 @@ namespace ns_runner
             mem_rlimit.rlim_max = RLIM_INFINITY;
             mem_rlimit.rlim_cur = mem_limit * 1024; // 单位KB
             setrlimit(RLIMIT_AS, &mem_rlimit);
+
+            // 限定单个输出文件的大小：用户程序往 stdout 狂写时，撑死写这么多就被系统打断（SIGXFSZ），
+            // 否则一个 while(1) cout << "x" 就能把磁盘写满，连带把整台判题机搞死。
+            // 读回时还有 1MB 的上限（见 compile_run.hpp kMaxOutputBytes），这里放宽一些，
+            // 是为了让"写了 1.5MB 但没超磁盘限制"的程序能正常结束，由读取侧截断并标记 truncated。
+            struct rlimit fsize_rlimit;
+            fsize_rlimit.rlim_max = RLIM_INFINITY;
+            fsize_rlimit.rlim_cur = 4 * 1024 * 1024;
+            setrlimit(RLIMIT_FSIZE, &fsize_rlimit);
         }
         // time_ms / mem_kb 是"出参"：调用方传指针就带回去，传 nullptr 就不要。
         // 时间取的是子进程真正吃掉 CPU 的时间（用户态+内核态），不是墙钟；
@@ -71,6 +80,12 @@ namespace ns_runner
                 dup2(_stdin_fd, 0);
                 dup2(_stderr_fd, 2);
                 dup2(_stdout_fd, 1);
+                // 进程启动时可能继承了"忽略 SIGXFSZ"之类的设置（比如从某些 shell/守护进程里起的），
+                // 那样超出文件大小限制时 write 只返回 EFBIG、程序继续空转，表现成 TLE 而不是"输出过多"。
+                // 用户的程序不需要继承我们这边的任何信号处置，统一恢复默认。
+                signal(SIGXFSZ, SIG_DFL);
+                signal(SIGPIPE, SIG_DFL);
+
                 SetProclimit(cpu_limit, mem_limit);
                 execl(_execute.c_str(), _execute.c_str(),nullptr);
                 exit(1);

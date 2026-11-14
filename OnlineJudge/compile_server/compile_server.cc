@@ -4,13 +4,22 @@
 
 // 同时最多处理这么多个判题请求。默认线程池有 8 个线程，
 // 但每个请求都会 fork 一个 g++ 和一个用户程序，真放 8 个进来机器就只剩编译了。
-static const int kMaxConcurrent = 4;
+// 同时最多处理这么多个判题请求，默认 4；机器更强/更弱可以用环境变量 OJ_MAX_CONCURRENT 调
+static int MaxConcurrent()
+{
+    static const int n = []() {
+        const char *env = getenv("OJ_MAX_CONCURRENT");
+        int v = env != nullptr ? atoi(env) : 0;
+        return v > 0 ? v : 4;
+    }();
+    return n;
+}
 static std::atomic<int> g_running(0);
 
 // 试图占一个并发名额：占到了返回 true，满了返回 false（并且把之前 +1 的退回去）
 static bool AcquireSlot()
 {
-    if (g_running.fetch_add(1) + 1 > kMaxConcurrent)
+    if (g_running.fetch_add(1) + 1 > MaxConcurrent())
     {
         g_running.fetch_sub(1);
         return false;

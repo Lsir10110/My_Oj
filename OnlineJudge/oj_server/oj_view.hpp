@@ -54,6 +54,14 @@ namespace ns_view
             }
             // 获取渲染的html
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            // 模板里有语法错误时 GetTemplate 返回 nullptr，直接 Expand 会让整个进程段错误。
+            // 宁可这一页显示"渲染失败"，也不能把服务带走。
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "题库模板渲染失败: " << src_html;
+                *html = "<h2>页面渲染失败</h2><p>题库模板有语法错误，请查看服务端日志。</p>";
+                return;
+            }
 
             // 开始完成渲染功能
             tpl->Expand(html, &root);
@@ -101,8 +109,9 @@ namespace ns_view
             root.SetValue("verdict_class", "v-" + s.verdict);
             root.SetValue("status", std::to_string(s.status));
             root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + std::to_string(s.mem_limit) + "KB");
-            // S9：编译错误/判题机不可用这类没有真正运行过的记录，耗时是 0，显示成 "—"
-            root.SetValue("runtime", s.time_ms > 0
+            // S9：编译错误/判题机不可用这类没有真正运行过的记录显示成 "—"。
+            // 判据用内存而不是耗时：跑过的进程 maxrss 一定大于 0，而很快的程序 CPU 时间可能四舍五入成 0ms。
+            root.SetValue("runtime", (s.time_ms > 0 || s.memory_kb > 0)
                                         ? std::to_string(s.time_ms) + " ms / " + std::to_string(s.memory_kb) + " KB"
                                         : std::string("—"));
             root.SetValue("time", s.create_time);
@@ -137,6 +146,12 @@ namespace ns_view
             root.SetValue("desc", q.desc);
             root.SetValue("pre_code", q.hander);
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "题目模板渲染失败: " << src_html;
+                *html = "<h2>页面渲染失败</h2><p>题目模板有语法错误，请查看服务端日志。</p>";
+                return;
+            }
             tpl->Expand(html, &root);
         }
     };

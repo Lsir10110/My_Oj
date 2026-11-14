@@ -1,4 +1,6 @@
 #include <iostream>
+#include <fstream>
+#include <sys/stat.h>
 #include <jsoncpp/json/json.h>
 #include <signal.h>
 #include "../comm/Util.hpp"
@@ -55,6 +57,57 @@ namespace compile_run
         code > 0 : 收到信号导致异常崩溃
         code = 0 : 正常运行
         */
+        // 单个输出文件最多往回读 1MB。用户程序可以往 stdout 写任意大的东西，
+        // 而这份内容要进内存、进 JSON、过 HTTP、再进数据库，不设上限就是一条打爆全链路的路径。
+        static const size_t kMaxOutputBytes = 1024 * 1024;
+
+        // 内容可能被硬切在半个多字节字符上（磁盘上的文件是不管边界写进来的），
+        // 把结尾那截不完整的字符丢掉，保证返回的 JSON 里是合法 UTF-8。
+        static void TrimIncompleteTail(std::string *s)
+        {
+            size_t n = s->size();
+            size_t back = 0;    // 从尾部数到"某个字符的起始字节"为止，最多回退 3 个续字节
+            while (n > 0 && back < 3 && (static_cast<unsigned char>((*s)[n - 1]) & 0xC0) == 0x80)
+            {
+                --n;
+                ++back;
+            }
+            if (n == 0)
+            {
+                s->clear();
+                return;
+            }
+            unsigned char lead = static_cast<unsigned char>((*s)[n - 1]);
+            size_t need = 1;                       // 这个字符总共占几个字节
+            if ((lead & 0xE0) == 0xC0) need = 2;
+            else if ((lead & 0xF0) == 0xE0) need = 3;
+            else if ((lead & 0xF8) == 0xF0) need = 4;
+            // 从起始字节到结尾不足 need 字节 → 尾部是半截字符，整个丢掉
+            if (s->size() - (n - 1) < need)
+                s->resize(n - 1);
+        }
+
+        // 读输出文件；超过上限只读前 1MB，并通过 truncated 告诉调用方"还有，被切了"
+        static bool ReadOutput(const std::string &path, std::string *out, bool *truncated)
+        {
+            *truncated = false;
+            struct stat st;
+            if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+                return false;
+            if (static_cast<size_t>(st.st_size) <= kMaxOutputBytes)
+                return FileUtil::ReadFile(path, out, true);
+
+            std::ifstream in(path, std::ios::in | std::ios::binary);
+            if (!in.is_open())
+                return false;
+            out->resize(kMaxOutputBytes);
+            in.read(&(*out)[0], static_cast<std::streamsize>(kMaxOutputBytes));
+            out->resize(static_cast<size_t>(in.gcount()));
+            TrimIncompleteTail(out);
+            *truncated = true;
+            return true;
+        }
+
         static std::string CodeToDesc(int code, const std::string &file_name)
         {
             std::string mes;
@@ -87,6 +140,9 @@ namespace compile_run
                 break;
             case 128 + SIGFPE:
                 mes = "浮点数溢出";
+                break;
+            case 128 + SIGXFSZ:
+                mes = "输出过多：超过单次运行的输出上限";
                 break;
             case 128 + SIGSEGV:
                 mes = "段错误（访问了非法内存）";
@@ -145,16 +201,20 @@ namespace compile_run
             // 只有真的跑过才有意义：编译失败 / 内部错误时保持 0
             v["time"] = time_ms;
             v["memory"] = mem_kb;
+            v["truncated"] = false;
             // 只要不是内部错误就把输出带回去：WA/TLE/MLE 的输出对用户排查同样有用
             if (status_code >= 0)
             {
+                bool trun_out = false, trun_err = false;
                 std::string _stdout;
-                FileUtil::ReadFile(PathUtil::StdOut(file_name), &_stdout, true);
+                ReadOutput(PathUtil::StdOut(file_name), &_stdout, &trun_out);
                 v["stdout"] = _stdout;
 
                 std::string _stderr;
-                FileUtil::ReadFile(PathUtil::StdErr(file_name), &_stderr, true);
+                ReadOutput(PathUtil::StdErr(file_name), &_stderr, &trun_err);
                 v["stderr"] = _stderr;
+                // 只有真截断过才为 true，前端/调度侧可以据此提示"输出只保留了一部分"
+                v["truncated"] = (trun_out || trun_err);
             }
             return v;
         }

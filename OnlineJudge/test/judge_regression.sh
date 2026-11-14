@@ -478,7 +478,41 @@ else
     bad "并发上限没生效：放行=$ok_cnt 繁忙=$busy_cnt"
 fi
 
-# ---------- 12. 汇总 ----------
+# ---------- 12. 输出上限（S10-3） ----------
+echo "== 12. 输出上限 =="
+out=$(python3 - "$RUNNER" <<'PYEOF'
+import json, subprocess, sys
+runner = sys.argv[1]
+
+def run(code, cpu=2, mem=65536):
+    body = json.dumps({"code": code, "input": "", "cpu_limit": cpu, "mem_limit": mem})
+    out = subprocess.run(["curl", "-s", "-m", "60", "-X", "POST", runner + "/compile_and_run",
+                          "-H", "Content-Type: application/json", "-d", body],
+                         capture_output=True, text=True).stdout
+    return json.loads(out)          # 非法 UTF-8 会在这里直接抛异常
+
+# 写了 1.5MB 但没超 4MB 磁盘限制：能正常结束，读取侧截到 1MB 并标记 truncated
+d1 = run('#include <cstdio>\nint main(){for(int i=0;i<1500000;i++)fputc(97,stdout);return 0;}')
+# 死循环狂写：撞 RLIMIT_FSIZE(4MB) 被 SIGXFSZ(153) 打断，不该变成 TLE
+d2 = run('#include <cstdio>\nint main(){char b[4096];for(int i=0;i<4096;i++)b[i]=65;while(1)fwrite(b,1,4096,stdout);return 0;}', cpu=10)
+# 中文被硬切在 1MB 处：必须回退到完整字符，否则这里 json.loads 就报错
+d3 = run('#include <cstdio>\nint main(){for(int i=0;i<600000;i++)fputs("测",stdout);return 0;}', cpu=10)
+print("%d %d %d %d %d %d %d" % (
+    d1.get("status") == 0 and d1.get("truncated") is True and len(d1["stdout"]) == 1048576,
+    d2.get("status") == 153 and "输出过多" in (d2.get("reason") or ""),
+    d3.get("truncated") is True and d3["stdout"].endswith("测"),
+    len(d1.get("stdout", "")),
+    d2.get("status", -999),
+    len(d3.get("stdout", "")),
+    len(d3.get("stdout", "").encode("utf-8"))))
+PYEOF
+)
+read -r c1 c2 c3 l1 st2 l3 b3 < <(echo "$out")
+[ "$c1" = "1" ] && ok "1.5MB 输出被截到 1MB 并标记 truncated（len=$l1）" || bad "1.5MB 输出截断不符合预期（len=$l1）"
+[ "$c2" = "1" ] && ok "死循环狂写被 SIGXFSZ 打断（status=$st2，输出过多）" || bad "狂写没有被限制住（status=$st2）"
+[ "$c3" = "1" ] && ok "中文输出在 1MB 处按字符边界截断（${l3} 字符 / ${b3} 字节）" || bad "中文截断切坏了字符"
+
+# ---------- 13. 汇总 ----------
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] && echo "  结果：全部通过" || echo "  结果：有失败用例，请查看上面的 [FAIL] 行"

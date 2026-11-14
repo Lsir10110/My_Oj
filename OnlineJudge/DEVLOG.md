@@ -23,6 +23,7 @@
 | S9 | 2026-11-14 | 时间/内存度量（`wait4` + `rusage`），详情页展示耗时与峰值内存 | 脚本 42 项断言 | 完成 |
 | S10-1 | 2026-11-14 | 请求体上限 4MB + 代码上限 64KB（状态码 -4 = 代码过长） | 脚本 44 项断言 | 完成 |
 | S10-2 | 2026-11-14 | 并发上限 4（原子计数 + RAII 归还，忙时返回 status=-2 而非 503） | 脚本 45 项断言 | 完成 |
+| S10-3 | 2026-11-14 | 输出上限（RLIMIT_FSIZE 4MB + 回传 1MB 截断 + truncated 标记）、模板渲染判空、耗时显示判据、并发数可配 | 脚本 48 项断言 | 完成 |
 
 ---
 
@@ -1219,12 +1220,127 @@ status=-2 (判题机繁忙)       x6
 - **不排队，直接丢弃**：满载时用户拿到的是"繁忙"，需要自己重试（真正的队列是 S11）；
 - 批量接口和单次接口共用一个名额池，一组 100 个用例的 ACM 提交和一次函数式提交权重相同。
 
-## 15. 下一步（S10-3）
+## 15. S10-3 输出上限（含本轮顺手修复）
 
-第 3 步是**输出上限**：用户程序往 stdout 写 1GB，就会在 `./temp/*.out` 里落 1GB 的文件，
-读回内存再塞进 JSON 传给 oj_server，中间任何一步都能把服务打爆（现在完全没有上限，
-只有落库时 `TruncateUtf8` 截到 16KB，那是"存"，不是"跑"）。
+### 为什么做
 
-做法：`run.hpp` 里给 stdout/stderr 设一个文件大小上限（比如 1MB），
-超了就在结果里带上 `"truncated": true` 并只读回前 1MB；同时把临时文件在读完立刻删掉。
+用户程序往 stdout 写多少，判题机就落多少盘、就读多少回内存、就塞多少进 JSON、过多少 HTTP。
+一个 `while(1) cout << "x"` 就能把判题机磁盘写满；就算没写满，1GB 的输出在
+"读文件 → 拼 JSON → HTTP 回传 → oj_server 解析"这条链上也能把内存打爆。
+落库时那个 16KB 截断（S3 的 `TruncateUtf8`）是**存储**上限，管不到**运行**阶段。
+
+所以这一层要两道闸：**磁盘**（子进程能写多少）和**回传**（判题机愿意读多少回来）。
+
+### 改了哪
+
+**① 磁盘闸：`run.hpp` 的 `SetProclimit()`**
+
+```cpp
+struct rlimit fsize_rlimit;
+fsize_rlimit.rlim_max = RLIM_INFINITY;
+fsize_rlimit.rlim_cur = 4 * 1024 * 1024;   // 单个文件最多写 4MB
+setrlimit(RLIMIT_FSIZE, &fsize_rlimit);
+```
+
+超过之后内核发 `SIGXFSZ`，进程直接被杀，退出码按 shell 约定是 `128 + 25 = 153`。
+`compile_run.hpp` 的 `CodeToDesc()` 加了对应分支：
+
+```cpp
+case 128 + SIGXFSZ:
+    mes = "输出过多：超过单次运行的输出上限";
+```
+
+**② 回传闸：`compile_run.hpp`**
+
+```cpp
+static const size_t kMaxOutputBytes = 1024 * 1024;   // 只往回读 1MB
+
+static bool ReadOutput(const std::string &path, std::string *out, bool *truncated);
+static void TrimIncompleteTail(std::string *s);
+```
+
+`ReadOutput` 先 `stat` 看文件多大：不超过 1MB 就整份读；超过就**只读前 1MB**
+（不能"整份读进来再截"，那样该占的内存已经占完了），读回来再 `TrimIncompleteTail`。
+
+`TrimIncompleteTail` 处理的是"硬切在半个汉字上"：从尾部最多回退 3 个续字节
+（`(b & 0xC0) == 0x80`）找到某个字符的起始字节，算出这个字符本该占几字节
+（`0xC0/0xE0/0xF0` 掩码区分 2/3/4 字节），如果从起始字节到结尾不够数，就把这半截字符整个丢掉。
+不这样做，返回的 JSON 里就是非法 UTF-8，jsoncpp 能吐出来但前端/数据库都会出问题。
+
+`MakeResultValue()` 里两个输出都走 `ReadOutput`，并带上 `"truncated"`：
+
+```cpp
+v["truncated"] = false;
+if (status_code >= 0) {
+    bool trun_out = false, trun_err = false;
+    ReadOutput(PathUtil::StdOut(file_name), &_stdout, &trun_out);  ...
+    v["truncated"] = (trun_out || trun_err);
+}
+```
+
+### 一个必须记住的信号坑
+
+第一版做完，"死循环狂写"的用例仍然跑了 10 秒然后判 TLE，而不是被 SIGXFSZ 打断。
+原因不在 `setrlimit`，而在**信号处置会跨 exec 继承**：我这边测试用的 shell（以及一些守护进程、
+nohup/setsid 组合）里 `SIGXFSZ` 是被忽略的（`/proc/self/status` 的 `SigIgn` 里能看到对应位），
+子进程继承了"忽略"，于是超出限制后 `write` 只返回 `EFBIG`，用户程序不检查返回值继续空转，
+CPU 时间照样烧完，表现出来就是 TLE。
+
+修法是在 `execl` 之前把用户程序用到的信号恢复默认：
+
+```cpp
+signal(SIGXFSZ, SIG_DFL);
+signal(SIGPIPE, SIG_DFL);   // 顺手：写已关闭的管道本来就该直接死
+```
+
+### 怎么测的（直连 8081）
+
+| 用例 | 结果 |
+| --- | --- |
+| 正常小输出 `hello` | `status=0`，6 字节，`truncated=false` |
+| 写 1.5MB 的 `a` | `status=0`，stdout **1048576** 字节，`truncated=true` |
+| 死循环 `fwrite` 4096 字节 | `status=**153**`，reason「输出过多：超过单次运行的输出上限」，**0.24s** 结束（修信号前是 10s 的 TLE） |
+| 600000 个「测」（1.8MB） | `status=0`，截到 **349525 字符 / 1048575 字节**，是合法 UTF-8，结尾仍是完整的「测」 |
+
+回归脚本新增第 12 节 3 项，总计 **48 项全绿**，`--offline` **50 项**。
+
+### 本轮顺手修的三处遗留
+
+1. **`oj_view.hpp` 的两个模板渲染函数没有判空**（S4 时就发现了，当时只修了新的两个）：
+   `AllExpandHtml`（原 44 行）和 `OneExpandHtml`（原 130 行）拿到 `GetTemplate` 的返回值直接 `Expand`，
+   模板有语法错时返回的是 `nullptr` → **整个 oj_server 段错误**。现在两处都改成
+   "记日志 + 渲染一行错误页 + return"，宁可坏一页也不能带走服务。
+   验证方式：往 `all_questions.html` 末尾追加一个非法的 `{{#broken}}`，请求 `/all_questions`
+   → 返回 200 +「页面渲染失败」，进程还活着；恢复文件后正常。
+2. **详情页"运行耗时"的判断条件**：原来用 `s.time_ms > 0`，而很快的程序 CPU 时间会四舍五入成 `0ms`，
+   于是显示成"没运行过"的 `—`。改成 `(s.time_ms > 0 || s.memory_kb > 0)`——跑过的进程 `ru_maxrss` 一定 > 0。
+   验证：AC 记录显示 `2 ms / 3496 KB`，编译错误的记录仍然显示 `—`。
+3. **并发上限写死 4**：改成 `OJ_MAX_CONCURRENT` 环境变量可覆盖（默认 4），
+   用函数内 `static` 只读一次环境变量，避免每个请求都 `getenv`。
+
+### 新踩的坑
+
+- **ctemplate 按文件名缓存已解析的模板**：把 `all_questions.html` 改回正确内容后，页面仍然一直"渲染失败"，
+  因为坏掉的模板还在进程的全局缓存里。**改完模板必须重启 oj_server**（或者接受缓存里的旧版本）。
+- 回归脚本里我自己写的断言把 `printf` 格式串写成 `"%d %d %s"`，布尔值被格式化成 `"True"`，
+  shell 那边判 `= "1"` 永远不成立——**用例自己的 bug 又骗了一次**，和白板上的 `to_string` 迭代器那次一个性质。
+
+### 遗留
+
+- `truncated` 目前只是内部字段：函数式判题透传到 oj_server 后没人看，ACM 路径（`MakeResult`）干脆没带；
+  前端也没有"输出只保留了一部分"的提示。
+- 4MB 的 `RLIMIT_FSIZE` 是**判题机保护**，和题目的 `mem_limit` 无关，也不该相等。
+- 计划里写的是"超限判 OLE"，实际复用了 `RE`（153）+ 明确的 reason，没有引入新的 verdict 值——
+  新增 verdict 要同步改前端配色和所有断言，为一行提示不值当。
+- 批量接口 `inputs` 的条数仍然没有上限。
+
+## 16. 下一步（S10-4 / S10c、S10d）
+
+S10 还剩两个子步：
+
+- **10d（先做，改动小）**：`compile_server` 现在监听 `0.0.0.0`，同网段任何人都能直接调用它绕过 oj_server。
+  要么改成只监听 `127.0.0.1`，要么让 oj_server 带一个共享 token（`Authorization: Bearer ...`）。
+  先做监听地址那一版最省事，但部署成两台机器时就只能选 token。
+- **10c（后做，要动系统）**：子进程 `setgid/setuid` 到低权限用户 + `chdir` 到临时目录。
+  需要一个对 `temp/` 有写权限的专用账号，是 S10 里唯一必须碰系统的步骤。
 
