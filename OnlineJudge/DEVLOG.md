@@ -24,6 +24,7 @@
 | S10-1 | 2026-11-14 | 请求体上限 4MB + 代码上限 64KB（状态码 -4 = 代码过长） | 脚本 44 项断言 | 完成 |
 | S10-2 | 2026-11-14 | 并发上限 4（原子计数 + RAII 归还，忙时返回 status=-2 而非 503） | 脚本 45 项断言 | 完成 |
 | S10-3 | 2026-11-14 | 输出上限（RLIMIT_FSIZE 4MB + 回传 1MB 截断 + truncated 标记）、模板渲染判空、耗时显示判据、并发数可配 | 脚本 48 项断言 | 完成 |
+| S10d | 2026-11-14 | 判题机 token 校验（`X-Judge-Token`，env 或 `./conf/judge_token`，未配置则不校验） | 脚本 52 项断言 | 完成 |
 
 ---
 
@@ -1334,13 +1335,127 @@ signal(SIGPIPE, SIG_DFL);   // 顺手：写已关闭的管道本来就该直接�
   新增 verdict 要同步改前端配色和所有断言，为一行提示不值当。
 - 批量接口 `inputs` 的条数仍然没有上限。
 
-## 16. 下一步（S10-4 / S10c、S10d）
+## 16. S10d 判题机 token 校验
 
-S10 还剩两个子步：
+### 为什么做
 
-- **10d（先做，改动小）**：`compile_server` 现在监听 `0.0.0.0`，同网段任何人都能直接调用它绕过 oj_server。
-  要么改成只监听 `127.0.0.1`，要么让 oj_server 带一个共享 token（`Authorization: Bearer ...`）。
-  先做监听地址那一版最省事，但部署成两台机器时就只能选 token。
-- **10c（后做，要动系统）**：子进程 `setgid/setuid` 到低权限用户 + `chdir` 到临时目录。
-  需要一个对 `temp/` 有写权限的专用账号，是 S10 里唯一必须碰系统的步骤。
+`compile_server` 监听的是 `0.0.0.0`，之前**任何能连到 8081 的人都能直接判题**——
+绕过 oj_server 的登录、限流、提交记录，白拿判题机的 CPU，还能不受限地塞任意代码进去跑。
+单机开发时这个问题不明显，一旦判题机单独部署到另一台机器上，它就是一台"对全网开放的编译器"。
+
+### 设计
+
+两端共享一个口令，请求头 `X-Judge-Token` 带上就算通过：
+
+```cpp
+namespace ns_judge_token {
+    inline const std::string &Get();      // 函数内 static，只读一次配置
+    inline const char *HeaderName();      // "X-Judge-Token"
+}
+```
+
+取值顺序：`OJ_JUDGE_TOKEN` 环境变量 > `./conf/judge_token` 文件（相对进程工作目录）。
+
+**没配置就"不校验"**，启动时打一行警告：
+
+```
+[WARN] 未配置判题机 token（环境变量 OJ_JUDGE_TOKEN 或 ./conf/judge_token）
+       当前任何能连到本机的人都可以直接调用判题接口。
+```
+
+这是刻意的取舍：单机开发不想每次造 token；但一旦 `compile_server` 配了值，
+没带对的一律 401——不存在"配了却不生效"的中间态。
+
+### 检验点
+
+`compile_server/compile_server.cc`：
+
+```cpp
+static bool CheckJudgeToken(const Request &req, Response &res)
+{
+    const std::string &expected = ns_judge_token::Get();
+    if (expected.empty()) return true;
+    if (req.get_header_value(ns_judge_token::HeaderName()) == expected) return true;
+    res.status = 401;
+    res.set_content("{\"status\":-2,\"reason\":\"判题机鉴权失败\"}", "application/json;charset=utf-8");
+    return false;
+}
+```
+
+两个 POST 处理函数开头各一句 `if(!CheckJudgeToken(req,res)) return;`。
+`/hello` **保持开放**：恢复流程要轮询它判断"机器起没起来"，而且它只回一个字符串，不泄露任何东西。
+
+`oj_server/oj_control.hpp` 的 `RequestBackend()`：
+
+```cpp
+httplib::Headers headers;
+if (!ns_judge_token::Get().empty())
+    headers.emplace(ns_judge_token::HeaderName(), ns_judge_token::Get());
+auto res = cli.Post(path.c_str(), headers, compile_json, "application/json;charset=utf-8");
+```
+
+注意这里用的是 **4 参数**的 `Post(path, headers, body, content_type)`——S8 那次 `Post(std::string, body, type)` 匹配不上
+三参重载的坑，正好在这里规避掉了。
+
+### 为什么鉴权失败返回 401 而不是 200 + status=-2
+
+"繁忙"要返回 200（否则所有判题机会自我摘除，见 S10-2），但**鉴权失败必须返回非 200**：
+配错 token 是部署事故，oj_server 会把它记成"这台机器异常"、摘除、最终给用户一个 `SE/-2`，
+日志里一眼能看到；如果安静地返回 200，表现就是"所有题都判不出来"，更难查。
+
+### token 不进版本库
+
+`.gitignore` 里加了：
+
+```
+**/conf/judge_token
+```
+
+每台机器各自放一份（判题机放 `compile_server/conf/judge_token`，调度机放 `oj_server/conf/judge_token`），
+生成方式：
+
+```bash
+openssl rand -hex 32
+```
+
+值必须两边一致；也可以两边都只设 `OJ_JUDGE_TOKEN` 环境变量（systemd 的 `Environment=` 很合适）。
+**相对路径 `./conf/judge_token` 依赖启动目录**，所以服务必须从各自目录启动（`cd compile_server && ./compile_server 8081`），
+这也是所有文档和脚本里一直用的方式。
+
+### 怎么测的
+
+| 用例 | 结果 |
+| --- | --- |
+| 不带 `X-Judge-Token` 直连 8081 | `401` +「判题机鉴权失败」 |
+| 带一个错 token | `401` |
+| 带正确 token | `200` |
+| `GET /hello` 不带 token | `200` |
+| 走完整应用判第 13 题 | `AC`（说明 oj_server 确实带上了头） |
+| 启动日志 | `[INFO] 判题机已开启 token 校验。` |
+
+回归脚本新增第 13 节 4 项（未配置 token 时自动跳过），总计 **52 项全绿**，`--offline` **54 项**。
+脚本里所有直连 8081 的断言的都补了请求头，token 从 `compile_server/conf/judge_token` 读。
+
+### 坑
+
+- **token 文件的行尾**：手写文件很容易带上 `\r` 或空格，表现是"两边内容看起来一模一样，却一直 401"。
+  `Get()` 里读了第一行后会把尾部 `\r`/空格/制表符裁掉。
+- 相对路径依赖启动目录：从仓库根目录 `./compile_server/compile_server 8081` 启动会读不到 `./conf/judge_token`，
+  于是**安静地退回"不校验"**——这条要写进部署说明（本文件就是说明）。
+
+### 遗留
+
+- token 明文走 HTTP，能嗅探的网段里等于没加密；真正要安全得上 TLS 或把 8081 关在内网。
+- 换 token 要重启两个服务，没有热加载。
+- 所有判题机共用一个 token，无法按机器吊销（机器被换掉时要全体换口令）。
+
+## 17. 下一步（S10c）
+
+S10 最后一步：**子进程降权**。现在 `compile_server` 以启动它的用户身份跑用户代码，
+`run.hpp` 里只有 `RLIMIT_CPU/AS/FSIZE` 三道资源闸，没有任何权限隔离——
+用户程序可以用这个身份读 `questions/`、读 `conf/`（里面现在是 token）、甚至改 `oj_server` 的二进制。
+
+做法：`fork` 之后、`execl` 之前 `setgid/setuid` 到一个专用低权限用户（比如 `ojrun`），并 `chdir` 到临时目录。
+需要一个对 `temp/` 有写权限的账号，是 S10 里唯一必须动系统的步骤；如果不想建用户，
+退一步的做法是至少 `chdir` + `umask`，把危害限制在临时目录里。
 

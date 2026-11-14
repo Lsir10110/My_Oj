@@ -1,5 +1,6 @@
 #include "compile_run.hpp"
 #include "../comm/httplib.h"
+#include "../comm/JudgeToken.hpp"
 #include <atomic>
 
 // 同时最多处理这么多个判题请求。默认线程池有 8 个线程，
@@ -37,6 +38,21 @@ void USAGE(std::string proc)
 {
     std::cerr << "Usage:" << "\n\t" << proc << " prot" << std::endl;
 }
+// 判题机鉴权（S10d）：只要这台机器配了 token，没带对的一律 401。
+// 故意返回非 200：oj_server 会把"这台机器异常"记日志并摘除，
+// 配错 token 是部署事故，应该立刻炸出来，而不是安静地判成 SE。
+static bool CheckJudgeToken(const Request &req, Response &res)
+{
+    const std::string &expected = ns_judge_token::Get();
+    if (expected.empty())
+        return true;   // 没配置 = 单机开发模式，不校验
+    if (req.get_header_value(ns_judge_token::HeaderName()) == expected)
+        return true;
+    res.status = 401;
+    res.set_content("{\"status\":-2,\"reason\":\"判题机鉴权失败\"}", "application/json;charset=utf-8");
+    return false;
+}
+
 int main(int argc, char *argv[])
 {
     if(argc != 2)
@@ -52,6 +68,7 @@ int main(int argc, char *argv[])
             { res.set_content("hello , 你好", "text/plain;charset=utf-8"); });
     svr.Post("/compile_and_run", [](const Request &req, Response &res)
              {
+        if(!CheckJudgeToken(req,res)) return;
         if(!AcquireSlot()){
             res.set_content(CompileAndRun::BusyJson(),"application/json;charset=utf-8");
             return;
@@ -66,6 +83,7 @@ int main(int argc, char *argv[])
     // 批量接口：编译一次，按顺序跑 N 组输入。ACM 判题用它，省掉 N-1 次重复编译。
     svr.Post("/compile_and_run_batch", [](const Request &req, Response &res)
              {
+        if(!CheckJudgeToken(req,res)) return;
         if(!AcquireSlot()){
             res.set_content(CompileAndRun::BusyJson(),"application/json;charset=utf-8");
             return;
@@ -77,5 +95,10 @@ int main(int argc, char *argv[])
         CompileAndRun::StartBatch(req_json, &res_json);
         res.set_content(res_json,"application/json;charset=utf-8");
  } });
+    if (ns_judge_token::Get().empty())
+        std::cerr << "[WARN] 未配置判题机 token（环境变量 OJ_JUDGE_TOKEN 或 ./conf/judge_token\n"
+                     "      当前任何能连到本机的人都可以直接调用判题接口。\n";
+    else
+        std::cerr << "[INFO] 判题机已开启 token 校验。\n";
     svr.listen("0.0.0.0", atoi(argv[1]));
 }

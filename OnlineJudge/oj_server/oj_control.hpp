@@ -14,6 +14,7 @@
 #include "oj_model.hpp"
 #include "oj_view.hpp"
 #include "submission_model.hpp"
+#include "../comm/JudgeToken.hpp"
 
 namespace ns_control
 {
@@ -413,7 +414,11 @@ namespace ns_control
                 cli.set_read_timeout(15, 0);      // 判题含编译，给 15s
 
                 m->IncLoad();
-                auto res = cli.Post(path.c_str(), compile_json, "application/json;charset=utf-8");
+                // S10d：和判题机约定同一个 token，没配置就不带头（单机开发）
+                httplib::Headers headers;
+                if (!ns_judge_token::Get().empty())
+                    headers.emplace(ns_judge_token::HeaderName(), ns_judge_token::Get());
+                auto res = cli.Post(path.c_str(), headers, compile_json, "application/json;charset=utf-8");
                 if (res)
                 {
                     if (res->status == 200)

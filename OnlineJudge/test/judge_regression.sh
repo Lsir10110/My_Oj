@@ -24,6 +24,9 @@ cd "$(dirname "$0")/.." || exit 1
 
 OJ="http://127.0.0.1:8080"
 RUNNER="http://127.0.0.1:8081"
+# 判题机共享口令（S10d）：脚本直连 8081 的请求都要带上，值取自 compile_server 的本地配置
+TOKEN="$(cat "$(cd "$(dirname "$0")/.." && pwd)/compile_server/conf/judge_token" 2>/dev/null || true)"
+[ -z "$TOKEN" ] && TOKEN="${OJ_JUDGE_TOKEN:-}"
 USER_NAME="regress01"
 USER_PASS="Test12345"
 COOKIE="/tmp/oj_regress_cookie.txt"
@@ -260,13 +263,13 @@ json.dump({"code": prog, "input": "", "cpu_limit": 1, "mem_limit": 30000}, open(
 PYEOF
 pick_runner() { python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("status"), (d.get("stdout") or "").strip()))'; }
 
-got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
         --data-binary "@$TMPD/stdin_ok.json" | pick_runner)
 if [ "$got" = "0|7" ]; then ok "input 送进了子进程 stdin（3 4 -> 7）"; else
     bad "stdin 没生效：期望 0|7，实际 $got"
 fi
 
-got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
         --data-binary "@$TMPD/stdin_eof.json" | pick_runner)
 if [ "$got" = "0|READ_FAIL" ]; then ok "空 input 时立刻 EOF（不会去读服务端的终端）"; else
     bad "空 input 表现异常：期望 0|READ_FAIL，实际 $got"
@@ -292,7 +295,7 @@ json.dump({"code": "int main(){ this_is_not_cpp }", "inputs": ["1\n"], "cpu_limi
 PYEOF
 pick_batch() { python3 -c 'import json,sys; d=json.load(sys.stdin); rs=d.get("results") or []; print("%s|%s|%s" % (d.get("status"), len(rs), ",".join(str(len((r.get("stdout") or "").encode())) for r in rs)))'; }
 
-got=$(curl -s -m 60 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' \
+got=$(curl -s -m 60 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
         --data-binary "@$TMPD/batch.json" | pick_batch)
 if [ "$got" = "0|2|201,3" ]; then
     ok "批量接口：编译一次跑 2 组，后一组输出不含上一组残留（201,3）"
@@ -300,7 +303,7 @@ else
     bad "批量接口异常：期望 0|2|201,3，实际 $got"
 fi
 
-got=$(curl -s -m 60 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' \
+got=$(curl -s -m 60 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
         --data-binary "@$TMPD/batch_ce.json" | pick_batch)
 if [ "$got" = "-3|0|" ]; then
     ok "批量接口：编译失败时 results 为空数组"
@@ -436,7 +439,7 @@ else
 fi
 
 # 后端自己也要挡住：绕过 oj_server 直连 8081
-resp=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
+resp=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
             --data-binary "@$TMPD/code_too_long.json")
 got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("status"), "代码过长" in d.get("reason","")))')
 if [ "$got" = "-4|True" ]; then
@@ -447,9 +450,9 @@ fi
 
 # ---------- 11. 并发上限（S10-2） ----------
 echo "== 11. 并发上限 =="
-counts=$(python3 - "$TMPD" "$RUNNER" <<'PYEOF'
+counts=$(python3 - "$TMPD" "$RUNNER" "$TOKEN" <<'PYEOF'
 import json, subprocess, sys, concurrent.futures
-tmpd, runner = sys.argv[1], sys.argv[2]
+tmpd, runner, token = sys.argv[1], sys.argv[2], sys.argv[3]
 # 1.5s 墙钟睡眠：名额被占住，后来的请求应该立刻拿到"繁忙"
 code = "#include <unistd.h>\nint main(){usleep(1500000);return 0;}"
 path = tmpd + "/slow.json"
@@ -457,7 +460,8 @@ open(path, "w").write(json.dumps({"code": code, "input": "", "cpu_limit": 5, "me
 
 def fire(_):
     out = subprocess.run(["curl", "-s", "-m", "30", "-X", "POST", runner + "/compile_and_run",
-                          "-H", "Content-Type: application/json", "--data-binary", "@" + path],
+                          "-H", "Content-Type: application/json", "-H", "X-Judge-Token: " + token,
+                          "--data-binary", "@" + path],
                          capture_output=True, text=True).stdout
     try:
         d = json.loads(out)
@@ -480,14 +484,15 @@ fi
 
 # ---------- 12. 输出上限（S10-3） ----------
 echo "== 12. 输出上限 =="
-out=$(python3 - "$RUNNER" <<'PYEOF'
+out=$(python3 - "$RUNNER" "$TOKEN" <<'PYEOF'
 import json, subprocess, sys
-runner = sys.argv[1]
+runner, token = sys.argv[1], sys.argv[2]
 
 def run(code, cpu=2, mem=65536):
     body = json.dumps({"code": code, "input": "", "cpu_limit": cpu, "mem_limit": mem})
     out = subprocess.run(["curl", "-s", "-m", "60", "-X", "POST", runner + "/compile_and_run",
-                          "-H", "Content-Type: application/json", "-d", body],
+                          "-H", "Content-Type: application/json", "-H", "X-Judge-Token: " + token,
+                          "-d", body],
                          capture_output=True, text=True).stdout
     return json.loads(out)          # 非法 UTF-8 会在这里直接抛异常
 
@@ -512,7 +517,26 @@ read -r c1 c2 c3 l1 st2 l3 b3 < <(echo "$out")
 [ "$c2" = "1" ] && ok "死循环狂写被 SIGXFSZ 打断（status=$st2，输出过多）" || bad "狂写没有被限制住（status=$st2）"
 [ "$c3" = "1" ] && ok "中文输出在 1MB 处按字符边界截断（${l3} 字符 / ${b3} 字节）" || bad "中文截断切坏了字符"
 
-# ---------- 13. 汇总 ----------
+# ---------- 13. 判题机 token（S10d） ----------
+echo "== 13. 判题机 token =="
+body='{"code":"#include <iostream>\nint main(){std::cout<<1;return 0;}","input":"","cpu_limit":1,"mem_limit":30000}'
+c_no=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X POST "$RUNNER/compile_and_run" \
+        -H 'Content-Type: application/json' -d "$body")
+c_bad=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X POST "$RUNNER/compile_and_run" \
+        -H 'Content-Type: application/json' -H 'X-Judge-Token: wrong-token' -d "$body")
+c_ok=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -X POST "$RUNNER/compile_and_run" \
+        -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" -d "$body")
+c_hello=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$RUNNER/hello")
+if [ -n "$TOKEN" ]; then
+    [ "$c_no" = "401" ] && ok "不带 token 直接调用判题机被拒（401）" || bad "不带 token 也能判题（http=$c_no）"
+    [ "$c_bad" = "401" ] && ok "token 不对被拒（401）" || bad "错误 token 也能判题（http=$c_bad）"
+    [ "$c_ok" = "200" ] && ok "带正确 token 可以判题（200）" || bad "正确 token 反而被拒（http=$c_ok）"
+    [ "$c_hello" = "200" ] && ok "健康检查 /hello 不要求 token（200）" || bad "/hello 需要 token（http=$c_hello）"
+else
+    ok "未配置 token（单机开发模式），跳过鉴权断言"
+fi
+
+# ---------- 14. 汇总 ----------
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] && echo "  结果：全部通过" || echo "  结果：有失败用例，请查看上面的 [FAIL] 行"
