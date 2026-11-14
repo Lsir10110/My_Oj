@@ -417,7 +417,35 @@ else
     bad "编译错误的耗时不对：$got"
 fi
 
-# ---------- 10. 汇总 ----------
+# ---------- 10. 代码大小 / 请求体上限（S10-1） ----------
+echo "== 10. 代码大小与请求体上限 =="
+python3 - "$TMPD" <<'PYEOF'
+import json, sys
+out = sys.argv[1]
+huge = "int main(){return 0;}\n" + "// padding\n" * 8000   # 约 86KB，超过 64KB 上限
+json.dump({"code": huge}, open(out + "/code_too_long.json", "w"))
+PYEOF
+
+resp=$(curl -s -m 30 -X POST "$OJ/judge/1" -b "$COOKIE" -H 'Content-Type: application/json' \
+            --data-binary "@$TMPD/code_too_long.json")
+got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s|%s" % (d.get("verdict"), d.get("status"), "代码过长" in d.get("reason","")))')
+if [ "$got" = "CE|-4|True" ]; then
+    ok "超过 64KB 的代码直接被拒（CE，不发往判题机）"
+else
+    bad "超大代码处理异常：期望 CE|-4|True，实际 $got"
+fi
+
+# 后端自己也要挡住：绕过 oj_server 直连 8081
+resp=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
+            --data-binary "@$TMPD/code_too_long.json")
+got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("status"), "代码过长" in d.get("reason","")))')
+if [ "$got" = "-4|True" ]; then
+    ok "compile_server 自己也挡住超大代码（双保险）"
+else
+    bad "compile_server 没有挡住超大代码：期望 -4|True，实际 $got"
+fi
+
+# ---------- 11. 汇总 ----------
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 [ "$FAIL" -eq 0 ] && echo "  结果：全部通过" || echo "  结果：有失败用例，请查看上面的 [FAIL] 行"

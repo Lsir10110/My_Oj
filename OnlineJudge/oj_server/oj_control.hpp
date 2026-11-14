@@ -271,8 +271,8 @@ namespace ns_control
         {
             if (status == 0)
                 return "AC";
-            if (status == -3)
-                return "CE";
+            if (status == -3 || status == -4)
+                return "CE"; // -4 是"代码过长"，本质上也是一份不会被编译的提交
             if (status < 0)
                 return "SE";
             if (status == 1)
@@ -348,6 +348,13 @@ namespace ns_control
                 return;
             }
             std::string code = in_value["code"].asString();
+            // 3. 代码大小先自己挡一道：超了就没必要发给判题机（后端同样有限制，这里是双保险）
+            if (code.size() > kMaxCodeBytes)
+            {
+                *out_json = MakeResult(-4, "CE", "提交的代码过长（上限 64KB）", "", "");
+                RecordSubmission(user_id, number, code, q, *out_json);
+                return;
+            }
 
             // 2. ACM 模式：输入由题目自带的用例提供，输出要跟标准答案比，跟函数式完全分开走
             if (q.mode == "acm")
@@ -381,6 +388,8 @@ namespace ns_control
 
     private:
         static const int kMaxRetry = 3;
+        // 与 compile_server 的 kMaxCodeBytes 保持一致
+        static const size_t kMaxCodeBytes = 64 * 1024;
 
         // 向后端要一次判题结果。成功返回 true，body 是后端原始 JSON（还没有 verdict 字段）。
         // 机器连不上就立刻摘除；返回非 200 只记日志、换一台再试，最多 kMaxRetry 次。

@@ -14,6 +14,9 @@ int main(int argc, char *argv[])
         return 1;
     }
     Server svr;
+    // 请求体上限 4MB：代码本身有 64KB 的硬上限（见 compile_run.hpp），
+    // 这里留的大头是批量接口要一次带上 N 组输入。默认值不写死，免得哪天题面数据变大。
+    svr.set_payload_max_length(4 * 1024 * 1024);
     svr.Get("/hello", [](const Request &req, Response &res)
             { res.set_content("hello , 你好", "text/plain;charset=utf-8"); });
     svr.Post("/compile_and_run", [](const Request &req, Response &res)

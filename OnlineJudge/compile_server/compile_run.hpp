@@ -75,6 +75,9 @@ namespace compile_run
             case -1:
                 mes = "提交代码为空";
                 break;
+            case -4:
+                mes = "提交的代码过长（上限 65536 字节）";
+                break;
             // Runner 用 shell 约定：128+n 表示被信号 n 杀死
             case 128 + SIGABRT:
                 mes = "超出内存限制";
@@ -98,12 +101,17 @@ namespace compile_run
             }
             return mes;
         }
+        // 一份用户代码最多 64KB：正常题解连 5KB 都不到，
+        // 超过这个量级基本是有人在拿判题机当网盘或者想撑爆磁盘
+        static const size_t kMaxCodeBytes = 64 * 1024;
         // 编译阶段：只做"写源码 + 编译"，跟运行完全分开。
-        // 返回 0 成功；-1 代码为空；-2 写文件失败；-3 编译失败
+        // 返回 0 成功；-1 代码为空；-4 代码过长；-2 写文件失败；-3 编译失败
         static int Build(const std::string &code, std::string file_name)
         {
             if (code.size() == 0)
                 return -1;
+            if (code.size() > kMaxCodeBytes)
+                return -4;
             if (!FileUtil::WriteFile(PathUtil::Src(file_name), code))
                 return -2;
             if (!compiler::Compile(file_name))
