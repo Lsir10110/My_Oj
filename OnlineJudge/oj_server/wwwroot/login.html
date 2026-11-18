@@ -48,7 +48,7 @@
                     </div>
                 </div>
 
-                <button class="btn primary" id="btn" type="button" onclick="doLogin()">登 录</button>
+                <button class="btn primary" id="btn" type="button" >登 录</button>
                 <p class="err" id="msg" role="status" hidden></p>
                 <p class="switch">还没有账号？<a class="text-link" href="/register.html">注册一个</a></p>
             </section>
@@ -72,45 +72,51 @@ std::cout &lt;&lt; a + b &lt;&lt; '\n';</code></pre>
         <span>C++11</span>
     </footer>
 
-    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
     <script>
-        function showError(text) {
-            var $msg = $("#msg");
-            if (!text) { $msg.prop("hidden", true).text(""); return; }
-            $msg.text(text).prop("hidden", false);
-        }
+        (function () {
+            var btn = document.getElementById('btn');
+            var msg = document.getElementById('msg');
+            var u = document.getElementById('username');
+            var p = document.getElementById('password');
 
-        // 回车提交
-        $("#password").keydown(function (e) { if (e.key === "Enter") doLogin(); });
+            function showError(text) {
+                if (!text) { msg.hidden = true; msg.textContent = ''; return; }
+                msg.textContent = text;
+                msg.hidden = false;
+            }
 
-        function doLogin() {
-            var username = $.trim($("#username").val());
-            var password = $("#password").val();
-            showError("");
-            if (!username || !password) { showError("请输入用户名和密码"); return; }
-            $("#btn").prop("disabled", true).text("登录中...");
-            $.ajax({
-                method: 'POST',
-                url: '/login',
-                contentType: 'application/json;charset=utf-8',
-                data: JSON.stringify({ username: username, password: password }),
-                success: function (data) {
-                    if (data.code === 0) {
-                        location.href = "/";   // Cookie 已由服务端下发
-                    } else {
-                        showError(data.msg);
-                        $("#btn").prop("disabled", false).text("登 录");
-                    }
-                },
-                error: function (xhr) {
-                    // 401/429 等错误状态走这里，body 也是 JSON
-                    var d = xhr.responseJSON;
-                    showError(d && d.msg ? d.msg : "网络错误，请稍后再试");
-                    $("#btn").prop("disabled", false).text("登 录");
-                }
-            });
-        }
+            function setBusy(busy) {
+                btn.disabled = busy;
+                btn.textContent = busy ? '登录中...' : '登 录';
+            }
+
+            function doLogin() {
+                var username = (u.value || '').trim();
+                var password = p.value || '';
+                showError('');
+                if (!username || !password) { showError('请输入用户名和密码'); return; }
+                setBusy(true);
+                fetch('/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json;charset=utf-8' },
+                    body: JSON.stringify({ username: username, password: password })
+                }).then(function (r) {
+                    return r.json().catch(function () { return { code: 1, msg: '网络错误，请稍后再试' }; });
+                }).then(function (d) {
+                    if (d.code === 0) { location.href = '/'; return; }
+                    showError(d.msg || '登录失败');
+                    setBusy(false);
+                }).catch(function () {
+                    showError('网络错误，请稍后再试');
+                    setBusy(false);
+                });
+            }
+
+            p.addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+            btn.addEventListener('click', doLogin);
+        })();
     </script>
 </body>
 

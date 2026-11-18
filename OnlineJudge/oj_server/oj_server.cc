@@ -105,8 +105,15 @@ int main()
     // 提交记录列表（公开，不要求登录）
     svr.Get("/submissions", [&ctrl](const Request &req, Response &res)
             {
+                int page = 1;
+                std::string p = req.get_param_value("p");
+                if (!p.empty())
+                    page = std::atoi(p.c_str());
+                const std::string verdict = req.get_param_value("verdict");
+                const std::string keyword = req.get_param_value("q");
+
                 std::string html;
-                if (!ctrl.AllSubmissions(&html))
+                if (!ctrl.AllSubmissions(page, verdict, keyword, &html))
                 {
                     res.status = 500;
                     res.set_content("提交记录加载失败", "text/plain;charset=utf-8");

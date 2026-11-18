@@ -16,7 +16,7 @@
 - **异步判题**（默认开启）：提交先入队立刻返回（约 15ms），后台 worker 判完回填，前端轮询进度
 - **多判题机**：最小负载选择、故障摘除与恢复、共享 token 鉴权
 - **运行沙箱**：独立用户身份运行用户代码、关闭继承 fd、切换工作目录、`umask` 收紧、`RLIMIT_CPU/AS/FSIZE`
-- **前端**：服务端渲染 + 一套统一的设计系统（`wwwroot/oj.css`，风格约定见 `FRONTEND_STYLE.md`），全站一条导航栏；首页练习推荐按难度轮转随机取题（`GET /api/recommend`）
+- **前端**：提交记录服务端分页与筛选；编辑器本地托管（ACE/jQuery 不再走 CDN）；服务端渲染 + 一套统一的设计系统（`wwwroot/oj.css`，风格约定见 `FRONTEND_STYLE.md`），全站一条导航栏；首页练习推荐按难度轮转随机取题（`GET /api/recommend`）
 
 ## 系统架构
 

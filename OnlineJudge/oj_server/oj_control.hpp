@@ -378,12 +378,17 @@ namespace ns_control
             return !out->empty();
         }
         // 提交记录列表页（公开榜单语义：不要求登录，未登录也能看）
-        bool AllSubmissions(std::string *html)
+        // 服务端分页 + 结论/关键词过滤：数据量涨起来以后不能再靠前端筛一屏
+        bool AllSubmissions(int page, const std::string &verdict, const std::string &keyword, std::string *html)
         {
+            static const int kPageSize = 20;
             std::vector<ns_submission_model::SubmissionRow> rows;
-            if (!submission_model_.ListRecent(50, &rows))
+            int total = 0;
+            if (!submission_model_.ListPage(page, kPageSize, verdict, keyword, &rows, &total))
                 return false;
-            return view_.SubmissionsExpandHtml(rows, html);
+            const int max_page = (total + kPageSize - 1) / kPageSize;
+            const int cur_page = (max_page > 0 && page > max_page) ? max_page : (page < 1 ? 1 : page);
+            return view_.SubmissionsExpandHtml(rows, verdict, keyword, cur_page, max_page, total, html);
         }
         // 单次提交详情页（公开，不要求登录）
         bool OneSubmission(const std::string &id_str, std::string *html)

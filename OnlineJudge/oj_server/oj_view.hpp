@@ -71,10 +71,23 @@ namespace ns_view
             // 开始完成渲染功能
             tpl->Expand(html, &root);
         }
-        bool SubmissionsExpandHtml(const std::vector<ns_submission_model::SubmissionRow> &rows, std::string *html)
+        bool SubmissionsExpandHtml(const std::vector<ns_submission_model::SubmissionRow> &rows,
+                                   const std::string &verdict_filter, const std::string &keyword,
+                                   int page, int max_page, int total, std::string *html)
         {
             std::string src_html = template_path + "submissions.html";
             ctemplate::TemplateDictionary root("submissions");
+            root.SetValue("keyword", HtmlEscape(keyword));
+            root.SetValue("verdict_value", HtmlEscape(verdict_filter));
+            root.SetValue("total", std::to_string(total));
+            root.SetValue("page", std::to_string(page));
+            root.SetValue("max_page", std::to_string(max_page > 0 ? max_page : 1));
+            root.SetValue("prev_page", std::to_string(page > 1 ? page - 1 : 1));
+            root.SetValue("next_page", std::to_string(page < max_page ? page + 1 : (max_page > 0 ? max_page : 1)));
+            if (page > 1)
+                root.AddSectionDictionary("has_prev");
+            if (page < max_page)
+                root.AddSectionDictionary("has_next");
             for (auto &r : rows)
             {
                 ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("submission_list");
@@ -92,7 +105,9 @@ namespace ns_view
             if (rows.empty())
             {
                 ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("empty_list");
-                sub->SetValue("empty_hint", "还没有任何提交记录，去题库里交一题试试？");
+                sub->SetValue("empty_hint", (verdict_filter.empty() && keyword.empty())
+                                                ? std::string("还没有任何提交记录，去题库里交一题试试？")
+                                                : std::string("没有符合条件的提交记录，换个关键词或结论试试。"));
             }
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             // 模板语法错/文件缺失时 GetTemplate 返回 nullptr，直接 Expand 会让整个进程段错误

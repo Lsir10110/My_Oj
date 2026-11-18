@@ -5,12 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>题目 {{number}} · OnlineJudge</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.2.6/ace.js" type="text/javascript" charset="utf-8"
-        integrity="sha512-6pN175El0JBwTC7epfZmGtPBFNTNY2mQeQK5Ks1Hi0k0MwbvDpS1qC9pYVfW0uqg5xGQzT6aPTR2m0GrPj6UA=="
-        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.2.6/ext-language_tools.js" type="text/javascript"
-        charset="utf-8" integrity="sha512-7I4rZ8R/kkAuYbFfkVQ3LgsTGp7mKk0XSWmYqQyl0AGyc0hx4jR3ZB0TWfBLT0Ra4EW4pZf0a1lUJfOMB4FJfaA=="
-        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <!-- 编辑器脚本全部本地托管（原 CDN 的 SRI 与真实文件不一致，浏览器会整段拒载，按钮随之全部失效） -->
+    <script src="/vendor/ace/ace.js" type="text/javascript" charset="utf-8"></script>
+    <script src="/vendor/ace/ext-language_tools.js" type="text/javascript" charset="utf-8"></script>
     <style>
         .hero { min-height: 0; padding: 26px 30px; gap: 22px; }
         .hero h1 { font-size: clamp(26px, 3.2vw, 36px); }
@@ -19,8 +16,34 @@
         .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; margin-top: 16px; align-items: start; }
         .copy { padding: 16px 18px; line-height: 1.85; }
         .copy pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-        .editor-shell { padding: 12px; }
-        #code { display: block; height: 460px; border-radius: 10px; font-family: var(--oj-mono); }
+
+        /* 编辑器：高度固定，宽度可用右下角手柄横向拖动 */
+        .editor-shell {
+            position: relative;
+            padding: 12px;
+            resize: horizontal;
+            overflow: auto;
+            width: 100%;
+            min-width: 360px;
+            max-width: 100%;
+        }
+        #code, #code-fallback {
+            display: block;
+            width: 100%;
+            height: 480px;
+            border-radius: 10px;
+            font-family: var(--oj-mono);
+            font-size: 14px;
+        }
+        #code-fallback {
+            resize: none;
+            padding: 14px;
+            border: 1px solid var(--oj-line);
+            background: #fbfbfe;
+            color: var(--oj-ink);
+            line-height: 1.6;
+            tab-size: 4;
+        }
         .editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 12px 4px 0; }
         .editor-note { margin: 8px 4px 0; color: var(--oj-muted); font-size: 12px; }
         .result { border-top: 1px solid var(--oj-line); margin-top: 12px; padding: 14px 16px 16px; }
@@ -30,7 +53,8 @@
         .result pre { margin: 8px 0 0; max-height: 220px; }
         .judging-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--oj-accent); animation: pulse 1s infinite ease-in-out; }
         @keyframes pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
-        @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } #code { height: 380px; } }
+        @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } #code, #code-fallback { height: 380px; } }
+        @media (max-width: 640px) { #code, #code-fallback { height: 320px; } .editor-shell { min-width: 0; resize: none; } }
     </style>
     <link rel="stylesheet" href="/oj.css">
 </head>
@@ -76,14 +100,14 @@
                     <h2>代码编辑器</h2>
                     <span class="lang">C++11</span>
                 </div>
-                <div class="editor-shell">
+                <div class="editor-shell" id="editor-shell">
                     <pre id="code" class="ace_editor"><textarea class="ace_text-input">{{pre_code}}</textarea></pre>
                     <div class="editor-actions">
-                        <button class="btn primary" type="button" id="submit_btn" onclick="submit()">提交代码</button>
-                        <button class="btn" type="button" id="reset_btn" onclick="resetCode()">恢复初始代码</button>
+                        <button class="btn primary" type="button" id="submit_btn">提交代码</button>
+                        <button class="btn" type="button" id="reset_btn">恢复初始代码</button>
                     </div>
-                    <p class="editor-note">提交前请确认代码可以独立编译；评测结果会显示在下方，也可以在提交记录里回看。</p>
                 </div>
+                <p class="editor-note">高度固定，可拖动编辑器右下角调整宽度；提交前请确认代码可以独立编译。</p>
                 <div class="result" id="result" role="status" aria-live="polite"></div>
             </section>
         </div>
@@ -94,7 +118,7 @@
         <span>C++11 · GNU G++</span>
     </footer>
 
-    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script>window.NAVBAR_QUIET = true;</script>
     <script src="/navbar.js"></script>
     <script>
@@ -105,39 +129,84 @@
             if (pill) pill.className = 'pill ' + (map[pill.textContent.trim()] || 'plain');
         })();
 
-        var INIT_CODE = "";
+        var editor = null;      // ACE 实例，加载失败时为 null
+        var fallback = null;    // 纯文本兜底 textarea
+        var INIT_CODE = '';
 
-        // 初始化对象
-        var editor = ace.edit("code");
-        INIT_CODE = editor.getSession().getValue();
+        function useFallback(seed) {
+            var el = document.getElementById('code');
+            el.hidden = true;
+            if (document.getElementById('code-fallback')) return;
+            fallback = document.createElement('textarea');
+            fallback.id = 'code-fallback';
+            fallback.spellcheck = false;
+            fallback.value = seed;
+            el.parentNode.insertBefore(fallback, el.nextSibling);
+            INIT_CODE = fallback.value;
+        }
 
-        // 主题：现代深蓝灰 tomorrow_night，与页面蓝白主题更协调
-        editor.setTheme("ace/theme/tomorrow_night");
-        editor.session.setMode("ace/mode/c_cpp");
+        function setupEditor() {
+            var el = document.getElementById('code');
+            // 模板里预置的初始代码：ACE 初始化前先读出来，兜底时也能用
+            var seed = el.textContent || '';
 
-        // 丝滑体验配置
-        editor.setOptions({
-            fontSize: 14,
-            fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Monaco, 'Cascadia Code', 'Consolas', monospace",
-            animatedScroll: true,
-            scrollPastEnd: 0.5,
-            wrap: true,
-            showPrintMargin: false,
-            highlightActiveLine: true,
-            highlightSelectedWord: true,
-            enableBasicAutocompletion: true,
-            enableSnippets: true,
-            enableLiveAutocompletion: true
-        });
+            if (!window.ace) {
+                // 脚本没加载出来（被拦、离线等）：退回普通 textarea，保证提交/恢复仍然可用
+                useFallback(seed);
+                return;
+            }
 
-        // 设置默认制表符大小
-        editor.getSession().setTabSize(4);
-        editor.setReadOnly(false);
-        editor.renderer.setScrollMargin(14, 14, 0, 0);
+            try {
+                ace.config.set('basePath', '/vendor/ace');
+                editor = ace.edit('code');
+                editor.setTheme('ace/theme/tomorrow');   // 浅色主题，与新设计一致
+                editor.session.setMode('ace/mode/c_cpp');
+                editor.setOptions({
+                    fontSize: 14,
+                    fontFamily: "'JetBrains Mono', 'Fira Code', 'SF Mono', Monaco, 'Cascadia Code', 'Consolas', monospace",
+                    animatedScroll: true,
+                    scrollPastEnd: 0.5,
+                    wrap: true,
+                    showPrintMargin: false,
+                    highlightActiveLine: true,
+                    highlightSelectedWord: true,
+                    enableBasicAutocompletion: true,
+                    enableSnippets: true,
+                    enableLiveAutocompletion: true
+                });
+                editor.getSession().setTabSize(4);
+                editor.setReadOnly(false);
+                editor.renderer.setScrollMargin(14, 14, 0, 0);
+                INIT_CODE = editor.getValue();
+
+                // 容器宽度被拖动时，通知 ACE 重新测量
+                var shell = document.getElementById('editor-shell');
+                if (window.ResizeObserver) {
+                    new ResizeObserver(function () { editor.resize(); }).observe(shell);
+                } else {
+                    window.addEventListener('resize', function () { editor.resize(); });
+                }
+            } catch (e) {
+                // ACE 中途出错也不能让"提交/恢复"跟着失效
+                console.error('编辑器初始化失败，改用纯文本模式：', e);
+                editor = null;
+                el.hidden = true;
+                useFallback(seed);
+            }
+        }
+
+        function getCode() {
+            return editor ? editor.getValue() : (fallback ? fallback.value : '');
+        }
+
+        function setCode(v) {
+            if (editor) { editor.setValue(v, -1); return; }
+            if (fallback) fallback.value = v;
+        }
 
         function resetCode() {
-            editor.getSession().setValue(INIT_CODE);
-            editor.focus();
+            setCode(INIT_CODE);
+            if (editor) editor.focus(); else if (fallback) fallback.focus();
         }
 
         function verdictPill(verdict) {
@@ -148,7 +217,7 @@
         }
 
         function submit() {
-            var code = editor.getSession().getValue();
+            var code = getCode();
             var number = $('#number').text().replace(/[^0-9]/g, '');
             var result_div = $('#result');
             result_div.empty().append($('<p>', { text: '正在提交…' }));
@@ -156,7 +225,7 @@
 
             $.ajax({
                 method: 'Post',
-                url: "/judge/" + number,
+                url: '/judge/' + number,
                 dataType: 'json',
                 contentType: 'application/json;charset=utf-8',
                 data: JSON.stringify({ 'code': code, 'input': '' }),
@@ -239,6 +308,11 @@
                 })));
             }
         }
+
+        // 事件绑定放在最后：脚本本身先跑起来，按钮不依赖内联 onclick，也不会被某个函数未定义拖死
+        setupEditor();
+        document.getElementById('submit_btn').addEventListener('click', submit);
+        document.getElementById('reset_btn').addEventListener('click', resetCode);
     </script>
 </body>
 

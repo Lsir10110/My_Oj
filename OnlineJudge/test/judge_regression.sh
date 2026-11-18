@@ -219,9 +219,9 @@ page=$(curl -s -m 10 "$OJ/submissions")
 if echo "$page" | grep -q "提交记录"; then ok "/submissions 正常渲染"; else
     bad "/submissions 没有渲染出页面"
 fi
-# 表格行数 = 表头 1 行 + min(库里的条数, 50)
+# 服务端分页：每页 20 条，行数 = min(库里的条数, 20)
 expect_rows=$(( $(sql "select count(*) from submission") ))
-[ "$expect_rows" -gt 50 ] && expect_rows=50
+[ "$expect_rows" -gt 20 ] && expect_rows=20
 got_rows=$(echo "$page" | grep -c 'class="idlink"')
 if [ "$got_rows" -eq "$expect_rows" ]; then
     ok "列表行数与库一致（${got_rows} 条）"
@@ -230,6 +230,33 @@ else
 fi
 if echo "$page" | grep -q 'class="pill v-'; then ok "verdict 带上了配色 class"; else
     bad "verdict 没有配色 class"
+fi
+
+# 服务端分页与筛选（第 36 轮改造：从前端筛一屏改成后端分页）
+total_rows=$(( $(sql "select count(*) from submission") ))
+if [ "$total_rows" -gt 20 ]; then
+    page2=$(curl -s -m 10 "$OJ/submissions?p=2")
+    if echo "$page2" | grep -q '第 2 / '; then ok "第 2 页可访问"; else bad "翻到第 2 页失败"; fi
+    rows2=$(echo "$page2" | grep -c 'class="idlink"')
+    if [ "$rows2" -eq 20 ]; then ok "第 2 页也是 20 条"; else bad "第 2 页行数应为 20，实际 ${rows2}"; fi
+else
+    ok "提交不足 20 条，跳过分页断言"
+fi
+wa_total=$(sql "select count(*) from submission where verdict='WA'")
+if [ "$wa_total" -gt 0 ]; then
+    wapage=$(curl -s -m 10 "$OJ/submissions?verdict=WA")
+    if echo "$wapage" | grep -q 'class="pill v-WA"' && ! echo "$wapage" | grep -q 'class="pill v-AC"'; then
+        ok "结论筛选只返回 WA"
+    else
+        bad "结论筛选没有生效"
+    fi
+else
+    ok "库里没有 WA 记录，跳过结论筛选断言"
+fi
+if curl -s -m 10 "$OJ/submissions?q=zzz_not_exist_9f3a" | grep -q "没有匹配的提交记录"; then
+    ok "关键词无结果时显示空态"
+else
+    bad "关键词筛选没有生效"
 fi
 
 # ---------- 5. 提交详情页 ----------

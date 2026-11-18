@@ -7,7 +7,10 @@
 > **版本控制**：从 S7 起，每完成一个模块就提交一次并推送到 `git@gitee.com:lsir0206/my-oj.git`（`master`）。
 > 已提交：`68bf5c5` = S1–S6，`d6453a5` = S7，`d4ef8f0` = 提交约定，`9e28a5d` = S8，`1775f4c` = S9，`d2382d0` = S10-1，`de77a13` = S10-2，`f13437e` = S10-3，`30c84fd` = S10d，`5ae47aa` = S10c，`056a13a` = 改为 ojr run 启动，`38f5ede` = 部署路径权限。仓库根是 `/home/lsir/MyOnlineJudge`（`OnlineJudge` 是其子目录）。
 
-> **进度**：S0–S10 全部完成（S10d 判题机 token、S10c 子进程沙箱 + 以 `ojrun` 直接启动）；`test/judge_regression.sh` 59 项断言全绿（systemd 形态，`--offline` 需 root 跑，普通用户自动跳过），改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)；部署形态见 `deploy/compile_server.service` 与 `deploy/switch_to_ojrun.sh`；**S11a/S11b/S11c 已完成**，S12 把异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 可退回同步）；README 已按通用格式重写；**用户角色 + 题目管理进行中**：P1 管理端鉴权地基、P2 题目元数据入库均已完成（`problem` 表 + `problem_model.hpp` + `oj_model` 改查库，正文仍读文件），P7 用例管理 + 审计已完成；P8 判题机自动恢复已完成；P9 用户管理页已完成；P10 审计日志筛选与分页已完成；P11 用户列表分页与状态筛选已完成；阶段计划见 [`PLAN_USER_ADMIN.md`](PLAN_USER_ADMIN.md)。**前端改版（第 34、35 节）**：全站统一为一条导航栏与一套设计系统（`wwwroot/oj.css` + [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)），13 个页面按设计稿重做，练习推荐改为 `GET /api/recommend` 动态取题；回归 异步 22 / 管理端 114 / 同步 60 全绿。
+> **进度**：S0–S10、异步判题（默认开启）、管理端 P1–P7、判题机自动恢复、前端设计系统（第 34/35 节）均已完成；
+> 第 36 轮修好作答页「提交/恢复」按钮（ACE 的 SRI 校验失败导致脚本整段不执行）、编辑器改为固定高度 + 可横向拖动、
+> 提交记录改为服务端分页与筛选。`test/judge_regression.sh` 64 项、`test/admin_regression.sh` 114 项、
+> `test/async_regression.sh` 22 项全绿；改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)，前端风格见 [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)。
 
 ---
 

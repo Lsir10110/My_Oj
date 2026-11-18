@@ -48,7 +48,7 @@
                     </div>
                 </div>
 
-                <button class="btn primary" id="btn" type="button" onclick="doRegister()">注 册</button>
+                <button class="btn primary" id="btn" type="button" >注 册</button>
                 <p class="err" id="msg" role="status" hidden></p>
                 <p class="switch">已有账号？<a class="text-link" href="/login.html">返回登录</a></p>
             </section>
@@ -71,47 +71,58 @@
         <span>C++11</span>
     </footer>
 
-    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
     <script>
-        function showError(text) {
-            var $msg = $("#msg");
-            if (!text) { $msg.prop("hidden", true).text(""); return; }
-            $msg.text(text).prop("hidden", false);
-        }
+        (function () {
+            var btn = document.getElementById('btn');
+            var msg = document.getElementById('msg');
+            var u = document.getElementById('username');
+            var p = document.getElementById('password');
+            var p2 = document.getElementById('password2');
 
-        // 回车提交（在确认密码框中按回车触发注册）
-        $("#password2").keydown(function (e) { if (e.key === "Enter") doRegister(); });
+            function showError(text) {
+                if (!text) { msg.hidden = true; msg.textContent = ''; return; }
+                msg.textContent = text;
+                msg.hidden = false;
+            }
 
-        function doRegister() {
-            var username = $.trim($("#username").val());
-            var password = $("#password").val();
-            var password2 = $("#password2").val();
-            showError("");
-            if (!username || !password) { showError("请输入用户名和密码"); return; }
-            if (password !== password2) { showError("两次输入的密码不一致"); return; }
-            $("#btn").prop("disabled", true).text("注册中...");
-            $.ajax({
-                method: 'POST',
-                url: '/register',
-                contentType: 'application/json;charset=utf-8',
-                data: JSON.stringify({ username: username, password: password }),
-                success: function (data) {
-                    if (data.code === 0) {
-                        alert("注册成功，请登录");
-                        location.href = "/login.html";
-                    } else {
-                        showError(data.msg);
-                        $("#btn").prop("disabled", false).text("注 册");
+            function setBusy(busy) {
+                btn.disabled = busy;
+                btn.textContent = busy ? '注册中...' : '注 册';
+            }
+
+            function doRegister() {
+                var username = (u.value || '').trim();
+                var password = p.value || '';
+                var password2 = p2.value || '';
+                showError('');
+                if (!username || !password) { showError('请输入用户名和密码'); return; }
+                if (password !== password2) { showError('两次输入的密码不一致'); return; }
+                setBusy(true);
+                fetch('/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json;charset=utf-8' },
+                    body: JSON.stringify({ username: username, password: password })
+                }).then(function (r) {
+                    return r.json().catch(function () { return { code: 1, msg: '网络错误，请稍后再试' }; });
+                }).then(function (d) {
+                    if (d.code === 0) {
+                        alert('注册成功，请登录');
+                        location.href = '/login.html';
+                        return;
                     }
-                },
-                error: function (xhr) {
-                    var d = xhr.responseJSON;
-                    showError(d && d.msg ? d.msg : "网络错误，请稍后再试");
-                    $("#btn").prop("disabled", false).text("注 册");
-                }
-            });
-        }
+                    showError(d.msg || '注册失败');
+                    setBusy(false);
+                }).catch(function () {
+                    showError('网络错误，请稍后再试');
+                    setBusy(false);
+                });
+            }
+
+            p2.addEventListener('keydown', function (e) { if (e.key === 'Enter') doRegister(); });
+            btn.addEventListener('click', doRegister);
+        })();
     </script>
 </body>
 

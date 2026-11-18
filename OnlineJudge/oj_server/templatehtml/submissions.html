@@ -6,21 +6,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>提交记录 · OnlineJudge</title>
     <style>
-        .hero { min-height: 170px; }
-        .board table { min-width: 720px; }
-        .cid { width: 110px; }
-        .cuser { width: 150px; }
-        .cproblem { width: 110px; }
-        .cverdict { width: 120px; }
-        .climit { width: 150px; }
-        .ctime { width: 180px; }
+        .hero { min-height: 0; padding: 26px 30px; }
+        .hero-row { display: flex; flex-wrap: wrap; align-items: end; gap: 18px; }
+        .hero-row > div:first-child { flex: 1 1 380px; }
+        .hero-end { flex: 0 0 auto; }
+        .hero-end .sample { margin: 0; }
+        .section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 22px 0 12px; }
+        .section-head h2 { margin: 0; font-size: 15px; }
+        .count { color: var(--oj-muted); font-size: 12px; border: 1px solid var(--oj-line); border-radius: 999px; padding: 2px 9px; }
+        .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; }
+        .toolbar .field { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--oj-muted); }
+        .toolbar select { min-width: 150px; }
+        .search { flex: 1 1 260px; }
+        .scroll-note { display: none; margin: 0; padding: 8px 18px; color: var(--oj-muted); font-size: 12px; }
+        .cid { width: 100px; } .cuser { width: 150px; } .cproblem { width: 110px; }
+        .cverdict { width: 120px; } .climit { width: 160px; } .ctime { width: 170px; }
         .idlink { font-family: var(--oj-mono); font-weight: 650; }
         .idlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
-        .scroll-note { display: none; margin: 0; padding: 8px 16px; color: var(--oj-muted); font-size: 12px; }
-        @media (max-width: 760px) {
-            .scroll-note { display: block; }
-            .board table { min-width: 660px; }
-        }
+        .pager { display: inline-flex; align-items: center; gap: 10px; }
+        .pager .cur { font: 700 12.5px var(--oj-mono); color: var(--oj-accent); }
+        .pager a { color: var(--oj-accent); font-size: 12.5px; }
+        .pager a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        @media (max-width: 900px) { .scroll-note { display: block; } }
     </style>
     <link rel="stylesheet" href="/oj.css">
 </head>
@@ -40,85 +47,100 @@
 
     <main class="wrap">
         <section class="hero">
-            <div>
-                <p class="eyebrow">ONLINE JUDGE / SUBMISSIONS</p>
-                <h1>提交记录</h1>
-                <p class="desc">最近的评测结果，点击提交编号可以查看代码和运行输出。</p>
+            <div class="hero-row">
+                <div>
+                    <p class="eyebrow">ONLINE JUDGE / SUBMISSIONS</p>
+                    <h1>提交记录</h1>
+                    <p class="desc">点击提交编号查看代码和运行输出；支持按结论和关键词筛选。</p>
+                </div>
+                <div class="hero-end">
+                    <figure class="sample">
+                        <figcaption><span>最近一页</span><span class="mono">共 {{total}} 条</span></figcaption>
+                        <pre><code>#{{page}} / {{max_page}} 页
+每页 20 条</code></pre>
+                    </figure>
+                </div>
             </div>
         </section>
 
-        <section class="section">
-            <div class="section-head">
-                <h2>记录列表</h2>
-                <span class="count" id="total">最近 50 条</span>
+        <div class="section-head">
+            <h2>记录列表</h2>
+            <span class="count">共 {{total}} 条</span>
+        </div>
+
+        <section class="card board">
+            <form class="toolbar" method="GET" action="/submissions">
+                <label class="search">
+                    <span aria-hidden="true">⌕</span>
+                    <span class="sr">搜索记录</span>
+                    <input name="q" type="search" autocomplete="off" value="{{keyword}}"
+                           placeholder="提交编号、题号、用户或题名">
+                </label>
+                <label class="field">评测结果
+                    <select name="verdict" id="verdict">
+                        <option value="">全部结果</option>
+                        <option value="AC">AC · 答案正确</option>
+                        <option value="WA">WA · 答案错误</option>
+                        <option value="CE">CE · 编译错误</option>
+                        <option value="TLE">TLE · 超出时间限制</option>
+                        <option value="MLE">MLE · 超出内存限制</option>
+                        <option value="RE">RE · 运行错误</option>
+                        <option value="SE">SE · 系统错误</option>
+                        <option value="PENDING">判题中</option>
+                    </select>
+                </label>
+                <button class="btn primary" type="submit">筛选</button>
+                <a class="reset" href="/submissions">重置条件</a>
+            </form>
+
+            <p class="scroll-note">左右滑动表格可以查看全部字段。</p>
+
+            <div class="table-wrap" role="region" aria-label="提交记录" tabindex="0">
+                <table>
+                    <colgroup>
+                        <col class="cid"><col class="cuser"><col class="cproblem">
+                        <col class="cverdict"><col class="climit"><col class="ctime">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col">提交编号</th>
+                            <th scope="col">用户</th>
+                            <th scope="col">题目</th>
+                            <th scope="col">结果</th>
+                            <th scope="col">时间 / 内存限制</th>
+                            <th scope="col">提交时间</th>
+                        </tr>
+                    </thead>
+                    <tbody id="rows">
+                        {{#submission_list}}
+                        <tr>
+                            <td><a class="idlink" href="/submission/{{id}}">#{{id}}</a></td>
+                            <td>{{username}}</td>
+                            <td><a class="text-link" href="/question/{{number}}">#{{number}}</a></td>
+                            <td><span class="pill {{verdict_class}}">{{verdict}}</span></td>
+                            <td class="mono">{{limits}}</td>
+                            <td class="mono">{{time}}</td>
+                        </tr>
+                        {{/submission_list}}
+                    </tbody>
+                </table>
             </div>
 
-            <div class="board">
-                <div class="toolbar">
-                    <label class="search">
-                        <span aria-hidden="true">⌕</span>
-                        <span class="sr">搜索记录</span>
-                        <input id="search" type="search" autocomplete="off" placeholder="提交编号、题号或用户">
-                    </label>
-                    <label class="field">评测结果
-                        <select id="verdict">
-                            <option value="">全部结果</option>
-                            <option value="AC">AC · 答案正确</option>
-                            <option value="WA">WA · 答案错误</option>
-                            <option value="CE">CE · 编译错误</option>
-                            <option value="TLE">TLE · 超出时间限制</option>
-                            <option value="MLE">MLE · 超出内存限制</option>
-                            <option value="RE">RE · 运行错误</option>
-                            <option value="SE">SE · 系统错误</option>
-                            <option value="PENDING">判题中</option>
-                        </select>
-                    </label>
-                    <button type="button" class="reset" id="reset">重置条件</button>
-                </div>
+            {{#empty_list}}
+            <div class="empty">
+                <strong>没有匹配的提交记录</strong>
+                <p>{{empty_hint}}</p>
+                <a class="reset" href="/submissions">清除条件</a>
+            </div>
+            {{/empty_list}}
 
-                <p class="scroll-note">左右滑动表格可以查看全部字段。</p>
-
-                <div class="table-wrap" role="region" aria-label="提交记录" tabindex="0">
-                    <table>
-                        <colgroup>
-                            <col class="cid"><col class="cuser"><col class="cproblem">
-                            <col class="cverdict"><col class="climit"><col class="ctime">
-                        </colgroup>
-                        <thead>
-                            <tr>
-                                <th scope="col">提交编号</th>
-                                <th scope="col">用户</th>
-                                <th scope="col">题目</th>
-                                <th scope="col">结果</th>
-                                <th scope="col">时间 / 内存限制</th>
-                                <th scope="col">提交时间</th>
-                            </tr>
-                        </thead>
-                        <tbody id="rows">
-                            {{#submission_list}}
-                            <tr data-id="{{id}}" data-user="{{username}}" data-number="{{number}}" data-verdict="{{verdict_raw}}">
-                                <td><a class="idlink" href="/submission/{{id}}">#{{id}}</a></td>
-                                <td>{{username}}</td>
-                                <td><a class="text-link" href="/question/{{number}}">#{{number}}</a></td>
-                                <td><span class="pill {{verdict_class}}">{{verdict}}</span></td>
-                                <td class="mono">{{limits}}</td>
-                                <td class="mono">{{time}}</td>
-                            </tr>
-                            {{/submission_list}}
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="empty" id="empty" hidden>
-                    <strong id="empty-title">没有匹配的提交记录</strong>
-                    <p id="empty-hint">换一个关键词，或者清除筛选条件。</p>
-                    <button class="reset" type="button" id="empty-reset">清除条件</button>
-                </div>
-
-                <div class="board-foot">
-                    <span id="result" role="status" aria-live="polite"></span>
-                    <span>只显示最近 50 条</span>
-                </div>
+            <div class="board-foot">
+                <span role="status" aria-live="polite">第 {{page}} / {{max_page}} 页 · 共 {{total}} 条</span>
+                <span class="pager">
+                    {{#has_prev}}<a href="/submissions?p={{prev_page}}&verdict={{verdict_value}}&q={{keyword}}">← 上一页</a>{{/has_prev}}
+                    <span class="cur">{{page}}</span>
+                    {{#has_next}}<a href="/submissions?p={{next_page}}&verdict={{verdict_value}}&q={{keyword}}">下一页 →</a>{{/has_next}}
+                </span>
             </div>
         </section>
     </main>
@@ -128,56 +150,14 @@
         <span>评测结果实时更新</span>
     </footer>
 
-    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
     <script>
+        // 服务端已经按结论过滤，这里只负责把下拉框回填成当前值
         (function () {
-            var rows = Array.prototype.slice.call(document.querySelectorAll('#rows tr'));
-            var search = document.getElementById('search');
-            var verdict = document.getElementById('verdict');
-            var empty = document.getElementById('empty');
-            var reset = document.getElementById('reset');
-            var result = document.getElementById('result');
-
-            function render() {
-                var q = search.value.trim().toLowerCase().replace(/^#/, '');
-                var v = verdict.value;
-                var shown = 0;
-
-                rows.forEach(function (tr) {
-                    var okVerdict = !v || tr.dataset.verdict === v;
-                    var okQuery = !q ||
-                        tr.dataset.id === q ||
-                        tr.dataset.number === q ||
-                        tr.dataset.user.toLowerCase().indexOf(q) >= 0;
-                    var show = okVerdict && okQuery;
-                    tr.hidden = !show;
-                    if (show) shown++;
-                });
-
-                if (rows.length === 0) {
-                    document.getElementById('empty-title').textContent = '还没有任何提交记录';
-                    document.getElementById('empty-hint').textContent = '去题库里交一题试试。';
-                    empty.hidden = false;
-                } else {
-                    empty.hidden = shown > 0;
-                }
-                result.textContent = '显示 ' + shown + ' 条 · 共 ' + rows.length + ' 条';
-                reset.hidden = !q && !v;
-            }
-
-            function clearAll() {
-                search.value = '';
-                verdict.value = '';
-                render();
-                search.focus();
-            }
-
-            search.addEventListener('input', render);
-            verdict.addEventListener('change', render);
-            reset.addEventListener('click', clearAll);
-            document.getElementById('empty-reset').addEventListener('click', clearAll);
-            render();
+            var sel = document.getElementById('verdict');
+            var cur = '{{verdict_value}}';
+            if (sel && cur) sel.value = cur;
         })();
     </script>
 </body>

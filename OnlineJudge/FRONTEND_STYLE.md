@@ -135,7 +135,15 @@
 
 **列表页**（题库、提交记录、日志、用户）
 `hero（标题 + 一句话说明）` → `section-head（标题 + 计数）` → `board（toolbar + table + empty + board-foot）`。
-筛选优先在前端做（数据量小），翻页在后端做。
+**会持续增长的数据（提交记录、日志、用户）一律服务端分页 + 服务端筛选**：筛选控件写成
+`<form method="GET">`，翻页链接必须带上 `q`/`verdict`/`status` 等过滤参数（`query_suffix`），
+空态按"有筛选条件"和"一条都没有"分开写。只有题库这类小体量列表才允许前端筛选。
+
+**作答页编辑器**
+高度固定（480px，窄屏 380px、手机 320px），宽度用容器 `resize: horizontal` 横向拖动，
+`ResizeObserver` 里调 `editor.resize()`；主题统一 `ace/theme/tomorrow`（浅色）。
+编辑器初始化必须 `try/catch` 并有纯 `<textarea>` 兜底，提交/恢复按钮用 `addEventListener`
+绑定——不要让页面功能挂在第三方脚本是否加载成功上。
 
 **详情页**（题目、提交详情）
 `crumb/back` → `hero（编号 + 标题 + 胶囊）` → `card（摘要 .meta）` → 内容卡片（代码/输出并排）。

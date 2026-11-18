@@ -285,6 +285,98 @@ namespace ns_submission_model
             return true;
         }
 
+    public:
+        // 列表页分页查询：verdict 为空表示全部；keyword 匹配提交号、题号、用户名或题目标题。
+        // total 返回过滤后的总条数（用来算页数），out 只装当前页。
+        bool ListPage(int page, int page_size, const std::string &verdict,
+                      const std::string &keyword,
+                      std::vector<SubmissionRow> *out, int *total)
+        {
+            if (page < 1)
+                page = 1;
+            if (page_size < 1)
+                page_size = 20;
+            if (page_size > 100)
+                page_size = 100;
+            if (total)
+                *total = 0;
+
+            std::lock_guard<std::mutex> lock(mtx_);
+
+            std::string joins =
+                " FROM submission s "
+                "LEFT JOIN user u ON u.id = s.user_id "
+                "LEFT JOIN problem p ON p.number = CAST(s.question_number AS UNSIGNED)";
+            std::string where = " WHERE 1=1";
+            if (!verdict.empty())
+                where += " AND s.verdict = '" + Escape(verdict) + "'";
+            if (!keyword.empty())
+            {
+                const std::string kw = Escape(keyword);
+                where += " AND (CAST(s.id AS CHAR) LIKE '%" + kw + "%'"
+                         " OR s.question_number LIKE '%" + kw + "%'"
+                         " OR u.username LIKE '%" + kw + "%'"
+                         " OR p.title LIKE '%" + kw + "%')";
+            }
+
+            // 先数总数：分页器要它，顺便可以把越界页码夹回最后一页
+            if (mysql_query(&mysql_, ("SELECT COUNT(*)" + joins + where).c_str()) != 0)
+            {
+                LOG(ERROR) << "统计提交记录失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *cnt_res = mysql_store_result(&mysql_);
+            if (cnt_res == nullptr)
+            {
+                LOG(ERROR) << "取提交记录计数失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            int n = 0;
+            MYSQL_ROW cnt_row = mysql_fetch_row(cnt_res);
+            if (cnt_row && cnt_row[0])
+                n = std::atoi(cnt_row[0]);
+            mysql_free_result(cnt_res);
+            if (total)
+                *total = n;
+
+            const int max_page = (n + page_size - 1) / page_size;
+            if (max_page > 0 && page > max_page)
+                page = max_page;
+            const long offset = static_cast<long>(page - 1) * page_size;
+
+            std::string sql =
+                "SELECT s.id, u.username, s.question_number, s.verdict, s.cpu_limit, s.mem_limit, s.create_time" +
+                joins + where + " ORDER BY s.id DESC LIMIT " + std::to_string(page_size) +
+                " OFFSET " + std::to_string(offset);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "查询提交记录失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+            {
+                LOG(ERROR) << "取提交记录结果集失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            out->clear();
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                SubmissionRow r;
+                r.id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
+                r.username = row[1] ? row[1] : "已注销用户";
+                r.question_number = row[2] ? row[2] : "";
+                r.verdict = row[3] ? row[3] : "SE";
+                r.cpu_limit = row[4] ? std::atoi(row[4]) : 0;
+                r.mem_limit = row[5] ? std::atoi(row[5]) : 0;
+                r.create_time = row[6] ? row[6] : "";
+                out->push_back(r);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
     private:
         // 按字节截断，但不把一个 UTF-8 多字节字符切成两半。
         // 0x80~0xBF 是续字节，落到续字节上就往前退，直到退到字符首字节之后。

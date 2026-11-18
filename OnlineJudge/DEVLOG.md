@@ -3052,3 +3052,87 @@ bool ListUsers(const std::string &keyword, int status_filter, int page, int page
 - 页面级 CSS 仍内联在各模板 `<style>` 里（与项目现有风格一致），公共组件才进 `oj.css`；
 - 题库/提交记录的筛选都在前端做，数据量大了要改成服务端分页；
 - 作答页仍是深色 ACE 主题，和浅色设计稿不完全一致，如需统一再单独改。
+
+---
+
+## 36. 第 36 轮：修好"提交/恢复"按钮失效 + 编辑器尺寸 + 提交记录服务端分页
+
+### 36.1 为什么先查按钮
+
+用户反馈"提交代码 / 恢复初始代码按键失效"。先看代码：两个按钮是
+`<button onclick="submit()">` / `onclick="resetCode()"`，函数本身没问题，
+那就只能是被**依赖脚本加载失败**拖死了。
+
+`one_question.html` 引用的 ACE 带着 SRI：
+
+```html
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.2.6/ace.js"
+        integrity="sha512-6pN175El0JBwTC7epfZmGtPBFNTNY2mQeQK5Ks..." crossorigin="anonymous"></script>
+```
+
+实测把 CDN 上的文件下载下来算哈希：
+
+```
+ace:   sha512-Y/M43OHLyvSuqF2JuQU9RIerW7fH7i/h/7AokQPIXhoYiHIxKXYDCWcuyRSXiVCGGtnfYoIBklTZ4/t26Lrr/A==
+tools: sha512-LSDVz84cb8h0gesexMc3rIqcPR7p2Fdyf4S/AjJJ7f7blmRG9pWNBi5AUIp5KNLJ+nUWOjfa2YLYNSinD+NhYA==
+```
+
+**和标签里写的完全对不上**。SRI 不匹配时浏览器会整段拒绝执行并报
+`Failed to find a valid digest in the 'integrity' attribute`，于是 `ace` 未定义、
+`ace.edit()` 抛错，`editor` 一直是 undefined，两个按钮点下去都是在访问
+不存在的对象——按钮"失效"其实是一条链上的连锁反应，不是按钮自身的问题。
+
+### 36.2 改法
+
+1. **静态资源本地化**：`wwwroot/vendor/ace/`（`ace.js`、`ext-language_tools.js`、
+   `mode-c_cpp.js`、`theme-tomorrow.js`、`theme-tomorrow_night.js`）与
+   `wwwroot/vendor/jquery-2.1.1.min.js`，13 个页面的 `<script src>` 全部改成本地路径。
+   顺带去掉了 SRI 哈希：文件已经同源托管，SRI 只剩"版本升级时忘了改哈希"的风险。
+2. **初始化兜底**：`setupEditor()` 用 `try/catch` 包住 ACE 初始化；`window.ace` 不存在或初始化抛错时
+   隐藏 `<pre id="code">`，插入一个同样高度的 `<textarea id="code-fallback">`，初始内容取自模板
+   预置的 `{{pre_code}}`。`getCode()/setCode()` 统一读这两个后端，提交/恢复逻辑不关心用的是谁。
+3. **事件绑定改为 `addEventListener`**，并且在脚本最后统一绑定——即使编辑器初始化失败，
+   按钮也不会因为内联 `onclick` 指向未定义函数而变成哑键。
+4. **登录/注册也顺手做了同样的加固**：原来 `onclick="doLogin()"` + `$.ajax`，现在改成
+   浏览器原生 `fetch` + `addEventListener`，页面不再依赖 jQuery 的 Ajax（jQuery 只留给 `navbar.js`）。
+
+### 36.3 编辑器尺寸
+
+- 高度固定：`#code { height: 480px }`（窄屏 380px、手机 320px），不再随内容跳动；
+- 宽度可拖：容器 `.editor-shell { resize: horizontal; overflow: auto; min-width: 360px }`，
+  拖右下角只会改宽度，高度锁死；
+- 拖动后 ACE 需要重新测量，用 `ResizeObserver` 调 `editor.resize()`；
+- 主题由 `tomorrow_night`（深色）换成 `tomorrow`（浅色），与第 35 节的设计系统一致。
+
+### 36.4 提交记录改为服务端分页
+
+原来 `/submissions` 一次取最近 50 条，筛选全在前端——库现在 380+ 条，再多就没法看了。
+
+- `submission_model.hpp` 新增
+  `bool ListPage(int page, int page_size, const std::string &verdict, const std::string &keyword,
+                 std::vector<SubmissionRow> *out, int *total)`
+  —— 先 `SELECT COUNT(*)` 再 `LIMIT/OFFSET`，**两段共用同一套 WHERE**（否则会出现"共 3 页、第 3 页空白"）；
+  关键词同时匹配提交号、题号、用户名和题目标题（`LEFT JOIN problem p ON p.number = CAST(s.question_number AS UNSIGNED)`）；
+  越界页码在模型层夹回最后一页。
+- `oj_control.hpp` 的 `AllSubmissions(page, verdict, keyword, html)` 固定每页 20 条。
+- `submissions.html` 的筛选控件改成 `GET` 表单（`q` / `verdict`），翻页链接带上这两个参数；
+  空态文案按"有筛选条件"和"一条都没有"分开。
+- 回归脚本第 4 节加了分页/筛选断言（第 2 页 20 条、`verdict=WA` 页面里不出现 `v-AC`、无关键词命中显示空态）。
+
+### 36.5 验证
+
+- `make clean && make` 通过，重启后只有一个 8080 listener；
+- 分页：`/submissions` 20 行、`?p=999` 夹到最后一页、`?verdict=AC` 只出 AC、`?q=zzz_not_matched` 出空态；
+- 本地静态资源 `/vendor/ace/*`、`/vendor/jquery-2.1.1.min.js` 均 200；
+- 用 jsdom 做了两组无头验证（脚本在 `/tmp/uicheck/`，不入库）：
+  - 编辑器：**故意去掉 ACE**，验证兜底 textarea 出现、恢复按钮还原初始代码、提交按钮发出
+    `/judge/N` 且请求体带着代码；
+  - 登录/注册：空字段提示、失败回显服务端消息、按钮恢复、两次密码不一致提示，全部通过；
+- 回归：同步 `judge_regression.sh` **64/64**、异步 **22/22**、管理端 **114/114**。
+
+### 36.6 遗留
+
+- `worker-c_cpp.js` 在 ACE 1.2.6 的 CDN 上不存在，语法检查因此跑在主线程（大文件会有轻微卡顿），
+  后续要换新版 ACE 或接受现状；
+- 提交记录的分页是 `COUNT(*) + OFFSET`，记录量到十万级要改成"按 id 游标"翻页；
+- 题库页（13 题）仍是前端筛选，量级不大，暂不动。
