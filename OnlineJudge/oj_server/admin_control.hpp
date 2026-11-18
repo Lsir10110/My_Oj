@@ -68,52 +68,101 @@ namespace ns_admin_control
         // P4：新增题目表单（vals 用于回填，error 非空时页面顶部显示红条）
         bool NewProblemForm(const std::map<std::string, std::string> &vals, const std::string &error, std::string *html)
         {
-            return view_.AdminProblemNewExpandHtml(vals, error, html);
+            return view_.AdminProblemFormExpandHtml(vals, error, false, "", html);
+        }
+
+        // P5：编辑表单（从库里 + 磁盘读出当前内容回填；error 非空时用提交上来的内容回填）
+        bool EditProblemForm(const std::string &number, const std::map<std::string, std::string> &vals,
+                             const std::string &error, std::string *html)
+        {
+            if (error.empty() && vals.empty())
+            {
+                ns_admin_model::NewProblem np;
+                std::string err;
+                if (!admin_model_.LoadForEdit(number, &np, &err))
+                {
+                    LOG(ERROR) << "读取题目 " << number << " 失败：" << err << "\n";
+                    return false;
+                }
+                std::map<std::string, std::string> loaded;
+                loaded["title"] = np.title;
+                loaded["star"] = np.star;
+                loaded["mode"] = np.mode;
+                loaded["cpu_limit"] = std::to_string(np.cpu_limit);
+                loaded["mem_limit"] = std::to_string(np.mem_limit);
+                loaded["desc"] = np.desc;
+                loaded["header"] = np.header;
+                loaded["tail"] = np.tail;
+                loaded["cases"] = np.cases;
+                return view_.AdminProblemFormExpandHtml(loaded, "", true, number, html);
+            }
+            return view_.AdminProblemFormExpandHtml(vals, error, true, number, html);
+        }
+
+        // P5：保存编辑。题号不参与修改。
+        bool UpdateProblem(const std::string &number, const std::map<std::string, std::string> &form, std::string *err)
+        {
+            ns_admin_model::NewProblem np;
+            if (!BuildNewProblem(form, &np, err))
+                return false;
+            if (!admin_model_.UpdateProblem(number, np, err))
+                return false;
+            if (!reload_())
+                LOG(ERROR) << "题目已更新，但重新加载题目缓存失败（重启 oj_server 后生效）\n";
+            return true;
+        }
+
+        // P4/P5 公共：表单 -> NewProblem + 校验
+        bool BuildNewProblem(const std::map<std::string, std::string> &form, ns_admin_model::NewProblem *np, std::string *err)
+        {
+            np->title = Trim(Field(form, "title"));
+            np->star = Trim(Field(form, "star"));
+            np->mode = Trim(Field(form, "mode"));
+            np->desc = Field(form, "desc");
+            np->header = Field(form, "header");
+            np->tail = Field(form, "tail");
+            np->cases = Field(form, "cases");
+
+            if (np->title.empty())
+                return Fail(err, "标题不能为空");
+            if (np->title.size() > 64)
+                return Fail(err, "标题过长（上限 64 字节）");
+            if (np->star.size() > 16)
+                return Fail(err, "难度字段过长（上限 16 字节）");
+            if (np->mode != "func" && np->mode != "acm")
+                return Fail(err, "判题模式只能选 func 或 acm");
+            if (!ParseInt(Field(form, "cpu_limit"), 1, 60, &np->cpu_limit))
+                return Fail(err, "时间限制必须是 1~60 之间的整数（秒）");
+            if (!ParseInt(Field(form, "mem_limit"), 1, 1048576, &np->mem_limit))
+                return Fail(err, "内存限制必须是 1~1048576 之间的整数（KB）");
+            if (np->desc.empty())
+                return Fail(err, "题面（desc.txt）不能为空");
+            if (np->desc.size() > 60000)
+                return Fail(err, "题面过长（上限 60000 字节）");
+            if (np->header.empty())
+                return Fail(err, "编辑区模板（header.cpp）不能为空");
+            if (np->header.size() > 65536)
+                return Fail(err, "模板过长（上限 65536 字节）");
+            if (np->mode == "func")
+            {
+                if (np->tail.empty())
+                    return Fail(err, "函数式题目必须提供测试代码（tail.cpp）");
+                if (np->tail.size() > 65536)
+                    return Fail(err, "测试代码过长（上限 65536 字节）");
+            }
+            else if (np->cases.size() > 256 * 1024)
+            {
+                return Fail(err, "用例文本过长（上限 256KB）");
+            }
+            return true;
         }
 
         // P4：校验并创建题目。返回 false 时 err 是可以直接展示给管理员的完整原因。
         bool CreateProblem(const std::map<std::string, std::string> &form, std::string *err, std::string *number)
         {
             ns_admin_model::NewProblem np;
-            np.title = Trim(Field(form, "title"));
-            np.star = Trim(Field(form, "star"));
-            np.mode = Trim(Field(form, "mode"));
-            np.desc = Field(form, "desc");
-            np.header = Field(form, "header");
-            np.tail = Field(form, "tail");
-            np.cases = Field(form, "cases");
-
-            if (np.title.empty())
-                return Fail(err, "标题不能为空");
-            if (np.title.size() > 64)
-                return Fail(err, "标题过长（上限 64 字节）");
-            if (np.star.size() > 16)
-                return Fail(err, "难度字段过长（上限 16 字节）");
-            if (np.mode != "func" && np.mode != "acm")
-                return Fail(err, "判题模式只能选 func 或 acm");
-            if (!ParseInt(Field(form, "cpu_limit"), 1, 60, &np.cpu_limit))
-                return Fail(err, "时间限制必须是 1~60 之间的整数（秒）");
-            if (!ParseInt(Field(form, "mem_limit"), 1, 1048576, &np.mem_limit))
-                return Fail(err, "内存限制必须是 1~1048576 之间的整数（KB）");
-            if (np.desc.empty())
-                return Fail(err, "题面（desc.txt）不能为空");
-            if (np.desc.size() > 60000)
-                return Fail(err, "题面过长（上限 60000 字节）");
-            if (np.header.empty())
-                return Fail(err, "编辑区模板（header.cpp）不能为空");
-            if (np.header.size() > 65536)
-                return Fail(err, "模板过长（上限 65536 字节）");
-            if (np.mode == "func")
-            {
-                if (np.tail.empty())
-                    return Fail(err, "函数式题目必须提供测试代码（tail.cpp）");
-                if (np.tail.size() > 65536)
-                    return Fail(err, "测试代码过长（上限 65536 字节）");
-            }
-            else if (np.cases.size() > 256 * 1024)
-            {
-                return Fail(err, "用例文本过长（上限 256KB）");
-            }
+            if (!BuildNewProblem(form, &np, err))
+                return false;
 
             if (!admin_model_.CreateProblem(np, err, number))
                 return false;

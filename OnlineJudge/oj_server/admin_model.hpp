@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 #include "../comm/Log.hpp"
 #include "../comm/Util.hpp"
 #include "problem_model.hpp"
@@ -172,6 +173,132 @@ namespace ns_admin_model
 
             *new_number = number;
             LOG(INFO) << "新增题目 #" << number << " " << np.title << "\n";
+            return true;
+        }
+
+        // 读取一道题用于编辑：元数据来自表、正文来自文件、ACM 用例拼回文本
+        bool LoadForEdit(const std::string &number, NewProblem *np, std::string *err)
+        {
+            Problem p;
+            if (!problem_model_.GetByNumber(number, &p))
+            {
+                *err = "题目 #" + number + " 不存在或已下线";
+                return false;
+            }
+            np->title = p.title;
+            np->star = p.star;
+            np->cpu_limit = p.cpu_limit;
+            np->mem_limit = p.mem_limit;
+            np->mode = p.mode;
+
+            const std::string dir = kQuestionsDir + number + "/";
+            ns_util::FileUtil::ReadFile(dir + "desc.txt", &np->desc, true);
+            ns_util::FileUtil::ReadFile(dir + "header.cpp", &np->header, true);
+            if (p.mode != "acm")
+                ns_util::FileUtil::ReadFile(dir + "tail.cpp", &np->tail, true);
+            else
+                np->cases = CasesToText(dir + "cases/");
+            return true;
+        }
+
+        // 编辑题目（P5）。题号不可变；文件用"写临时文件 + rename"逐个原子替换，
+        // 中途失败最多是"部分文件已更新"，不会出现写了一半的文件。
+        bool UpdateProblem(const std::string &number, const NewProblem &np, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(create_mtx_); // 与新增共用一把锁：文件与表的一致性
+
+            Problem exist;
+            if (!problem_model_.GetByNumber(number, &exist))
+            {
+                *err = "题目 #" + number + " 不存在或已下线";
+                return false;
+            }
+
+            std::string check_err;
+            if (!SyntaxCheck(np, &check_err))
+            {
+                *err = "代码编译失败（模板与测试代码拼起来必须能通过编译）：\n" + check_err;
+                return false;
+            }
+
+            const std::string dir = kQuestionsDir + number + "/";
+            struct stat st;
+            if (stat(dir.c_str(), &st) != 0 && mkdir(dir.c_str(), 0755) != 0)
+            {
+                *err = "题目目录不存在且无法创建：questions/" + number + "/";
+                return false;
+            }
+
+            auto write_atomic = [&](const std::string &name, const std::string &content) -> bool
+            {
+                std::string final_path = dir + name;
+                std::string tmp = final_path + ".tmp";
+                if (!ns_util::FileUtil::WriteFile(tmp, content))
+                {
+                    *err = "写入文件失败：" + tmp;
+                    return false;
+                }
+                if (std::rename(tmp.c_str(), final_path.c_str()) != 0)
+                {
+                    unlink(tmp.c_str());
+                    *err = "替换文件失败：" + final_path;
+                    return false;
+                }
+                return true;
+            };
+
+            if (!write_atomic("desc.txt", np.desc))
+                return false;
+            if (!write_atomic("header.cpp", np.header))
+                return false;
+
+            if (np.mode == "acm")
+            {
+                auto cases = ParseCases(np.cases);
+                if (cases.empty())
+                {
+                    *err = "ACM 题至少需要一组用例";
+                    return false;
+                }
+                std::string cases_dir = dir + "cases/";
+                struct stat cst;
+                if (stat(cases_dir.c_str(), &cst) != 0 && mkdir(cases_dir.c_str(), 0755) != 0)
+                {
+                    *err = "创建用例目录失败";
+                    return false;
+                }
+                for (size_t i = 0; i < cases.size(); i++)
+                {
+                    std::string idx = std::to_string(i + 1);
+                    if (!write_atomic("cases/" + idx + ".in", cases[i].first) ||
+                        !write_atomic("cases/" + idx + ".out", cases[i].second))
+                        return false;
+                }
+                RemoveStaleCases(cases_dir, cases.size());
+                unlink((dir + "tail.cpp").c_str()); // acm 不再需要 tail
+            }
+            else
+            {
+                if (!write_atomic("tail.cpp", np.tail))
+                    return false;
+                RemoveCasesDir(dir + "cases/"); // func 不再需要用例
+            }
+
+            Problem p;
+            p.number = number;
+            p.title = np.title;
+            p.star = np.star;
+            p.cpu_limit = np.cpu_limit;
+            p.mem_limit = np.mem_limit;
+            p.mode = np.mode;
+            std::string db_err;
+            if (!problem_model_.Update(number, p, &db_err))
+            {
+                *err = "更新 problem 表失败：" + db_err;
+                return false;
+            }
+
+            LOG(INFO) << "编辑题目 #" << number << " " << np.title << "\n";
             return true;
         }
 
@@ -446,6 +573,92 @@ namespace ns_admin_model
                 unlink(p.c_str());
             rmdir((dir + "cases/").c_str()); // 不存在时失败，忽略
             rmdir(dir.c_str());
+        }
+
+        // 用例文本：case1.in + "---" + case1.out + "===" + case2.in ...
+        static std::string CasesToText(const std::string &cases_dir)
+        {
+            std::vector<int> idx;
+            DIR *d = opendir(cases_dir.c_str());
+            if (d == nullptr)
+                return "";
+            struct dirent *e = nullptr;
+            while ((e = readdir(d)) != nullptr)
+            {
+                std::string name = e->d_name;
+                if (name.size() > 3 && name.compare(name.size() - 3, 3, ".in") == 0)
+                    idx.push_back(std::atoi(name.substr(0, name.size() - 3).c_str()));
+            }
+            closedir(d);
+            std::sort(idx.begin(), idx.end());
+
+            std::string out;
+            for (size_t i = 0; i < idx.size(); i++)
+            {
+                std::string in, expect;
+                ns_util::FileUtil::ReadFile(cases_dir + std::to_string(idx[i]) + ".in", &in, true);
+                ns_util::FileUtil::ReadFile(cases_dir + std::to_string(idx[i]) + ".out", &expect, true);
+                if (i > 0)
+                    out += "===\n";
+                out += in;
+                out += "---\n";
+                out += expect;
+            }
+            return out;
+        }
+
+        // 用例数量变少时，把多出来的 N.in/N.out 删掉，否则旧用例会混进判题
+        static void RemoveStaleCases(const std::string &cases_dir, size_t keep)
+        {
+            DIR *d = opendir(cases_dir.c_str());
+            if (d == nullptr)
+                return;
+            struct dirent *e = nullptr;
+            std::vector<std::string> stale;
+            while ((e = readdir(d)) != nullptr)
+            {
+                std::string name = e->d_name;
+                if (name == "." || name == "..")
+                    continue;
+                size_t dot = name.find_last_of('.');
+                if (dot == std::string::npos)
+                    continue;
+                std::string base = name.substr(0, dot);
+                std::string ext = name.substr(dot);
+                if (ext != ".in" && ext != ".out")
+                    continue;
+                bool all_digit = !base.empty();
+                for (char c : base)
+                    if (c < '0' || c > '9')
+                    {
+                        all_digit = false;
+                        break;
+                    }
+                if (all_digit && static_cast<size_t>(std::atoi(base.c_str())) > keep)
+                    stale.push_back(cases_dir + name);
+            }
+            closedir(d);
+            for (const auto &p : stale)
+                unlink(p.c_str());
+        }
+
+        static void RemoveCasesDir(const std::string &cases_dir)
+        {
+            DIR *d = opendir(cases_dir.c_str());
+            if (d == nullptr)
+                return;
+            struct dirent *e = nullptr;
+            std::vector<std::string> files;
+            while ((e = readdir(d)) != nullptr)
+            {
+                std::string name = e->d_name;
+                if (name != "." && name != "..")
+                    files.push_back(cases_dir + name);
+            }
+            closedir(d);
+            for (const auto &p : files)
+                unlink(p.c_str());
+            rmdir(cases_dir.c_str());
         }
 
         ProblemModel problem_model_;

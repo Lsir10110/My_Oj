@@ -253,6 +253,118 @@ if [ -n "$NEW_NUM" ]; then
     esac
 fi
 
+echo "== 8. 编辑题目（P5）=="
+ORIG_TITLE=$(sql "SELECT title FROM problem WHERE number=1")
+ORIG_STAR=$(sql "SELECT star FROM problem WHERE number=1")
+ORIG_CPU=$(sql "SELECT cpu_limit FROM problem WHERE number=1")
+ORIG_MEM=$(sql "SELECT mem_limit FROM problem WHERE number=1")
+
+# 8.1 打开编辑表单：标题、题号、已填内容都要在
+code=$(curl -s -o /tmp/oj_edit_form.html -w '%{http_code}' -b "$ADMIN_COOKIE" "$OJ/admin/problems/1/edit")
+[ "$code" = "200" ] && ok "编辑表单可以打开" || bad "编辑表单返回 $code（期望 200）"
+case "$(cat /tmp/oj_edit_form.html)" in *"编辑题目 #1"*) ok "表单标题带题号";; *) bad "表单标题没有题号";; esac
+case "$(cat /tmp/oj_edit_form.html)" in *"value=\"$ORIG_TITLE\""*) ok "表单回填了当前标题";; *) bad "表单没有回填原标题";; esac
+
+# 8.2 改标题（其余字段用磁盘上的原样内容）
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/1/update" \
+    --data-urlencode "title=【回归】临时改过的标题" --data-urlencode "star=$ORIG_STAR" \
+    --data-urlencode "cpu_limit=$ORIG_CPU" --data-urlencode "mem_limit=$ORIG_MEM" \
+    --data-urlencode "mode=func" \
+    --data-urlencode "desc@oj_server/questions/1/desc.txt" \
+    --data-urlencode "header@oj_server/questions/1/header.cpp" \
+    --data-urlencode "tail@oj_server/questions/1/tail.cpp")
+[ "$code" = "302" ] && ok "保存编辑返回 302" || bad "保存编辑返回 $code（期望 302）"
+[ "$(sql "SELECT title FROM problem WHERE number=1")" = "【回归】临时改过的标题" ] \
+    && ok "数据库里的标题已更新" || bad "数据库里的标题没变"
+case "$(curl -s -m 10 "$OJ/all_questions")" in
+    *"【回归】临时改过的标题"*) ok "题库页立刻生效（不用重启）";;
+    *) bad "题库页还是旧标题（缓存没刷新？）";;
+esac
+
+# 8.3 语法错误的测试代码必须被拦下，且**不能**覆盖掉原来的文件
+BEFORE_MD5=$(md5sum "oj_server/questions/1/tail.cpp" | awk '{print $1}')
+code=$(curl -s -o /tmp/oj_edit_bad.html -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/1/update" \
+    --data-urlencode "title=【回归】不该被写进去" --data-urlencode "star=$ORIG_STAR" \
+    --data-urlencode "cpu_limit=$ORIG_CPU" --data-urlencode "mem_limit=$ORIG_MEM" \
+    --data-urlencode "mode=func" \
+    --data-urlencode "desc@oj_server/questions/1/desc.txt" \
+    --data-urlencode "header@oj_server/questions/1/header.cpp" \
+    --data-urlencode "tail=void Test1(){ 这不是 C++ }")
+[ "$code" = "400" ] && ok "编译不过的修改被 400 拦下" || bad "非法修改返回 $code（期望 400）"
+case "$(cat /tmp/oj_edit_bad.html)" in *"代码编译失败"*) ok "错误页带编译失败原因";; *) bad "错误页没有编译失败提示";; esac
+[ "$(md5sum "oj_server/questions/1/tail.cpp" | awk '{print $1}')" = "$BEFORE_MD5" ] \
+    && ok "失败时没有覆盖磁盘上的原文件" || bad "失败时把原文件写坏了"
+
+# 8.4 改回原标题
+curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/1/update" \
+    --data-urlencode "title=$ORIG_TITLE" --data-urlencode "star=$ORIG_STAR" \
+    --data-urlencode "cpu_limit=$ORIG_CPU" --data-urlencode "mem_limit=$ORIG_MEM" \
+    --data-urlencode "mode=func" \
+    --data-urlencode "desc@oj_server/questions/1/desc.txt" \
+    --data-urlencode "header@oj_server/questions/1/header.cpp" \
+    --data-urlencode "tail@oj_server/questions/1/tail.cpp" >/dev/null
+[ "$(sql "SELECT title FROM problem WHERE number=1")" = "$ORIG_TITLE" ] \
+    && ok "原标题已恢复" || bad "原标题没有恢复（测试改坏了一道真题！）"
+
+# 8.5 模式切换：func -> acm（tail 会被删、cases 会落盘）-> func
+ED_TITLE="【回归】模式切换 $(date +%s)"
+EH='#include <iostream>
+using namespace std;
+
+class Solution {
+public:
+    int add(int a, int b) { return a + b; }
+};
+'
+ET='#ifndef COMPILER_ONLINE
+#include "header.cpp"
+#endif
+int main() { cout << Solution().add(1, 2) << endl; return 0; }
+'
+curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/create" \
+    --data-urlencode "title=$ED_TITLE" --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" \
+    --data-urlencode "mem_limit=30000" --data-urlencode "mode=func" \
+    --data-urlencode "desc=模式切换测试" --data-urlencode "header=$EH" --data-urlencode "tail=$ET" >/dev/null
+ED_NUM=$(sql "SELECT number FROM problem WHERE title='$ED_TITLE'")
+
+if [ -n "$ED_NUM" ]; then
+    code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/$ED_NUM/update" \
+        --data-urlencode "title=$ED_TITLE" --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" \
+        --data-urlencode "mem_limit=30000" --data-urlencode "mode=acm" \
+        --data-urlencode "desc=模式切换测试" --data-urlencode "header=#include <iostream>
+using namespace std;
+int main(){ long long a,b; cin>>a>>b; cout<<a+b<<endl; return 0; }
+" --data-urlencode $'cases=3 4\n---\n7\n===\n-1 1\n---\n0')
+    [ "$code" = "302" ] && ok "func -> acm 保存成功" || bad "切换到 acm 返回 $code"
+    [ "$(sql "SELECT mode FROM problem WHERE number=$ED_NUM")" = "acm" ] && ok "库里模式已变为 acm" || bad "库里模式没变"
+    [ -f "oj_server/questions/$ED_NUM/cases/1.in" ] && ok "ACM 用例已落盘" || bad "没生成 cases/1.in"
+    [ ! -f "oj_server/questions/$ED_NUM/tail.cpp" ] && ok "ACM 模式下删掉了 tail.cpp" || bad "tail.cpp 还在"
+
+    # 切到 acm 之后判题链路仍然通
+    python3 -c "import json,sys; json.dump({'code': sys.argv[1]}, open('/tmp/oj_admin_sub2.json','w'))" \
+        '#include <iostream>
+using namespace std;
+int main(){ long long a,b; cin>>a>>b; cout<<a+b<<endl; return 0; }
+'
+    sid=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$ED_NUM" \
+        -H 'Content-Type: application/json' --data @/tmp/oj_admin_sub2.json \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
+    verdict=""
+    for _ in $(seq 1 20); do
+        sleep 0.5
+        verdict=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
+        [ -n "$verdict" ] && [ "$verdict" != "PENDING" ] && break
+    done
+    [ "$verdict" = "AC" ] && ok "编辑后的 ACM 题判题正常（AC）" || bad "编辑后的 ACM 题 verdict=$verdict（期望 AC）"
+
+    rm -rf "oj_server/questions/$ED_NUM"
+    sql "DELETE FROM problem WHERE number=$ED_NUM" >/dev/null 2>&1
+    sql "DELETE FROM submission WHERE question_number='$ED_NUM'" >/dev/null 2>&1
+    curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/reload" -d ''
+else
+    bad "临时题创建失败，跳过模式切换用例"
+fi
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

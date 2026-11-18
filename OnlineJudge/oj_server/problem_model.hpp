@@ -124,6 +124,26 @@ namespace ns_problem_model
             return true;
         }
 
+        // 更新题目元数据（P5 编辑）。题号是主键/唯一键，**不参与更新**：
+        // submission.question_number 引用的就是它，改了会让历史提交指错题。
+        bool Update(const std::string &number, const Problem &p, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "UPDATE problem SET title='" + Escape(p.title) + "',star='" + Escape(p.star) +
+                "',cpu_limit=" + std::to_string(p.cpu_limit) +
+                ",mem_limit=" + std::to_string(p.mem_limit) +
+                ",mode='" + Escape(p.mode) + "',update_time=NOW() WHERE number=" + number;
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                if (err)
+                    *err = mysql_error(&mysql_);
+                LOG(ERROR) << "更新题目失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return true;
+        }
+
     private:
         std::string Escape(const std::string &in)
         {

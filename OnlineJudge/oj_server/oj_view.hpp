@@ -100,14 +100,26 @@ namespace ns_view
             tpl->Expand(html, &root);
             return true;
         }
-        // 管理端占位页（P1）：只负责把标题/说明塞进模板，具体内容后续阶段再填
-        // P4：新增题目表单。出错时把用户已经填的内容原样回填，不让人重敲一遍
-        bool AdminProblemNewExpandHtml(const std::map<std::string, std::string> &vals,
-                                       const std::string &error, std::string *html)
+        // 管理端题目表单（P4 新增 / P5 编辑共用一套模板）。出错时把已填内容原样回填。
+        bool AdminProblemFormExpandHtml(const std::map<std::string, std::string> &vals,
+                                        const std::string &error, bool is_edit, const std::string &number,
+                                        std::string *html)
         {
-            std::string src_html = template_path + "admin_problem_new.html";
-            ctemplate::TemplateDictionary root("admin_problem_new");
-            root.SetValue("title", "新增题目");
+            std::string src_html = template_path + "admin_problem_form.html";
+            ctemplate::TemplateDictionary root("admin_problem_form");
+            root.SetValue("title", is_edit ? ("编辑题目 #" + number) : "新增题目");
+            root.SetValue("head_title", is_edit ? ("编辑题目 #" + number) : "新增题目");
+            root.SetValue("form_action", is_edit ? ("/admin/problems/" + number + "/update") : "/admin/problems/create");
+            root.SetValue("submit_label", is_edit ? "保存修改" : "保存题目");
+            if (is_edit)
+            {
+                root.AddSectionDictionary("is_edit");
+                root.SetValue("f_number", HtmlEscape(number));
+            }
+            else
+            {
+                root.AddSectionDictionary("is_new");
+            }
 
             auto get = [&vals](const std::string &k, const std::string &def) -> std::string
             {

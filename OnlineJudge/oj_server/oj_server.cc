@@ -190,6 +190,47 @@ int main()
         res.status = ok ? 200 : 500;
         res.set_content(ok ? "{\"ok\":true}" : "{\"ok\":false}", "application/json;charset=utf-8"); });
 
+    // P5：编辑题目（表单）
+    svr.Get(R"(/admin/problems/(\d+)/edit)", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::string html;
+        if (!admin_ctrl.EditProblemForm(number, std::map<std::string, std::string>(), "", &html))
+        {
+            res.status = 404;
+            res.set_content("<h2>404</h2><p>题目不存在或已下线。</p>", "text/html;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    // P5：保存编辑
+    svr.Post(R"(/admin/problems/(\d+)/update)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::map<std::string, std::string> form;
+        const char *keys[] = {"title", "star", "mode", "cpu_limit", "mem_limit",
+                              "desc", "header", "tail", "cases"};
+        for (const char *k : keys)
+            form[k] = req.get_param_value(k);
+        std::string err;
+        if (admin_ctrl.UpdateProblem(number, form, &err))
+        {
+            res.set_redirect("/admin/problems");
+            return;
+        }
+        std::string html;
+        res.status = 400;
+        if (!admin_ctrl.EditProblemForm(number, form, err, &html))
+            res.set_content("保存失败：" + err, "text/plain;charset=utf-8");
+        else
+            res.set_content(html, "text/html;charset=utf-8"); });
+
     // P4：新增题目（表单 + 提交）
     svr.Get("/admin/problems/new", [&](const Request &req, Response &res)
             {

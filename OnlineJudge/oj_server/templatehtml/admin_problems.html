@@ -266,6 +266,7 @@
                         <th>状态</th>
                         <th>用例</th>
                         <th>一致性</th>
+                    <th>操作</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -279,11 +280,12 @@
                         <td class="{{status_class}}">{{status_text}}</td>
                         <td class="{{cases_class}}">{{cases}}</td>
                         <td class="{{health_class}}">{{health}}</td>
+                        <td class="ops"><a href="/admin/problems/{{number}}/edit">编辑</a></td>
                     </tr>
                     {{/problems}}
                     {{#no_problems}}
                     <tr>
-                        <td colspan="8" class="muted">还没有任何题目。</td>
+                        <td colspan="9" class="muted">还没有任何题目。</td>
                     </tr>
                     {{/no_problems}}
                 </tbody>

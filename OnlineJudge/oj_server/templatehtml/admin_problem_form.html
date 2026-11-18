@@ -201,7 +201,9 @@
 
     <div class="wrap">
         <div class="card">
-            <h1>{{title}}</h1>
+            <h1>{{head_title}}</h1>
+            {{#is_edit}}<p class="sub">题号 <strong>#{{f_number}}</strong> 创建后不可修改（历史提交按题号关联）。</p>{{/is_edit}}
+            {{#is_new}}<p class="sub">题号由系统按当前最大题号 +1 自动分配。</p>{{/is_new}}
             <p class="sub">题号由系统自动分配（当前最大题号 + 1）。保存时会先用 g++ 做一次语法检查，
                 模板与测试代码拼起来编译不过的题目不会被写进题库。</p>
 
@@ -209,7 +211,7 @@
             <div class="err">{{error}}</div>
             {{/error}}
 
-            <form method="post" action="/admin/problems/create">
+            <form method="post" action="{{form_action}}">
                 <div class="row">
                     <div class="field">
                         <label>标题</label>
@@ -257,7 +259,7 @@
                 </div>
 
                 <div class="actions">
-                    <button type="submit">保存题目</button>
+                    <button type="submit">{{submit_label}}</button>
                     <a class="cancel" href="/admin/problems">取消</a>
                 </div>
             </form>

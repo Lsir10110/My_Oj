@@ -32,6 +32,7 @@
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
 | S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
 | P1 | 2026-11-18 | 管理端**鉴权地基**：角色现查库、`/admin` 路由守卫（401/403/200）、导航栏"管理"入口、占位页 | `test/admin_regression.sh` 21 项 + 异步 22 项 | 完成 |
+| P5 | 2026-11-18 | 编辑题目：表单复用 + 原子写 + 语法检查 + 模式切换（func↔acm）的连带清理 | admin 54 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P4 | 2026-11-18 | 新增题目：表单 + 校验 + 先落文件后落库 + `g++ -fsyntax-only` 前置检查 + `/admin/reload` | admin 39 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P3 | 2026-11-18 | 题目管理**只读列表 + 一致性自检**：`admin_model.hpp` 三方核对（problem 表 / questions.list / 目录），`/admin/problems` 真实列表 | admin 31 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P2 | 2026-11-18 | 题目**元数据入库**（`problem` 表 + 迁移脚本 + `problem_model.hpp` + `oj_model` 改查库、正文仍读文件） | 同步 60 项 + 异步 22 项 + 管理 25 项 | 完成 |
@@ -2420,3 +2421,83 @@ ns_admin_control::AdminControl admin_ctrl(&user_ctrl, [&ctrl]() { return ctrl.Re
 
 编辑题目：改标题/难度/限制/题面/模板/测试代码，**不许改题号**（`submission.question_number` 引用的就是它）。
 编辑同样要过语法检查；写完文件后 `Reload()`。
+
+## 27. P5：编辑题目
+
+### 27.1 一条硬规则：题号不可改
+
+`submission.question_number` 存的是题号字符串，历史提交全靠它找到"当时做的是哪道题"。
+改题号等于把历史记录全部指向别的题——所以编辑表单里题号只显示不可编辑，`problem_model_.Update()`
+的 SQL 也**根本不含 number 字段**（即使有人伪造 POST 也改不了）。
+
+### 27.2 一套模板，两个模式
+
+P4 的 `admin_problem_new.html` 改名 `admin_problem_form.html`，靠变量区分：
+
+| 变量 | 新增 | 编辑 |
+| --- | --- | --- |
+| `head_title` | 新增题目 | 编辑题目 #N |
+| `form_action` | `/admin/problems/create` | `/admin/problems/N/update` |
+| `submit_label` | 保存题目 | 保存修改 |
+| `is_new` / `is_edit` | 二选一的 section | 同左 |
+
+**ctemplate 没有 `{{^section}}`**（P3 已经踩过一次），所以"新增/编辑"不是用"不是编辑"表达的，
+而是两个 section 各挂一个：`is_new` 和 `is_edit`，谁都不挂就没提示——宁可少一行说明，也不要模板报错。
+
+### 27.3 原子写：先写 .tmp 再 rename
+
+```cpp
+auto write_atomic = [&](const std::string &name, const std::string &content) -> bool {
+    std::string tmp = dir + name + ".tmp";
+    if (!FileUtil::WriteFile(tmp, content)) return false;
+    return rename(tmp.c_str(), (dir + name).c_str()) == 0;
+};
+```
+
+直接 `ofstream` 覆盖 `tail.cpp`，如果进程在写到一半时挂了（或者磁盘满），题库里就躺着一个**截断的 .cpp**，
+而这玩意儿会被下一次判题直接拿去编译，症状是"所有人都编译失败"，还很难联想到是编辑操作弄坏的。
+`rename` 在同一个文件系统内是原子的：要么旧内容，要么新内容，不会出现半个文件。
+
+### 27.4 模式切换的连带清理
+
+`func -> acm` 和 `acm -> func` 不只是改个字段：
+
+| 方向 | 落盘 | 清理 |
+| --- | --- | --- |
+| func → acm | 写 `cases/*.in|out` | 删 `tail.cpp`（ACM 不拼 tail） |
+| acm → func | 写 `tail.cpp` | 删整个 `cases/` 目录 |
+
+不清理的话，P3 的自检页会一直标"ACM 题缺 tail / 函数题有用例目录"这类假问题，
+而且旧用例还占着磁盘、让人误以为它们still生效。
+
+### 27.5 失败了就什么都别写
+
+顺序是：`读旧数据校验存在 → 语法检查 → 写文件 → 改库`。
+语法检查在写盘之前，所以编辑一份编译不过的测试代码，**磁盘和库都不会被碰**——
+回归脚本里用 `md5sum` 对比了编辑前后的 `tail.cpp` 来证明这一点（`失败时没有覆盖磁盘上的原文件`）。
+
+### 27.6 回填的两种来源
+
+- 打开表单：从库里读元数据 + 从磁盘读三个文本/用例，渲染成表单；
+- 提交失败：把**用户刚提交的内容**回填，而不是重新从磁盘读（否则人家改的东西全没了）。
+
+`EditProblemForm(number, vals, error, html)` 用 `vals` 是否为空来区分这两种来源。
+
+### 27.7 验证
+
+| 场景 | 结果 |
+| --- | --- |
+| 打开 #1 编辑页 | 200，标题带 `#1`，回填 `判断回文数` |
+| 改标题 | 302，库里和题库页都立刻变（`reload_()` 生效） |
+| 测试代码写成语法错误 | 400 + g++ 原因，`tail.cpp` 的 md5 不变，库里的标题也没变 |
+| 改回原标题 | 恢复原值（脚本最后必须做，否则改坏真题） |
+| func → acm | 302，`cases/1.in` 落盘、`tail.cpp` 消失、库 `mode=acm`，判题 AC |
+| acm → func | 302，`tail.cpp` 回来、`cases/` 消失 |
+
+回归：`admin_regression.sh` 第 8 节 15 条 → **54/54**；同步 **60/60**；异步 **22/22**。
+
+### 27.8 遗留
+
+- 无并发控制：两个人同时编辑同一道题，后保存的覆盖先保存的（最后写入者赢）。管理端人少，先接受。
+- 无版本历史：改错了只能凭记忆改回来（审计日志在 P7）。
+- 题号不可改是**设计约束**，不是缺陷。
