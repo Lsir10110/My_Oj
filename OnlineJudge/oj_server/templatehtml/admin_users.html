@@ -244,7 +244,13 @@
                padding: 10px 14px; margin: 12px 0; font-size: 13px; }
         .search { display: flex; gap: 8px; margin-bottom: 14px; }
         .search input { flex: 0 0 260px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
+        .search select { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; background: #fff; }
         .search button { padding: 8px 18px; border-radius: 8px; border: 1px solid #2563eb; background: #2563eb; color: #fff; cursor: pointer; }
+        .search .reset { align-self: center; color: #64748b; font-size: 13px; text-decoration: none; }
+        .search .reset:hover { text-decoration: underline; }
+        .pager { display: flex; gap: 14px; align-items: center; margin-top: 14px; font-size: 13px; }
+        .pager a { color: #2563eb; text-decoration: none; }
+        .pager a:hover { text-decoration: underline; }
         table.grid { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
         table.grid th, table.grid td { padding: 10px 12px; text-align: left; font-size: 13px; border-bottom: 1px solid #f1f5f9; }
         table.grid th { background: #f8fafc; color: #475569; font-weight: 600; }
@@ -275,7 +281,7 @@
 
     <div class="wrap">
         <h1>用户管理</h1>
-        <p class="sub">共 {{total}} 个用户（最多显示最近 200 个）。可以设为管理员、封禁、解封；不能改自己，也不会让最后一个管理员消失。</p>
+        <p class="sub">共 {{total}} 个用户，第 {{page}} / {{max_page}} 页。可以设为管理员、封禁、解封；不能改自己，也不会让最后一个管理员消失。</p>
 
         {{#error}}
         <div class="err">{{error}}</div>
@@ -283,7 +289,13 @@
 
         <form method="get" action="/admin/users" class="search">
             <input type="text" name="q" value="{{keyword}}" placeholder="按用户名搜索">
-            <button type="submit">搜索</button>
+            <select name="status">
+                <option value="-1" {{#sel_all}}selected{{/sel_all}}>全部状态</option>
+                <option value="0" {{#sel_normal}}selected{{/sel_normal}}>只看正常</option>
+                <option value="1" {{#sel_banned}}selected{{/sel_banned}}>只看已封禁</option>
+            </select>
+            <button type="submit">筛选</button>
+            <a class="reset" href="/admin/users">重置</a>
         </form>
 
         <table class="grid">
@@ -325,6 +337,12 @@
                 {{/no_users}}
             </tbody>
         </table>
+
+        <div class="pager">
+            {{#has_prev}}<a href="/admin/users?p={{prev_page}}{{query_suffix}}">← 上一页</a>{{/has_prev}}
+            <span class="muted">第 {{page}} / {{max_page}} 页</span>
+            {{#has_next}}<a href="/admin/users?p={{next_page}}{{query_suffix}}">下一页 →</a>{{/has_next}}
+        </div>
     </div>
 
     <script src="/navbar.js"></script>

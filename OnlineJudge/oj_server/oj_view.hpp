@@ -159,15 +159,38 @@ namespace ns_view
             return true;
         }
 
-        // P9：用户管理列表
+        // P9/P11：用户管理列表（分页 + 状态筛选）
         bool AdminUsersExpandHtml(const std::vector<ns_user_model::UserRow> &rows,
-                                  const std::string &keyword, const std::string &error, std::string *html)
+                                  const std::string &keyword, int status_filter,
+                                  int page, int max_page, int total,
+                                  const std::string &error, std::string *html)
         {
             std::string src_html = template_path + "admin_users.html";
             ctemplate::TemplateDictionary root("admin_users");
             root.SetValue("title", "用户管理");
             root.SetValue("keyword", HtmlEscape(keyword));
-            root.SetValue("total", std::to_string(rows.size()));
+            root.SetValue("total", std::to_string(total));
+            root.SetValue("page", std::to_string(page));
+            root.SetValue("max_page", std::to_string(max_page));
+            root.SetValue("prev_page", std::to_string(page > 1 ? page - 1 : 1));
+            root.SetValue("next_page", std::to_string(page < max_page ? page + 1 : max_page));
+            if (page > 1)
+                root.AddSectionDictionary("has_prev");
+            if (page < max_page)
+                root.AddSectionDictionary("has_next");
+            // 状态筛选：下拉框用 section 标出当前选中项（ctemplate 没法定向设置 option）
+            root.SetValue("status_value", std::to_string(status_filter));
+            root.SetValue("status_label", status_filter == 0 ? "只看正常" : (status_filter == 1 ? "只看已封禁" : "全部状态"));
+            if (status_filter == 0)
+                root.AddSectionDictionary("sel_normal");
+            else if (status_filter == 1)
+                root.AddSectionDictionary("sel_banned");
+            else
+                root.AddSectionDictionary("sel_all");
+            std::string qs = "&q=" + UrlEncode(keyword);
+            if (status_filter == 0 || status_filter == 1)
+                qs += "&status=" + std::to_string(status_filter);
+            root.SetValue("query_suffix", qs);
             if (!error.empty())
                 root.AddSectionDictionary("error")->SetValue("error", HtmlEscape(error));
             for (const auto &u : rows)

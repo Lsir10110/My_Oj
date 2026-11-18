@@ -178,13 +178,20 @@ namespace ns_admin_control
         //   1) 不能改自己的角色/状态（想降权就让另一个管理员来改）；
         //   2) 不能把这一个还在岗的管理员降成普通用户（防止系统里一个管理员都不剩）；
         //   3) 目标用户必须存在。
-        bool UsersPage(const std::string &keyword, const std::string &error, std::string *html)
+        bool UsersPage(const std::string &keyword, int status_filter, int page,
+                       const std::string &error, std::string *html)
         {
+            const int kPageSize = 50;
             std::vector<ns_user_model::UserRow> rows;
             std::string err = error;
-            if (!user_ctrl_->ListUsers(keyword, &rows))
+            int total = 0;
+            if (!user_ctrl_->ListUsers(keyword, status_filter, page, kPageSize, &rows, &total))
                 err = "读取用户列表失败";
-            return view_.AdminUsersExpandHtml(rows, keyword, err, html);
+            int max_page = (total + kPageSize - 1) / kPageSize;
+            if (max_page < 1)
+                max_page = 1;
+            int cur = page < 1 ? 1 : (page > max_page ? max_page : page);
+            return view_.AdminUsersExpandHtml(rows, keyword, status_filter, cur, max_page, total, err, html);
         }
 
         bool ChangeUserRole(uint64_t id, int role, const ns_user_model::User &admin, std::string *err)

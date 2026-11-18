@@ -306,7 +306,16 @@ int main()
         if (!require_admin(req, res, &admin))
             return;
         std::string html;
-        if (!admin_ctrl.UsersPage(req.get_param_value("q"), "", &html))
+        int status_filter = -1;
+        std::string st = req.get_param_value("status");
+        if (st == "0")
+            status_filter = 0;
+        else if (st == "1")
+            status_filter = 1;
+        int page = atoi(req.get_param_value("p").c_str());
+        if (page < 1)
+            page = 1;
+        if (!admin_ctrl.UsersPage(req.get_param_value("q"), status_filter, page, "", &html))
         {
             res.status = 500;
             res.set_content("页面渲染失败", "text/plain;charset=utf-8");
@@ -325,7 +334,7 @@ int main()
         if (!admin_ctrl.ChangeUserRole(uid, role, admin, &err))
         {
             std::string html;
-            admin_ctrl.UsersPage("", err, &html);
+            admin_ctrl.UsersPage("", -1, 1, err, &html);
             res.status = 400;
             res.set_content(html, "text/html;charset=utf-8");
             return;
@@ -344,7 +353,7 @@ int main()
         if (!admin_ctrl.ChangeUserStatus(uid, status, admin, &err))
         {
             std::string html;
-            admin_ctrl.UsersPage("", err, &html);
+            admin_ctrl.UsersPage("", -1, 1, err, &html);
             res.status = 400;
             res.set_content(html, "text/html;charset=utf-8");
             return;

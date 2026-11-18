@@ -117,24 +117,62 @@ namespace ns_user_model
         }
 
         // === P9：用户管理（管理端） ===
-        // 按用户名模糊搜索；keyword 为空则全量。limit 夹到 [1,200]。
-        bool ListUsers(const std::string &keyword, int limit, std::vector<UserRow> *out)
+        // 按用户名模糊搜索 + 状态过滤（status_filter：-1 全部 / 0 正常 / 1 已封禁），分页。
+        // total 回传满足条件的总条数，页面用它画上一页/下一页。
+        bool ListUsers(const std::string &keyword, int status_filter, int page, int page_size,
+                       std::vector<UserRow> *out, int *total)
         {
-            if (limit < 1)
-                limit = 1;
-            if (limit > 200)
-                limit = 200;
+            if (page_size < 1)
+                page_size = 1;
+            if (page_size > 200)
+                page_size = 200;
+            if (page < 1)
+                page = 1;
             std::lock_guard<std::mutex> lock(mtx_);
             std::string where;
+            std::vector<std::string> conds;
             if (!keyword.empty())
             {
                 char esc[512] = {0};
                 mysql_real_escape_string(&mysql_, esc, keyword.c_str(), (unsigned long)keyword.size());
-                where = " WHERE username LIKE '%" + std::string(esc) + "%'";
+                conds.push_back("username LIKE '%" + std::string(esc) + "%'");
             }
+            if (status_filter == 0 || status_filter == 1)
+                conds.push_back("status=" + std::to_string(status_filter));
+            if (!conds.empty())
+            {
+                where = " WHERE ";
+                for (size_t i = 0; i < conds.size(); i++)
+                {
+                    if (i != 0)
+                        where += " AND ";
+                    where += conds[i];
+                }
+            }
+
+            std::string count_sql = "SELECT COUNT(*) FROM user" + where;
+            if (mysql_query(&mysql_, count_sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "统计用户数失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *cres = mysql_store_result(&mysql_);
+            if (cres == nullptr)
+                return false;
+            MYSQL_ROW crow = mysql_fetch_row(cres);
+            *total = (crow && crow[0]) ? std::atoi(crow[0]) : 0;
+            mysql_free_result(cres);
+
+            int max_page = (*total + page_size - 1) / page_size;
+            if (max_page < 1)
+                max_page = 1;
+            if (page > max_page)
+                page = max_page;
+
             std::string sql =
                 "SELECT id, username, email, role, status, create_time FROM user" + where +
-                " ORDER BY id DESC LIMIT " + std::to_string(limit);
+                " ORDER BY id DESC LIMIT " + std::to_string(page_size) +
+                " OFFSET " + std::to_string((page - 1) * page_size);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "查询用户列表失败: " << mysql_error(&mysql_) << "\n";

@@ -612,6 +612,14 @@ else
     bad "页码越界没有被夹住（${pg:-空}）"
 fi
 
+echo "== 14. 用户列表筛选/分页（P11）=="
+up=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users")
+case "$up" in *"个用户，第 1 / "*) ok "用户列表显示总数与页码";; *) bad "用户列表缺少分页信息";; esac
+up=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users?status=1")
+case "$up" in *"共 0 个用户"*) ok "按状态筛选生效（无封禁账号时为 0）";; *) bad "按状态筛选没有生效";; esac
+up=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users?p=999")
+case "$up" in *"第 1 / "*" 页"*) ok "用户页码越界被夹回";; *) bad "用户页码越界没有被夹住";; esac
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

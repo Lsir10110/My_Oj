@@ -195,9 +195,10 @@ namespace ns_user_control
 
         // 按 id 取用户（给管理端鉴权用：角色/状态要现查库，不能信 JWT 里的旧快照）
         // === P9：管理端用户列表 / 改角色 / 改状态（纯透传，权限判断在 AdminControl 里）===
-        bool ListUsers(const std::string &keyword, std::vector<ns_user_model::UserRow> *out)
+        bool ListUsers(const std::string &keyword, int status_filter, int page, int page_size,
+                       std::vector<ns_user_model::UserRow> *out, int *total)
         {
-            return model_.ListUsers(keyword, 200, out);
+            return model_.ListUsers(keyword, status_filter, page, page_size, out, total);
         }
 
         bool SetUserRole(uint64_t id, int role)
