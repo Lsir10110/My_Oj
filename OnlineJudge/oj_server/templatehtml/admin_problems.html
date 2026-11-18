@@ -280,7 +280,13 @@
                         <td class="{{status_class}}">{{status_text}}</td>
                         <td class="{{cases_class}}">{{cases}}</td>
                         <td class="{{health_class}}">{{health}}</td>
-                        <td class="ops"><a href="/admin/problems/{{number}}/edit">编辑</a></td>
+                        <td class="ops">
+                            <a href="/admin/problems/{{number}}/edit">编辑</a>
+                            <form method="post" action="/admin/problems/{{number}}/offline" class="inline"
+                                  onsubmit="return confirm('下线后题目会从题库消失，目录会被归档到 questions/_deleted/。确定？');">
+                                <button type="submit" class="link-danger">下线</button>
+                            </form>
+                        </td>
                     </tr>
                     {{/problems}}
                     {{#no_problems}}
@@ -290,6 +296,38 @@
                     {{/no_problems}}
                 </tbody>
             </table>
+
+
+            {{#has_offline}}
+            <h2 class="section-title">已下线（{{offline_total}}）</h2>
+            <table class="grid">
+                <thead>
+                    <tr>
+                        <th>题号</th>
+                        <th>标题</th>
+                        <th>难度</th>
+                        <th>模式</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#offline_problems}}
+                    <tr>
+                        <td class="num">#{{number}}</td>
+                        <td class="q-title">{{title}}</td>
+                        <td>{{star}}</td>
+                        <td><span class="badge {{mode_class}}">{{mode}}</span></td>
+                        <td class="ops">
+                            <form method="post" action="/admin/problems/{{number}}/restore" class="inline"
+                                  onsubmit="return confirm('恢复后题目会重新出现在题库，历史提交不受影响。确定？');">
+                                <button type="submit" class="link-primary">恢复</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {{/offline_problems}}
+                </tbody>
+            </table>
+            {{/has_offline}}
 
             {{#orphans}}
             <p class="notice warn">孤儿目录：<code>questions/{{number}}/</code> 有文件，但 problem 表里没有这道题。</p>

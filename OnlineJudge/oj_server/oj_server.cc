@@ -57,7 +57,12 @@ int main()
             {
         std::string number = req.matches[1];
         std::string html;
-        ctrl.OneQuestion(number,&html);
+        if (!ctrl.OneQuestion(number, &html))
+        {
+            res.status = 404;
+            res.set_content("<h2>404</h2><p>题目不存在或已下线。</p>", "text/html;charset=utf-8");
+            return;
+        }
         res.set_content(html,"text/html;charset=utf-8"); });
 
     // 提交记录列表（公开，不要求登录）
@@ -189,6 +194,38 @@ int main()
         bool ok = admin_ctrl.Reload();
         res.status = ok ? 200 : 500;
         res.set_content(ok ? "{\"ok\":true}" : "{\"ok\":false}", "application/json;charset=utf-8"); });
+
+    // P6：下线题目（归档目录 + status=1）
+    svr.Post(R"(/admin/problems/(\d+)/offline)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::string err;
+        if (!admin_ctrl.OfflineProblem(number, &err))
+        {
+            res.status = 400;
+            res.set_content("下线失败：" + err, "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/problems"); });
+
+    // P6：恢复题目（归档目录搬回 + status=0）
+    svr.Post(R"(/admin/problems/(\d+)/restore)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::string err;
+        if (!admin_ctrl.RestoreProblem(number, &err))
+        {
+            res.status = 400;
+            res.set_content("恢复失败：" + err, "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/problems"); });
 
     // P5：编辑题目（表单）
     svr.Get(R"(/admin/problems/(\d+)/edit)", [&](const Request &req, Response &res)

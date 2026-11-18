@@ -124,6 +124,22 @@ namespace ns_problem_model
             return true;
         }
 
+        // 置位/清除下线标记（P6）。题目文件由 admin_model 负责搬移，这里只管表。
+        bool SetStatus(const std::string &number, int status, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE problem SET status=" + std::to_string(status) +
+                              ",update_time=NOW() WHERE number=" + number;
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                if (err)
+                    *err = mysql_error(&mysql_);
+                LOG(ERROR) << "更新题目状态失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return true;
+        }
+
         // 更新题目元数据（P5 编辑）。题号是主键/唯一键，**不参与更新**：
         // submission.question_number 引用的就是它，改了会让历史提交指错题。
         bool Update(const std::string &number, const Problem &p, std::string *err)

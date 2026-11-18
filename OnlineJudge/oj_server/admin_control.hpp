@@ -172,6 +172,26 @@ namespace ns_admin_control
             return true;
         }
 
+        // P6：下线题目（归档目录 + status=1），成功后刷新题库缓存
+        bool OfflineProblem(const std::string &number, std::string *err)
+        {
+            if (!admin_model_.OfflineProblem(number, err))
+                return false;
+            if (!reload_())
+                LOG(ERROR) << "题目已下线，但重新加载题目缓存失败（重启 oj_server 后生效）\n";
+            return true;
+        }
+
+        // P6：恢复题目（把归档目录挪回来 + status=0）
+        bool RestoreProblem(const std::string &number, std::string *err)
+        {
+            if (!admin_model_.RestoreProblem(number, err))
+                return false;
+            if (!reload_())
+                LOG(ERROR) << "题目已恢复，但重新加载题目缓存失败（重启 oj_server 后生效）\n";
+            return true;
+        }
+
         // P3：题目列表 + 一致性自检（只读）
         bool ProblemList(std::string *html)
         {

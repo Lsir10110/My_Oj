@@ -169,8 +169,21 @@ namespace ns_view
             root.SetValue("title", "题目管理");
 
             int issue_count = 0;
+            int offline_count = 0;
             for (const auto &r : rows)
             {
+                // P6：在线题进主表（带编辑/下线），已下线的进"已下线"表（带恢复）
+                if (r.p.status != 0)
+                {
+                    ctemplate::TemplateDictionary *o = root.AddSectionDictionary("offline_problems");
+                    o->SetValue("number", r.p.number);
+                    o->SetValue("title", HtmlEscape(r.p.title));
+                    o->SetValue("star", HtmlEscape(r.p.star));
+                    o->SetValue("mode", r.p.mode);
+                    o->SetValue("mode_class", r.p.mode == "acm" ? "badge-acm" : "badge-func");
+                    ++offline_count;
+                    continue;
+                }
                 ctemplate::TemplateDictionary *d = root.AddSectionDictionary("problems");
                 d->SetValue("number", r.p.number);
                 d->SetValue("title", HtmlEscape(r.p.title));
@@ -212,7 +225,10 @@ namespace ns_view
                 }
             }
 
-            root.SetValue("total", std::to_string(rows.size()));
+            root.SetValue("total", std::to_string(rows.size() - offline_count));
+            root.SetValue("offline_total", std::to_string(offline_count));
+            if (offline_count > 0)
+                root.AddSectionDictionary("has_offline");
             root.SetValue("issue_count", std::to_string(issue_count));
             if (issue_count == 0)
                 root.AddSectionDictionary("all_ok");

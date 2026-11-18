@@ -365,6 +365,85 @@ else
     bad "临时题创建失败，跳过模式切换用例"
 fi
 
+echo "== 9. 下线与归档（P6）=="
+OFF_TITLE="【回归】下线测试 $(date +%s)"
+OH='#include <iostream>
+using namespace std;
+
+class Solution {
+public:
+    int add(int a, int b) { return a + b; }
+};
+'
+OT='#ifndef COMPILER_ONLINE
+#include "header.cpp"
+#endif
+int main() { cout << Solution().add(1, 2) << endl; return 0; }
+'
+curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/create" \
+    --data-urlencode "title=$OFF_TITLE" --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" \
+    --data-urlencode "mem_limit=30000" --data-urlencode "mode=func" \
+    --data-urlencode "desc=下线测试" --data-urlencode "header=$OH" --data-urlencode "tail=$OT" >/dev/null
+OFF_NUM=$(sql "SELECT number FROM problem WHERE title='$OFF_TITLE'")
+
+if [ -n "$OFF_NUM" ]; then
+    # 9.1 下线
+    code=$(curl -s -o /tmp/oj_offline.txt -w '%{http_code}' -b "$ADMIN_COOKIE" \
+        -X POST "$OJ/admin/problems/$OFF_NUM/offline" -d '')
+    [ "$code" = "302" ] && ok "下线返回 302" || bad "下线返回 $code（期望 302）：$(cat /tmp/oj_offline.txt)"
+    [ "$(sql "SELECT status FROM problem WHERE number=$OFF_NUM")" = "1" ] && ok "数据库状态置为已下线" || bad "数据库状态没变"
+    [ ! -d "oj_server/questions/$OFF_NUM" ] && ok "题库目录已移走" || bad "题库目录还在"
+    ls -d oj_server/questions/_deleted/"$OFF_NUM"-* >/dev/null 2>&1 \
+        && ok "归档目录已生成" || bad "没找到 questions/_deleted/${OFF_NUM}-* 归档目录"
+    case "$(curl -s -m 10 "$OJ/all_questions")" in
+        *"$OFF_TITLE"*) bad "下线后题库页还能看到";;
+        *) ok "题库页不再展示（缓存已刷新）";;
+    esac
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "$OJ/question/$OFF_NUM")" = "404" ] \
+        && ok "题目详情页 404" || bad "题目详情页没有 404"
+    jv=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$OFF_NUM" \
+        -H 'Content-Type: application/json' -d '{"code":"int main(){return 0;}"}' \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("verdict",""))' 2>/dev/null)
+    [ "$jv" = "SE" ] && ok "下线题提交被判 SE（题目不存在）" || bad "下线题提交 verdict=$jv"
+    case "$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")" in
+        *"已下线"*) ok "管理端出现「已下线」区块";;
+        *) bad "管理端没有已下线区块";;
+    esac
+
+    # 9.2 恢复
+    code=$(curl -s -o /tmp/oj_restore.txt -w '%{http_code}' -b "$ADMIN_COOKIE" \
+        -X POST "$OJ/admin/problems/$OFF_NUM/restore" -d '')
+    [ "$code" = "302" ] && ok "恢复返回 302" || bad "恢复返回 $code：$(cat /tmp/oj_restore.txt)"
+    [ "$(sql "SELECT status FROM problem WHERE number=$OFF_NUM")" = "0" ] && ok "数据库状态恢复为在线" || bad "数据库状态没恢复"
+    [ -f "oj_server/questions/$OFF_NUM/tail.cpp" ] && ok "题库目录已搬回" || bad "题库目录没搬回来"
+    [ -z "$(ls -d oj_server/questions/_deleted/"$OFF_NUM"-* 2>/dev/null)" ] \
+        && ok "归档目录已清空" || bad "归档目录还留着"
+    case "$(curl -s -m 10 "$OJ/all_questions")" in
+        *"$OFF_TITLE"*) ok "恢复后题库页重新出现";;
+        *) bad "恢复后题库页还是看不到";;
+    esac
+
+    # 恢复后判题链路仍然正常
+    python3 -c "import json,sys; json.dump({'code': sys.argv[1]}, open('/tmp/oj_admin_sub3.json','w'))" "$OH"
+    sid=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$OFF_NUM" \
+        -H 'Content-Type: application/json' --data @/tmp/oj_admin_sub3.json \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
+    verdict=""
+    for _ in $(seq 1 20); do
+        sleep 0.5
+        verdict=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
+        [ -n "$verdict" ] && [ "$verdict" != "PENDING" ] && break
+    done
+    [ "$verdict" = "AC" ] && ok "恢复后判题正常（AC）" || bad "恢复后 verdict=$verdict"
+
+    rm -rf "oj_server/questions/$OFF_NUM"
+    sql "DELETE FROM problem WHERE number=$OFF_NUM" >/dev/null 2>&1
+    sql "DELETE FROM submission WHERE question_number='$OFF_NUM'" >/dev/null 2>&1
+    curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/reload" -d ''
+else
+    bad "下线测试题创建失败，跳过 P6 用例"
+fi
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

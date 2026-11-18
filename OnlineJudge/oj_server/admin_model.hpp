@@ -35,6 +35,211 @@ namespace ns_admin_model
     const std::string kQuestionsDir = "./questions/";
     const std::string kLegacyList = "./questions/questions.list";
 
+    // P6：下线题目 —— 表里置 status=1，目录整体挪到 questions/_deleted/<题号>-<时间戳>/
+    // 顺序选"先挪目录、再改表"，失败就把目录挪回来：避免"表里已下线、目录还在题库"的半截状态。
+    class ProblemLifecycle
+    {
+    public:
+        explicit ProblemLifecycle(ProblemModel &pm) : pm_(pm) {}
+
+        bool Offline(const std::string &number, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            Problem p;
+            if (!pm_.GetByNumber(number, &p))
+            {
+                *err = "题目不存在或已经下线";
+                return false;
+            }
+            const std::string dir = kQuestionsDir + number + "/";
+            const std::string deleted_root = kQuestionsDir + "_deleted";
+            const std::string archive = deleted_root + "/" + number + "-" + TimeStamp();
+            struct stat st;
+            if (stat(dir.c_str(), &st) != 0)
+            {
+                *err = "题目目录不存在，无法归档（先用自检页确认磁盘状态）";
+                return false;
+            }
+            if (stat(deleted_root.c_str(), &st) != 0 && mkdir(deleted_root.c_str(), 0755) != 0)
+            {
+                *err = "创建归档目录失败: " + std::string(strerror(errno));
+                return false;
+            }
+            if (!MoveTree(dir, archive))
+            {
+                *err = "归档目录失败: " + std::string(strerror(errno));
+                return false;
+            }
+            std::string db_err;
+            if (!pm_.SetStatus(number, 1, &db_err))
+            {
+                MoveTree(archive, dir);
+                *err = "更新数据库失败: " + db_err;
+                return false;
+            }
+            LOG(INFO) << "题目 #" << number << " 已下线，归档到 " << archive << "\n";
+            return true;
+        }
+
+        bool Restore(const std::string &number, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            Problem p;
+            if (pm_.GetByNumber(number, &p))
+            {
+                *err = "题目还在线，不需要恢复";
+                return false;
+            }
+            std::string archive = LatestArchive(number);
+            if (archive.empty())
+            {
+                *err = "找不到归档目录（questions/_deleted/" + number + "-*）";
+                return false;
+            }
+            const std::string dir = kQuestionsDir + number + "/";
+            struct stat st;
+            if (stat(dir.c_str(), &st) == 0)
+            {
+                *err = "题库目录 questions/" + number + "/ 已存在，拒绝覆盖";
+                return false;
+            }
+            if (!MoveTree(archive, dir))
+            {
+                *err = "移动归档目录失败: " + std::string(strerror(errno));
+                return false;
+            }
+            std::string db_err;
+            if (!pm_.SetStatus(number, 0, &db_err))
+            {
+                MoveTree(dir, archive);
+                *err = "更新数据库失败: " + db_err;
+                return false;
+            }
+            LOG(INFO) << "题目 #" << number << " 已恢复\n";
+            return true;
+        }
+
+        // 目录搬移：先试 rename；失败（跨设备 EXDEV、或某些沙箱环境）就退化成"递归复制 + 删源"。
+        // 归档目录与题库目录可能不在同一个文件系统上（将来挪到数据盘），所以不能只靠 rename。
+        static bool MoveTree(const std::string &src, const std::string &dst)
+        {
+            if (rename(src.c_str(), dst.c_str()) == 0)
+                return true;
+            if (errno != EXDEV)
+                return false;
+            if (!CopyTree(src, dst))
+                return false;
+            return RemoveTree(src);
+        }
+
+        static bool CopyTree(const std::string &src, const std::string &dst)
+        {
+            struct stat st;
+            if (stat(src.c_str(), &st) != 0)
+                return false;
+            if (!S_ISDIR(st.st_mode))
+                return CopyFile(src, dst);
+            if (mkdir(dst.c_str(), st.st_mode & 0777) != 0 && errno != EEXIST)
+                return false;
+            DIR *d = opendir(src.c_str());
+            if (d == nullptr)
+                return false;
+            bool ok = true;
+            struct dirent *ent = nullptr;
+            while ((ent = readdir(d)) != nullptr)
+            {
+                std::string name = ent->d_name;
+                if (name == "." || name == "..")
+                    continue;
+                if (!CopyTree(src + "/" + name, dst + "/" + name))
+                {
+                    ok = false;
+                    break;
+                }
+            }
+            closedir(d);
+            return ok;
+        }
+
+        static bool CopyFile(const std::string &src, const std::string &dst)
+        {
+            std::ifstream in(src, std::ios::binary);
+            if (!in.is_open())
+                return false;
+            std::ofstream out(dst, std::ios::binary);
+            if (!out.is_open())
+                return false;
+            out << in.rdbuf();
+            return out.good();
+        }
+
+        static bool RemoveTree(const std::string &path)
+        {
+            struct stat st;
+            if (stat(path.c_str(), &st) != 0)
+                return true;
+            if (!S_ISDIR(st.st_mode))
+                return unlink(path.c_str()) == 0;
+            DIR *d = opendir(path.c_str());
+            if (d == nullptr)
+                return false;
+            bool ok = true;
+            struct dirent *ent = nullptr;
+            while ((ent = readdir(d)) != nullptr)
+            {
+                std::string name = ent->d_name;
+                if (name == "." || name == "..")
+                    continue;
+                if (!RemoveTree(path + "/" + name))
+                    ok = false;
+            }
+            closedir(d);
+            if (ok && rmdir(path.c_str()) != 0)
+                ok = false;
+            return ok;
+        }
+
+        static std::string TimeStamp()
+        {
+            char buf[32] = {0};
+            time_t now = time(nullptr);
+            struct tm tmv;
+            localtime_r(&now, &tmv);
+            strftime(buf, sizeof(buf), "%Y%m%d-%H%M%S", &tmv);
+            return buf;
+        }
+
+    private:
+        // 已下线题目的归档目录（_deleted/<题号>-<时间戳>，按名字排序取最新）
+        static std::string LatestArchive(const std::string &number)
+        {
+            const std::string root = kQuestionsDir + "_deleted";
+            DIR *d = opendir(root.c_str());
+            if (d == nullptr)
+                return "";
+            const std::string prefix = number + "-";
+            std::string best;
+            struct dirent *ent = nullptr;
+            while ((ent = readdir(d)) != nullptr)
+            {
+                std::string name = ent->d_name;
+                if (name.size() <= prefix.size() || name.compare(0, prefix.size(), prefix) != 0)
+                    continue;
+                std::string full = root + "/" + name;
+                struct stat st;
+                if (stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+                    continue;
+                if (name > best)
+                    best = name;
+            }
+            closedir(d);
+            return best.empty() ? "" : (root + "/" + best);
+        }
+
+        ProblemModel &pm_;
+        std::mutex mtx_;
+    };
+
     // 一行 = 一道题 + 它在磁盘上的健康状态
     struct AdminProblemRow
     {
@@ -66,6 +271,12 @@ namespace ns_admin_model
     class AdminModel
     {
     public:
+        AdminModel() : life_(problem_model_) {}
+
+        // P6：下线 / 恢复（委托给 ProblemLifecycle，统一管理"目录搬移 + 表状态"）
+        bool OfflineProblem(const std::string &number, std::string *err) { return life_.Offline(number, err); }
+        bool RestoreProblem(const std::string &number, std::string *err) { return life_.Restore(number, err); }
+
         // 列出全部题目（含已下线）并做一致性检查。
         // orphan_dirs：questions/ 下有目录、problem 表里没有的题号
         // legacy_only：questions.list 里有、problem 表里没有的题号（迁移漏题会出现在这里）
@@ -305,6 +516,11 @@ namespace ns_admin_model
         // 题库里的一道题在磁盘上是否齐全（P4 新增题目时也用同一套判定）
         static void CheckFiles(AdminProblemRow *row)
         {
+            if (row->p.status != 0)
+            {
+                // 已下线：目录已经归档走，按"缺 desc/缺 tail"检查只会制造噪音
+                return;
+            }
             const std::string dir = kQuestionsDir + row->p.number + "/";
             struct stat st;
             row->dir_ok = (stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode));
@@ -663,5 +879,6 @@ namespace ns_admin_model
 
         ProblemModel problem_model_;
         std::mutex create_mtx_;
+        ProblemLifecycle life_;
     };
 }
