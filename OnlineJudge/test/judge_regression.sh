@@ -222,13 +222,13 @@ fi
 # 表格行数 = 表头 1 行 + min(库里的条数, 50)
 expect_rows=$(( $(sql "select count(*) from submission") ))
 [ "$expect_rows" -gt 50 ] && expect_rows=50
-got_rows=$(echo "$page" | grep -c '<tr>')
-if [ "$got_rows" -eq $(( expect_rows + 1 )) ]; then
-    ok "列表行数与库一致（$((got_rows-1)) 条）"
+got_rows=$(echo "$page" | grep -c 'class="idlink"')
+if [ "$got_rows" -eq "$expect_rows" ]; then
+    ok "列表行数与库一致（${got_rows} 条）"
 else
-    bad "列表行数应为 $((expect_rows+1))（含表头），实际 $got_rows"
+    bad "列表行数应为 ${expect_rows}，实际 ${got_rows}"
 fi
-if echo "$page" | grep -q 'class="verdict v-'; then ok "verdict 带上了配色 class"; else
+if echo "$page" | grep -q 'class="pill v-'; then ok "verdict 带上了配色 class"; else
     bad "verdict 没有配色 class"
 fi
 
@@ -239,10 +239,10 @@ detail=$(curl -s -m 10 "$OJ/submission/$sid")
 if echo "$detail" | grep -q "提交 #$sid"; then ok "详情页正常渲染 (id=$sid)"; else
     bad "详情页没有渲染出 #$sid"
 fi
-if echo "$detail" | grep -q 'class="verdict v-'; then ok "详情页带结论配色"; else
+if echo "$detail" | grep -q 'class="pill v-'; then ok "详情页带结论配色"; else
     bad "详情页没有结论配色"
 fi
-if echo "$detail" | grep -q 'class="stdout-block"'; then ok "详情页显示了运行输出"; else
+if echo "$detail" | grep -q 'class="stdout"'; then ok "详情页显示了运行输出"; else
     bad "详情页没有输出块"
 fi
 code404=$(curl -s -o /dev/null -w '%{http_code}' "$OJ/submission/999999")

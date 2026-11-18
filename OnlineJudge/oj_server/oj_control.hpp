@@ -12,6 +12,7 @@
 #include <chrono>
 #include <ctime>
 #include <atomic>
+#include <random>
 #include <jsoncpp/json/json.h>
 #include "../comm/httplib.h"
 #include "../comm/Log.hpp"
@@ -330,6 +331,51 @@ namespace ns_control
                 ret = false;
             }
             return ret;
+        }
+        // 首页"练习推荐"：随机挑几道题，尽量覆盖不同难度。
+        // 每次请求都重新洗牌，所以首页会"换一批"；难度均衡是为了别一上来全是困难题。
+        bool Recommend(int count, std::vector<Question> *out)
+        {
+            std::vector<Question> all;
+            if (!model_.GeyAllQuestions(&all) || all.empty())
+                return false;
+            sort(all.begin(), all.end(), [](const Question &a, const Question &b)
+                 { return std::atoi(a.number.c_str()) < std::atoi(b.number.c_str()); });
+
+            static std::mt19937 rng(static_cast<unsigned>(
+                std::chrono::steady_clock::now().time_since_epoch().count()));
+            std::shuffle(all.begin(), all.end(), rng);
+
+            // 先按难度轮转取：简单 -> 中等 -> 困难 -> 简单 ...，凑不满再按打乱后的顺序补齐
+            const char *levels[] = {"简单", "中等", "困难"};
+            for (int li = 0; li < 3 && static_cast<int>(out->size()) < count; li++)
+            {
+                for (size_t i = 0; i < all.size(); i++)
+                {
+                    if (all[i].star != levels[li])
+                        continue;
+                    bool dup = false;
+                    for (size_t j = 0; j < out->size(); j++)
+                        if (out->at(j).number == all[i].number)
+                            dup = true;
+                    if (!dup)
+                    {
+                        out->push_back(all[i]);
+                        break;
+                    }
+                }
+            }
+            for (size_t i = 0; i < all.size() && static_cast<int>(out->size()) < count; i++)
+            {
+                bool dup = false;
+                for (size_t j = 0; j < out->size(); j++)
+                    if (out->at(j).number == all[i].number)
+                        dup = true;
+                if (!dup)
+                    out->push_back(all[i]);
+            }
+            std::shuffle(out->begin(), out->end(), rng); // 难度顺序也打散，别固定成"简单中等困难"
+            return !out->empty();
         }
         // 提交记录列表页（公开榜单语义：不要求登录，未登录也能看）
         bool AllSubmissions(std::string *html)

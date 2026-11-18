@@ -56,15 +56,14 @@
     // 当前页高亮：所有页面共用同一条导航，靠路径判断"我在哪一页"
     function markCurrent() {
         var path = location.pathname;
-        var map = { '/': '首页', '/all_questions': '题库', '/submissions': '提交记录', '/admin': '管理' };
         var label = null;
         if (path === '/' || path === '/index.html') label = '首页';
         else if (path.indexOf('/all_questions') === 0 || path.indexOf('/question/') === 0) label = '题库';
         else if (path.indexOf('/submission') === 0) label = '提交记录';
         else if (path.indexOf('/admin') === 0) label = '管理';
         if (!label) return;
-        $('.navbar a').each(function () {
-            if ($(this).text().trim() === label) $(this).addClass('current');
+        $('.nav a').each(function () {
+            $(this).toggleClass('current', $(this).text().trim() === label);
         });
     }
 
@@ -83,7 +82,7 @@
             // 管理员才在导航栏出现"管理"入口。
             // 注意：这只是"看不见"，真正的权限在服务端 /admin/* 的守卫里。
             if (data.data && Number(data.data.role) === 1) {
-                $('#login_entry').before('<a href="/admin" id="admin_entry" class="nav-admin">管理</a>');
+                $('#login_entry').before('<a href="/admin" id="admin_entry" class="nav-btn nav-admin">管理</a>');
                 if (location.pathname.indexOf('/admin') === 0) $('#admin_entry').addClass('current');
             }
 

@@ -67,6 +67,41 @@ int main()
         }
         res.set_content(html,"text/html;charset=utf-8"); });
 
+    // 首页"练习推荐"（公开接口）：每次请求重新洗牌，前端定时换一批
+    svr.Get("/api/recommend", [&ctrl](const Request &req, Response &res)
+            {
+                int count = 3;
+                if (req.has_param("count"))
+                {
+                    int n = atoi(req.get_param_value("count").c_str());
+                    if (n >= 1 && n <= 6)
+                        count = n;
+                }
+                std::vector<Question> picked;
+                if (!ctrl.Recommend(count, &picked))
+                {
+                    res.status = 503;
+                    res.set_content("{\"code\":1,\"msg\":\"暂无可用题目\"}", "application/json;charset=utf-8");
+                    return;
+                }
+                Json::Value data(Json::arrayValue);
+                for (size_t i = 0; i < picked.size(); i++)
+                {
+                    Json::Value item;
+                    item["number"] = picked[i].number;
+                    item["title"] = picked[i].title;
+                    item["star"] = picked[i].star;
+                    data.append(item);
+                }
+                Json::Value root;
+                root["code"] = 0;
+                root["data"] = data;
+                Json::StreamWriterBuilder builder;
+                builder["emitUTF8"] = true;
+                builder["indentation"] = "";
+                res.set_header("Cache-Control", "no-store");
+                res.set_content(Json::writeString(builder, root), "application/json;charset=utf-8"); });
+
     // 提交记录列表（公开，不要求登录）
     svr.Get("/submissions", [&ctrl](const Request &req, Response &res)
             {

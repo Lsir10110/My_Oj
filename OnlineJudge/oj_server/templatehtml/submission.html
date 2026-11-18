@@ -1,678 +1,128 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>在线OJ-提交详情</title>
+    <title>提交 #{{id}} · OnlineJudge</title>
     <style>
-        /* ========== CSS 变量与基础重置 ========== */
-        :root {
-            --primary: #2563eb;
-            --primary-dark: #1d4ed8;
-            --success: #10b981;
-            --warning: #f59e0b;
-            --danger: #ef4444;
-            --bg: #f8fafc;
-            --surface: #ffffff;
-            --text: #1e293b;
-            --text-secondary: #64748b;
-            --border: #e2e8f0;
-            --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-            --shadow-lg: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
-            --radius: 12px;
-            --radius-sm: 8px;
-        }
-
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        html {
-            scroll-behavior: smooth;
-        }
-
-        html,
-        body {
-            width: 100%;
-            min-height: 100%;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            line-height: 1.6;
-        }
-
-        /* ========== 导航栏 ========== */
-        .container .navbar {
-            width: 100%;
-            height: 64px;
-            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-            overflow: hidden;
-            position: fixed;
-            top: 0;
-            left: 0;
-            z-index: 1000;
-            box-shadow: var(--shadow-lg);
-            backdrop-filter: blur(10px);
-        }
-
-        .container .navbar a {
-            display: inline-block;
-            width: auto;
-            min-width: 80px;
-            padding: 0 20px;
-            color: #cbd5e1;
-            font-size: 15px;
-            font-weight: 500;
-            line-height: 64px;
-            text-decoration: none;
-            text-align: center;
-            position: relative;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            letter-spacing: 0.3px;
-        }
-
-        /* 导航链接悬停效果：底部高光线 */
-        .container .navbar a::after {
-            content: '';
-            position: absolute;
-            bottom: 0;
-            left: 50%;
-            width: 0;
-            height: 3px;
-            background: linear-gradient(90deg, var(--primary), #60a5fa);
-            transition: all 0.3s ease;
-            transform: translateX(-50%);
-            border-radius: 2px 2px 0 0;
-        }
-
-        .container .navbar a:hover {
-            background: transparent;
-            color: #ffffff;
-        }
-
-        .container .navbar a:hover::after {
-            width: 60%;
-        }
-
-        /* 登录按钮特殊样式 */
-        .container .navbar .login {
-            float: right;
-            margin: 12px 24px 12px 0;
-            line-height: 40px;
-            background: linear-gradient(135deg, var(--primary), #3b82f6);
-            color: white !important;
-            border-radius: 20px;
-            height: 40px;
-            min-width: 80px;
-            padding: 0 24px;
-            font-weight: 600;
-            box-shadow: 0 4px 14px 0 rgba(37, 99, 235, 0.39);
-            transition: all 0.3s ease;
-            white-space: nowrap;
-        }
-
-        .container .navbar .login::after {
-            display: none;
-        }
-
-        .container .navbar .login:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.23);
-            background: linear-gradient(135deg, var(--primary-dark), var(--primary));
-        }
-
-        /* ========== 题目列表区域 ========== */
-        .container .question_list {
-            padding-top: 120px;
-            width: 900px;
-            max-width: 95%;
-            min-height: calc(100vh - 120px);
-            margin: 0 auto;
-            text-align: center;
-        }
-
-        .container .question_list h1 {
-            color: var(--text);
-            font-size: 2.5rem;
-            font-weight: 800;
-            margin-bottom: 8px;
-            letter-spacing: -0.025em;
-            background: linear-gradient(135deg, var(--primary), var(--success));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-
-        /* 副标题装饰 */
-        .container .question_list h1::after {
-            content: 'Practice Makes Perfect';
-            display: block;
-            font-size: 0.9rem;
-            font-weight: 400;
-            color: var(--text-secondary);
-            -webkit-text-fill-color: var(--text-secondary);
-            margin-top: 4px;
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
-        }
-
-        /* ========== 表格现代化 ========== */
-        .container .question_list table {
-            width: 100%;
-            font-size: 15px;
-            font-family: inherit;
-            margin-top: 40px;
-            background: var(--surface);
-            border-collapse: separate;
-            border-spacing: 0;
-            border-radius: var(--radius);
-            overflow: hidden;
-            box-shadow: var(--shadow-lg);
-            border: 1px solid var(--border);
-            animation: fadeInUp 0.6s ease-out;
-        }
-
-        /* 表头 */
-        .container .question_list table tr:first-child {
-            background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
-        }
-
-        .container .question_list table th {
-            padding: 16px 20px;
-            font-weight: 700;
-            color: #475569;
-            text-transform: uppercase;
-            font-size: 0.8rem;
-            letter-spacing: 0.05em;
-            border-bottom: 2px solid var(--border);
-        }
-
-        /* 表体行 */
-        .container .question_list table tr:not(:first-child) {
-            transition: all 0.2s ease;
-        }
-
-        .container .question_list table tr:not(:first-child):hover {
-            background: #f8fafc;
-            transform: scale(1.005);
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-            z-index: 10;
-            position: relative;
-        }
-
-        /* 斑马纹 */
-        .container .question_list table tr:nth-child(even):not(:first-child) {
-            background: #fafbfc;
-        }
-
-        .container .question_list table tr:nth-child(even):not(:first-child):hover {
-            background: #f1f5f9;
-        }
-
-        /* 单元格 */
-        .container .question_list table td {
-            padding: 16px 20px;
-            border-bottom: 1px solid var(--border);
-            color: var(--text);
-        }
-
-        /* 最后一行去除底部边框 */
-        .container .question_list table tr:last-child td {
-            border-bottom: none;
-        }
-
-        /* ========== 表格内容样式 ========== */
-        .container .question_list table .item {
-            width: auto;
-            height: auto;
-            font-size: 15px;
-            font-family: inherit;
-        }
-
-        /* 编号列：等宽字体，标签化 */
-        .container .question_list table td.item:first-child {
-            font-family: 'SF Mono', Monaco, monospace;
-            font-weight: 600;
-            color: var(--primary);
-            font-size: 0.9rem;
-            width: 100px;
-        }
-
-        /* 难度标签化 */
-        .container .question_list table td.item:last-child {
-            font-weight: 600;
-            font-size: 0.85rem;
-        }
-
-        /* 根据难度显示不同颜色（通过内容选择器） */
-        .container .question_list table td.item:last-child {
-            color: var(--text-secondary);
-        }
-
-        /* 链接样式 */
-        .container .question_list table .item a {
-            text-decoration: none;
-            color: var(--text);
-            font-weight: 600;
-            position: relative;
-            transition: color 0.2s;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        /* 链接前添加图标 */
-        .container .question_list table .item a::before {
-            content: '▸';
-            color: var(--primary);
-            opacity: 0;
-            transform: translateX(-4px);
-            transition: all 0.2s ease;
-        }
-
-        .container .question_list table .item a:hover {
-            color: var(--primary);
-            text-decoration: none;
-        }
-
-        .container .question_list table .item a:hover::before {
-            opacity: 1;
-            transform: translateX(0);
-        }
-
-        /* ========== 页脚 ========== */
-        .container .footer {
-            width: 100%;
-            height: auto;
-            padding: 24px 0;
-            text-align: center;
-            line-height: 1.8;
-            color: #94a3b8;
-            margin-top: 60px;
-            background: linear-gradient(180deg, transparent, rgba(241, 245, 249, 0.5));
-            border-top: 1px solid var(--border);
-        }
-
-        .container .footer h4 {
-            font-weight: 500;
-            font-size: 0.9rem;
-            letter-spacing: 0.02em;
-        }
-
-        /* ========== 动画 ========== */
-        @keyframes fadeInUp {
-            from {
-                opacity: 0;
-                transform: translateY(20px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        /* 表格行依次进入动画 */
-        .container .question_list table tr {
-            opacity: 0;
-            animation: fadeInUp 0.4s ease-out forwards;
-        }
-
-        .container .question_list table tr:nth-child(1) {
-            animation-delay: 0.05s;
-        }
-
-        .container .question_list table tr:nth-child(2) {
-            animation-delay: 0.1s;
-        }
-
-        .container .question_list table tr:nth-child(3) {
-            animation-delay: 0.15s;
-        }
-
-        .container .question_list table tr:nth-child(4) {
-            animation-delay: 0.2s;
-        }
-
-        .container .question_list table tr:nth-child(5) {
-            animation-delay: 0.25s;
-        }
-
-        .container .question_list table tr:nth-child(6) {
-            animation-delay: 0.3s;
-        }
-
-        .container .question_list table tr:nth-child(7) {
-            animation-delay: 0.35s;
-        }
-
-        .container .question_list table tr:nth-child(8) {
-            animation-delay: 0.4s;
-        }
-
-        .container .question_list table tr:nth-child(9) {
-            animation-delay: 0.45s;
-        }
-
-        .container .question_list table tr:nth-child(10) {
-            animation-delay: 0.5s;
-        }
-
-        .container .question_list table tr:nth-child(11) {
-            animation-delay: 0.55s;
-        }
-
-        .container .question_list table tr:nth-child(12) {
-            animation-delay: 0.6s;
-        }
-
-        /* ========== 响应式适配 ========== */
-        @media (max-width: 768px) {
-            .container .navbar {
-                height: 56px;
-            }
-
-            .container .navbar a {
-                line-height: 56px;
-                padding: 0 12px;
-                font-size: 13px;
-                min-width: 60px;
-            }
-
-            .container .navbar .login {
-                margin: 10px 12px 10px 0;
-                line-height: 36px;
-                height: 36px;
-                padding: 0 16px;
-                font-size: 13px;
-            }
-
-            .container .question_list {
-                padding-top: 100px;
-            }
-
-            .container .question_list h1 {
-                font-size: 1.75rem;
-            }
-
-            .container .question_list table {
-                font-size: 14px;
-            }
-
-            .container .question_list table th,
-            .container .question_list table td {
-                padding: 12px 8px;
-            }
-        }
-
-        /* ========== 提交记录：判题结论配色 ========== */
-        .container .question_list .verdict {
-            display: inline-block;
-            min-width: 46px;
-            padding: 2px 10px;
-            border-radius: 999px;
-            font-size: 13px;
-            font-weight: 600;
-            letter-spacing: 0.3px;
-        }
-
-        .v-AC  { color: #047857; background: #d1fae5; }
-        .v-CE  { color: #b45309; background: #fef3c7; }
-        .v-TLE { color: #c2410c; background: #ffedd5; }
-        .v-MLE { color: #c2410c; background: #ffedd5; }
-        .v-RE  { color: #b91c1c; background: #fee2e2; }
-        .v-SE  { color: #b91c1c; background: #fee2e2; }
-        .v-PENDING { color: #475569; background: #e2e8f0; }
-        .judging-banner {
-            margin: 14px 0 4px;
-            padding: 12px 16px;
-            border-radius: 8px;
-            background: #eff6ff;
-            border: 1px solid #bfdbfe;
-            color: #1d4ed8;
-            font-size: 14px;
-        }
-        .judging-banner .dot {
-            display: inline-block;
-            width: 8px; height: 8px;
-            margin-right: 8px;
-            border-radius: 50%;
-            background: #2563eb;
-            animation: pulse 1.2s infinite;
-        }
-        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
-        .v-WA  { color: #1d4ed8; background: #dbeafe; }
-    
-        /* ========== 提交详情 ========== */
-        .container .detail {
-            padding-top: 100px;
-            max-width: 980px;
-            margin: 0 auto;
-            padding-bottom: 20px;
-        }
-
-        .container .detail h1 {
-            font-size: 1.6rem;
-            color: var(--text);
-            margin: 0 0 20px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .container .detail .verdict {
-            display: inline-block;
-            min-width: 52px;
-            padding: 3px 12px;
-            border-radius: 999px;
-            font-size: 14px;
-            font-weight: 600;
-            text-align: center;
-        }
-
-        /* 元信息卡片 */
-        .container .detail .meta {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-            gap: 14px 24px;
-            background: #fff;
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 18px 22px;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
-        }
-
-        .container .detail .meta-item .k {
-            display: block;
-            font-size: 12px;
-            color: #94a3b8;
-            margin-bottom: 4px;
-        }
-
-        .container .detail .meta-item .v {
-            font-size: 14px;
-            font-weight: 600;
-            color: var(--text);
-        }
-
-        .container .detail .meta-item .v a {
-            color: var(--primary);
-            text-decoration: none;
-        }
-
-        .container .detail h2 {
-            font-size: 15px;
-            color: var(--text-secondary);
-            margin: 30px 0 10px;
-            letter-spacing: 0.5px;
-        }
-
-        .container .detail pre {
-            margin: 0;
-            padding: 16px 18px;
-            border-radius: 12px;
-            font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
-            font-size: 13px;
-            line-height: 1.65;
-            overflow: auto;
-            tab-size: 4;
-        }
-
-        /* 代码块：深色，跟编辑器观感统一 */
-        .container .detail pre.code {
-            background: #0f172a;
-            color: #e2e8f0;
-            max-height: 560px;
-        }
-
-        /* 输出块：浅色，跟题目页的 result 区一致 */
-        .container .detail pre.stdout-block {
-            background: #f8fafc;
-            color: var(--text);
-            border: 1px solid var(--border);
-            max-height: 300px;
-        }
-
-        .container .detail pre.stderr-block {
-            background: #fef2f2;
-            color: #991b1b;
-            border: 1px solid #fecaca;
-            max-height: 300px;
-        }
-
-        .container .detail .muted {
-            color: #94a3b8;
-            font-size: 13px;
-            margin: 0;
-        }
-
-        .container .detail .back {
-            display: inline-block;
-            margin-top: 30px;
-            color: var(--primary);
-            text-decoration: none;
-            font-size: 14px;
-        }
-
-        @media (max-width: 768px) {
-            .container .detail {
-                padding-top: 92px;
-            }
-        }
+        .hero { min-height: 170px; }
+        .heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+        .hero .limits { margin-left: auto; color: var(--oj-muted); font: 12.5px var(--oj-mono); white-space: nowrap; }
+        .judging-banner { margin: 0 0 16px; padding: 11px 14px; border: 1px solid #ded5fa; border-radius: 9px; background: #fbf9ff; color: #5141a1; font-size: 13px; }
+        .summary h2 { margin: 0; padding: 16px 18px 4px; font-size: 15px; }
+        .review { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 16px; margin-top: 16px; align-items: start; }
+        .source-card .code { border-radius: 0 0 13px 13px; }
+        .outputs { display: grid; gap: 16px; }
+        .output pre { border-radius: 0 0 13px 13px; }
+        .output .hint { margin: 0; padding: 16px 18px; }
+        @media (max-width: 980px) { .review { grid-template-columns: 1fr; } }
     </style>
-    <!-- 全站统一外观：导航栏与通用控件（必须放在各页 style 之后，用来覆盖页面自有样式） -->
     <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body data-judge-state="{{judge_state}}">
-    <div class="container">
-        <!-- 导航栏：登录态由 /me 接口动态渲染 -->
-        <div class="navbar">
-            <a href="/">首页</a>
-            <a href="/all_questions">题库</a>
-            <a href="/submissions">提交记录</a>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
             <a class="login" id="login_entry" href="/login.html">登录</a>
         </div>
+    </header>
 
-        <div class="detail">
-            <h1>提交 #{{id}} <span class="verdict {{verdict_class}}">{{verdict}}</span></h1>
+    <main class="wrap">
+        <a class="back" href="/submissions">← 返回提交记录</a>
 
-            {{#judging_banner}}
-            <div class="judging-banner">
-                <span class="dot"></span>判题机正在处理这条提交，页面会自动刷新…<span id="wait_sec">0</span>s
+        {{#judging_banner}}
+        <p class="judging-banner">这条提交还在判题队列里，页面会自动刷新显示结果。</p>
+        {{/judging_banner}}
+
+        <section class="hero">
+            <div>
+                <p class="eyebrow">ONLINE JUDGE / SUBMISSION</p>
+                <div class="heading">
+                    <h1>提交 #{{id}}</h1>
+                    <span class="pill {{verdict_class}}">{{verdict}}</span>
+                </div>
+                <p class="desc">代码、运行输出与评测摘要。</p>
             </div>
-            {{/judging_banner}}
+            <span class="limits">{{time}}</span>
+        </section>
 
-            <div class="meta">
-                <div class="meta-item">
-                    <span class="k">用户</span>
-                    <span class="v">{{username}}</span>
+        <section class="card summary">
+            <h2>提交摘要</h2>
+            <dl class="meta">
+                <div><dt>用户</dt><dd>{{username}}</dd></div>
+                <div><dt>题目</dt><dd><a class="text-link" href="/question/{{number}}">#{{number}}</a></dd></div>
+                <div><dt>状态码</dt><dd class="mono">{{status}}</dd></div>
+                <div><dt>时间 / 内存限制</dt><dd class="mono">{{limits}}</dd></div>
+                <div><dt>运行耗时 / 峰值内存</dt><dd class="mono">{{runtime}}</dd></div>
+                <div><dt>提交时间</dt><dd class="mono">{{time}}</dd></div>
+            </dl>
+        </section>
+
+        <div class="review">
+            <section class="card source-card">
+                <div class="card-head">
+                    <h2>提交的代码</h2>
+                    <span class="lang">C++</span>
                 </div>
-                <div class="meta-item">
-                    <span class="k">题目</span>
-                    <span class="v"><a href="/question/{{number}}">第 {{number}} 题</a></span>
-                </div>
-                <div class="meta-item">
-                    <span class="k">状态码</span>
-                    <span class="v">{{status}}</span>
-                </div>
-                <div class="meta-item">
-                    <span class="k">时间 / 内存限制</span>
-                    <span class="v">{{limits}}</span>
-                </div>
-                <div class="meta-item">
-                    <span class="k">运行耗时 / 峰值内存</span>
-                    <span class="v">{{runtime}}</span>
-                </div>
-                <div class="meta-item">
-                    <span class="k">提交时间</span>
-                    <span class="v">{{time}}</span>
-                </div>
+                <pre class="code"><code>{{code}}</code></pre>
+            </section>
+
+            <div class="outputs">
+                <section class="card output">
+                    <div class="card-head"><h2>运行输出</h2></div>
+                    {{#stdout_block}}
+                    <pre class="stdout">{{stdout}}</pre>
+                    {{/stdout_block}}
+                    {{#no_stdout}}
+                    <p class="hint">{{hint}}</p>
+                    {{/no_stdout}}
+                </section>
+
+                <section class="card output">
+                    <div class="card-head"><h2>错误输出</h2></div>
+                    {{#stderr_block}}
+                    <pre class="stderr">{{stderr}}</pre>
+                    {{/stderr_block}}
+                    {{#no_stderr}}
+                    <p class="hint">{{hint}}</p>
+                    {{/no_stderr}}
+                </section>
             </div>
-
-            <h2>提交的代码</h2>
-            <pre class="code">{{code}}</pre>
-
-            <h2>运行输出</h2>
-            {{#stdout_block}}
-            <pre class="stdout-block">{{stdout}}</pre>
-            {{/stdout_block}}
-            {{#no_stdout}}
-            <p class="muted">{{hint}}</p>
-            {{/no_stdout}}
-
-            <h2>错误输出</h2>
-            {{#stderr_block}}
-            <pre class="stderr-block">{{stderr}}</pre>
-            {{/stderr_block}}
-            {{#no_stderr}}
-            <p class="muted">{{hint}}</p>
-            {{/no_stderr}}
-
-            <a class="back" href="/submissions">← 返回提交记录</a>
         </div>
+    </main>
 
-        <script>
-            // S11c：记录还没判完时每秒问一次 /submission/{id}/status，判完就整页刷新。
-            // 用整页刷新而不是局部替换，是因为结论、耗时、输出、配色全都要变，
-            // 局部改容易漏（而且这段代码只在"判题中"才跑，刷新一次的成本可以接受）。
-            (function () {
-                if (document.body.dataset.judgeState !== '1') return;
-                var sid = {{id}};
-                var waited = 0;
-                var timer = setInterval(function () {
-                    waited++;
-                    var el = document.getElementById('wait_sec');
-                    if (el) el.textContent = waited;
-                    if (waited > 120) {   // 两分钟还没出来就让用户手动刷新，别无限轮询
-                        clearInterval(timer);
-                        return;
-                    }
-                    fetch('/submission/' + sid + '/status')
-                        .then(function (r) { return r.json(); })
-                        .then(function (d) {
-                            if (d.state === 'done') {
-                                clearInterval(timer);
-                                location.reload();
-                            }
-                        })
-                        .catch(function () { /* 网络抖一下不打断轮询 */ });
-                }, 1000);
-            })();
-        </script>
-
-        <div class="footer">
-            <!-- <hr> -->
-            <h4>个人开发的独立Oj,仅供学习使用</h4>
-        </div>
-    </div>
+    <footer class="wrap foot">
+        <span>OnlineJudge · 提交详情</span>
+        <span>C++11 · GNU G++</span>
+    </footer>
 
     <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
-
+    <script>
+        // 判题中：每 2 秒问一次状态，判完就整页刷新（结论、耗时、内存、输出、配色都要变）
+        (function () {
+            if (document.body.dataset.judgeState !== '1') return;
+            var timer = setInterval(function () {
+                if (document.visibilityState !== 'visible') return;
+                fetch('/submission/{{id}}/status', { headers: { 'Accept': 'application/json' } })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (d && d.state === 'done') {
+                            clearInterval(timer);
+                            location.reload();
+                        }
+                    })
+                    .catch(function () { /* 网络抖动就等下一轮 */ });
+            }, 2000);
+        })();
+    </script>
 </body>
 
 </html>

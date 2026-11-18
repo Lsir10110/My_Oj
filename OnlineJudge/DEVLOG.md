@@ -2972,3 +2972,83 @@ bool ListUsers(const std::string &keyword, int status_filter, int page, int page
 - 没有引入构建工具，`oj.css` 是手写单文件；页面级 CSS 仍内联在各模板里（和项目现有风格一致）；
 - 首页"练习推荐"是写死的三题，题库变了不会自动跟着变（要动态得加接口）；
 - 深色作答页（`one_question.html`）只统一了导航栏，编辑器区域仍是原来的深色主题，暂未改。
+
+---
+
+## 35. 前端全面改版：统一设计系统 + 12 页重做 + 练习推荐动态化
+
+### 35.1 为什么改
+
+第 34 节只统一了导航栏，页面内部还是旧版式：首页写死三题、题库页没有筛选、作答页仍是深色块、
+管理端五个子页各写各的表格样式。这次按设计稿把**所有页面**换到同一套设计语言上，并把
+"练习推荐"从写死改成按难度轮转随机取题。
+
+### 35.2 做了什么
+
+**1）设计系统沉淀成文档与单文件样式**
+
+- 新增 `FRONTEND_STYLE.md`：色板、字体、圆角、栅格宽度、组件清单、命名约定、
+  以及三条硬规则（全站一条导航栏 / `#login_entry` 只由 `navbar.js` 管 / 不引入构建工具）。
+  后续新增页面照抄这里的骨架即可，不用再翻设计稿。
+- 重写 `wwwroot/oj.css`（约 600 行）：`--oj-*` 变量、`.top/.brand/.nav`、`.hero`（渐变 + 网格纹理）、
+  `.card/.board/.toolbar/.pill/.meta/.pager/.admin-tabs/.auth` 等；判题结论配色统一成
+  `.v-AC/.v-WA/.v-CE/.v-TLE/.v-MLE/.v-RE/.v-SE/.v-PENDING`。
+- 13 个模板在各自 `<style>` **之后**加载 `oj.css`，用后者覆盖旧样式；管理端语义类
+  （`.badge-acm/.st-on/.cases-ok/.health.bad/.link-danger` 等）追加在文件末尾，与
+  `oj_view.hpp` 的取值一一对应——**改视图输出时这些类名不能跟着改名**。
+
+**2）练习推荐改成动态接口**
+
+- `oj_control.hpp` 新增 `bool Recommend(int count, std::vector<Question>*)`：按 简单 → 中等 → 困难
+  轮转挑，不足再回头补齐，最后整体 `std::shuffle`，所以每次请求顺序都不同、但难度分布均衡。
+- `oj_server.cc` 新增 `GET /api/recommend?count=N`（1..6，默认 3），返回
+  `{"code":0,"data":[{number,title,star}]}`，并加 `Cache-Control: no-store`（否则浏览器
+  会把推荐结果缓存住，"换一批"点了没反应）。
+- `wwwroot/index.html` 的"练习推荐"改为 `fetch('/api/recommend?count=3')` 渲染，带"换一批"按钮；
+  页面可见时每 20 秒自动换一次（`document.hidden` 时不请求），失败显示"题目暂时取不到"。
+  首页是静态文件，因此**不能**出现 ctemplate 占位符——脚注写死即可。
+
+**3）页面重写范围**
+
+| 文件 | 版式 |
+| --- | --- |
+| `wwwroot/index.html` | hero + 示例卡 + 练习推荐（动态）+ 练习流程 |
+| `templatehtml/all_questions.html` | hero + 搜索/难度/排序 toolbar + 题表 + 空态 + 计数 |
+| `templatehtml/one_question.html` | 左题面右编辑器（ACE）+ 判题中轮询 + "查看提交详情" |
+| `wwwroot/login.html` / `register.html` | 两栏 `.auth` + 右侧场景区 |
+| `templatehtml/submissions.html` | hero + 筛选 toolbar + 题表 + 空态 + 统计 |
+| `templatehtml/submission.html` | 返回 + hero（结论胶囊）+ 摘要六项 + 代码/输出两栏 |
+| 管理端 6 页 | 概览入口卡、题目管理九列表、题目表单、用例 `<details>` 编辑、用户表、日志筛选 |
+
+全站删掉了 `href="#"` 的"竞赛/讨论/求职"占位链接；管理分区导航降级为 `admin-tabs` 细栏，
+后台不再有第二套顶栏（这是第 34 节"导航栏不切换"要求的延续）。
+
+### 35.3 踩坑
+
+1. **ctemplate 不支持 `{{^section}}`**：`submissions.html` 的空态最早写成 `{{^submission_list}}`，
+   渲染时直接报 `Illegal name in template` 并把整页打成 500。空态一律改成普通 `hidden` 元素
+   交给前端 JS，或用 C++ 侧 `AddSectionDictionary("no_xxx")` 正向挂。
+2. **模板改完必须重启 oj_server**：ctemplate 按文件名缓存已解析模板，改完文件不重启还是旧页面
+   （这次"一致性检查通过"的文案改了却没生效，就是踩在这）。
+3. **`status_class_ok` 这类"拼出来的 section"不存在**：模板里写 `{{#status_class_ok}}` 不会报错，
+   只是永远不展开。改成 `class="status-{{status_class}}"` + CSS 兜住两种取值。
+4. **jQuery 不能省**：新页面都用原生 JS，但 `navbar.js` 依赖 `$`，每个页面仍必须在
+   `navbar.js` 之前引 jQuery，否则导航栏登录态不刷新。
+
+### 35.4 验证
+
+`make clean && make` 通过；重启后确认只有一个 listener。冒烟：
+
+- 公开页 `/`、`/all_questions`（13 行）、`/question/1`、`/question/13`、`/login.html`、`/register.html`、
+  `/submissions`（50 行）、`/api/recommend` 全部 200；
+- 管理页（`admin01`）`/admin`、`/admin/problems`（13 行 + 自检通过）、`/admin/problems/new`、
+  `/admin/problems/13/edit`、`/admin/problems/13/cases`、`/admin/users`、`/admin/logs` 全部 200；
+- 回归：管理端 **114/114**、异步 **22/22**、同步（`OJ_ASYNC_JUDGE=0`）**60/60**；
+  脚本里按旧 DOM 写的断言已同步更新（`class="idlink"` 行数、`class="pill v-`、`class="stdout"`、
+  "共 13 道"、"个用户 · 第 1 / "）。
+
+### 35.5 遗留
+
+- 页面级 CSS 仍内联在各模板 `<style>` 里（与项目现有风格一致），公共组件才进 `oj.css`；
+- 题库/提交记录的筛选都在前端做，数据量大了要改成服务端分页；
+- 作答页仍是深色 ACE 主题，和浅色设计稿不完全一致，如需统一再单独改。

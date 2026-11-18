@@ -85,6 +85,7 @@ namespace ns_view
                 sub->SetValue("verdict", r.verdict.empty() ? std::string("判题中") : r.verdict);
                 // 供 CSS 上色：v-AC / v-CE / v-TLE / v-MLE / v-RE / v-SE / v-PENDING
                 sub->SetValue("verdict_class", r.verdict.empty() ? std::string("v-PENDING") : ("v-" + r.verdict));
+                sub->SetValue("verdict_raw", r.verdict.empty() ? std::string("PENDING") : r.verdict);
                 sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + std::to_string(r.mem_limit) + "KB");
                 sub->SetValue("time", r.create_time);
             }
@@ -136,7 +137,16 @@ namespace ns_view
                 root.AddSectionDictionary("error")->SetValue("error", HtmlEscape(error));
 
             root.SetValue("f_title", HtmlEscape(get("title", "")));
-            root.SetValue("f_star", HtmlEscape(get("star", "简单")));
+            {
+                const std::string star = get("star", "简单");
+                root.SetValue("f_star", HtmlEscape(star));
+                if (star == "中等")
+                    root.AddSectionDictionary("star_medium");
+                else if (star == "困难")
+                    root.AddSectionDictionary("star_hard");
+                else
+                    root.AddSectionDictionary("star_easy");
+            }
             root.SetValue("f_cpu", HtmlEscape(get("cpu_limit", "1")));
             root.SetValue("f_mem", HtmlEscape(get("mem_limit", "30000")));
             root.SetValue("f_desc", HtmlEscape(get("desc", "")));
@@ -507,6 +517,9 @@ namespace ns_view
             root.SetValue("star", q.star);
             root.SetValue("desc", q.desc);
             root.SetValue("pre_code", q.hander);
+            root.SetValue("cpu_limit", std::to_string(q.cpu_limit));
+            root.SetValue("mem_limit", std::to_string(q.mem_limit));
+            root.SetValue("mode_text", q.mode == "acm" ? "ACM 模式" : "函数式");
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             if (tpl == nullptr)
             {

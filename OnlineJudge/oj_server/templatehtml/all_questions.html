@@ -3,244 +3,40 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>题库 · OnlineJudge</title>
     <style>
-        :root {
-            --paper: #f7f8fc;
-            --surface: #fff;
-            --ink: #171a31;
-            --muted: #62667b;
-            --line: #e5e7f0;
-            --accent: #5741bd;
-            --soft: #f0ecff;
-            --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
-        }
-
-        * { box-sizing: border-box; }
-
-        body {
-            margin: 0;
-            background: var(--paper);
-            color: var(--ink);
-            font: 14px/1.55 Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-        }
-
-        a { color: inherit; text-decoration: none; }
-        button, input, select { font: inherit; color: inherit; }
-        button, select { cursor: pointer; }
-
-        .wrap { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
-
-        main { padding-block: 38px 34px; }
-
-        /* 顶部 */
-        .hero {
-            position: relative;
-            isolation: isolate;
-            display: flex;
-            align-items: center;
-            min-height: 202px;
-            padding: 28px 36px;
-            border: 1px solid #e3dcff;
-            border-radius: 17px;
-            overflow: hidden;
-            background: linear-gradient(110deg, #f5f1ff 18%, #ece6ff 100%);
-        }
-
-        .eyebrow {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            margin: 0 0 12px;
-            color: #5141a1;
-            font: 650 11px/1.4 var(--mono);
-            letter-spacing: .15em;
-        }
-
-        .eyebrow::before { content: ""; width: 14px; height: 1px; background: #7761cf; }
-
-        .hero h1 { margin: 0; font-size: clamp(35px, 4vw, 54px); line-height: 1.12; letter-spacing: -.04em; }
-
-        .hero p.desc { margin: 13px 0 0; color: #4e4b69; line-height: 1.65; }
-
-        /* 题表 */
-        .section { margin-top: 31px; }
-
-        .sectionhead { display: flex; align-items: center; gap: 10px; margin-bottom: 13px; }
-
-        .sectionhead h2 { margin: 0; font-size: 20px; letter-spacing: -.03em; }
-
-        .count {
-            display: inline-flex;
-            align-items: center;
-            min-height: 25px;
-            padding: 0 8px;
-            border-radius: 6px;
-            background: #eeedf6;
-            color: #565a73;
-            font-size: 12px;
-            font-weight: 650;
-        }
-
-        .board {
-            background: var(--surface);
-            border: 1px solid var(--line);
-            border-radius: 14px;
-            overflow: hidden;
-            box-shadow: 0 4px 12px #26254c05;
-        }
-
-        .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 15px; padding: 13px 16px; }
-
-        .search {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            padding: 0 10px;
-            min-height: 38px;
-            width: min(300px, 100%);
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            color: var(--muted);
-            background: #fafafe;
-        }
-
-        .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--soft); }
-
-        .search input { width: 100%; min-width: 0; border: 0; background: none; outline: none; }
-
-        .shortcut {
-            font: 11px var(--mono);
-            white-space: nowrap;
-            padding: 3px 5px;
-            border: 1px solid var(--line);
-            border-radius: 4px;
-            background: #fff;
-        }
-
-        .filters { display: flex; flex-wrap: wrap; gap: 3px; }
-
-        .filter {
-            background: none;
-            border: 0;
-            border-radius: 7px;
-            min-height: 36px;
-            padding: 0 11px;
-            color: var(--muted);
-            white-space: nowrap;
-        }
-
-        .filter:hover { color: var(--accent); }
-
-        .filter[aria-pressed="true"] { background: var(--soft); color: var(--accent); font-weight: 650; }
-
-        .sort-control { margin-left: auto; }
-
-        .sort {
-            min-height: 36px;
-            padding: 0 9px;
-            border: 1px solid var(--line);
-            border-radius: 7px;
-            background: #fff;
-            color: var(--muted);
-        }
-
-        table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; }
-
-        .idcol { width: 94px; }
-        .levelcol { width: 122px; }
-        .morecol { width: 55px; }
-
-        thead { background: #f8f8fc; color: var(--muted); }
-
-        th, td { padding: 0 12px; }
-
-        th:first-child, td:first-child { padding-left: 22px; }
-
-        th { height: 38px; font-size: 12px; font-weight: 680; border-block: 1px solid var(--line); }
-
-        td { height: 49px; border-bottom: 1px solid #edf0f6; }
-
-        tr:last-child td { border-bottom: 0; }
-
-        tbody tr:hover { background: #faf9ff; }
-
-        .qid { font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
-
-        .qlink { font-weight: 650; overflow-wrap: anywhere; }
-
-        .qlink:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-
-        .go { color: #777994; text-align: center; }
-
-        .board-foot {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            padding: 12px 18px;
-            border-top: 1px solid var(--line);
-            color: var(--muted);
-            font-size: 12px;
-        }
-
-        .reset { background: none; border: 0; color: var(--accent); font-weight: 680; padding: 4px 6px; }
-
-        .reset:hover { text-decoration: underline; }
-
-        .empty { text-align: center; padding: 36px 14px; }
-
-        .empty strong { display: block; font-size: 16px; }
-
-        .empty p { margin: 7px 0 10px; color: var(--muted); }
-
-        .foot {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            padding: 19px 0 28px;
-            border-top: 1px solid var(--line);
-            color: var(--muted);
-            font-size: 12px;
-        }
-
-        @media (max-width: 760px) {
-            .wrap { width: calc(100% - 40px); }
-            .hero { padding-inline: 25px; }
-            .shortcut { display: none; }
-            .sort-control { margin-left: 0; }
-            .search { flex: 1 1 100%; width: auto; }
-        }
-
-        @media (max-width: 490px) {
-            .wrap { width: calc(100% - 24px); }
-            main { padding-block: 19px 24px; }
-            .hero { min-height: 157px; padding: 20px 17px; }
-            .section { margin-top: 23px; }
-            .toolbar { padding: 10px; gap: 8px 6px; }
-            .filter { padding-inline: 7px; }
-            .idcol { width: 53px; }
-            .levelcol { width: 72px; }
+        .hero { min-height: 198px; }
+        .board table { min-width: 520px; }
+        .idcol { width: 92px; }
+        .levelcol { width: 120px; }
+        .morecol { width: 50px; }
+        .qlink { font-weight: 650; }
+        .qlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
+        .go { color: #8b8ea6; text-align: center; }
+        .sort-control { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+        @media (max-width: 640px) {
+            .idcol { width: 56px; }
+            .levelcol { width: 76px; }
             .morecol, .go { display: none; }
-            th, td { padding-inline: 5px; }
-            th:first-child, td:first-child { padding-left: 10px; }
-            .foot { align-items: flex-start; flex-direction: column; gap: 6px; }
+            th, td { padding-inline: 6px; }
         }
     </style>
-    <!-- 全站统一外观：导航栏与通用控件（必须放在各页 style 之后，用来覆盖页面自有样式） -->
     <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body>
-    <div class="navbar">
-        <a href="/">首页</a>
-        <a href="/all_questions">题库</a>
-        <a href="/submissions">提交记录</a>
-        <a class="login" id="login_entry" href="/login.html">登录</a>
-    </div>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
 
     <main class="wrap">
         <section class="hero">
@@ -252,7 +48,7 @@
         </section>
 
         <section class="section">
-            <div class="sectionhead">
+            <div class="section-head">
                 <h2>题目列表</h2>
                 <span class="count" id="total">共 {{total}} 道</span>
             </div>
@@ -261,8 +57,9 @@
                 <div class="toolbar">
                     <label class="search">
                         <span aria-hidden="true">⌕</span>
+                        <span class="sr">搜索题号或题名</span>
                         <input id="search" type="search" autocomplete="off" placeholder="搜索题号或题名">
-                        <kbd class="shortcut">Ctrl / ⌘ K</kbd>
+                        <kbd class="shortcut" aria-hidden="true">Ctrl / ⌘ K</kbd>
                     </label>
                     <div class="filters" role="group" aria-label="按难度筛选">
                         <button class="filter" type="button" data-level="" aria-pressed="true">全部</button>
@@ -271,6 +68,7 @@
                         <button class="filter" type="button" data-level="困难" aria-pressed="false">困难</button>
                     </div>
                     <label class="sort-control">
+                        <span class="sr">排序方式</span>
                         <select id="sort" class="sort">
                             <option value="asc">题号升序</option>
                             <option value="desc">题号降序</option>
@@ -278,38 +76,40 @@
                     </label>
                 </div>
 
-                <table>
-                    <colgroup>
-                        <col class="idcol"><col><col class="levelcol"><col class="morecol">
-                    </colgroup>
-                    <thead>
-                        <tr>
-                            <th scope="col">编号</th>
-                            <th scope="col">题名</th>
-                            <th scope="col">难度</th>
-                            <th scope="col" class="morecol"></th>
-                        </tr>
-                    </thead>
-                    <tbody id="rows">
-                        {{#question_list}}
-                        <tr data-id="{{number}}" data-title="{{title}}" data-level="{{star}}">
-                            <td class="qid">{{number}}</td>
-                            <td><a class="qlink" href="/question/{{number}}">{{title}}</a></td>
-                            <td><span class="pill">{{star}}</span></td>
-                            <td class="go">→</td>
-                        </tr>
-                        {{/question_list}}
-                    </tbody>
-                </table>
+                <div class="table-wrap" role="region" aria-label="题目列表" tabindex="0">
+                    <table>
+                        <colgroup>
+                            <col class="idcol"><col><col class="levelcol"><col class="morecol">
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th scope="col">编号</th>
+                                <th scope="col">题名</th>
+                                <th scope="col">难度</th>
+                                <th scope="col" class="morecol"><span class="sr">操作</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="rows">
+                            {{#question_list}}
+                            <tr data-id="{{number}}" data-title="{{title}}" data-level="{{star}}">
+                                <td class="mono">{{number}}</td>
+                                <td><a class="qlink" href="/question/{{number}}">{{title}}</a></td>
+                                <td><span class="pill level" data-level="{{star}}">{{star}}</span></td>
+                                <td class="go">→</td>
+                            </tr>
+                            {{/question_list}}
+                        </tbody>
+                    </table>
+                </div>
 
                 <div class="empty" id="empty" hidden>
                     <strong>没有找到匹配的题目</strong>
-                    <p>换个关键词，或清除筛选条件。</p>
+                    <p>试试其他关键词，或清除筛选条件。</p>
                     <button class="reset" type="button" id="empty-reset">清除条件</button>
                 </div>
 
                 <div class="board-foot">
-                    <span id="result"></span>
+                    <span id="result" role="status" aria-live="polite"></span>
                     <button class="reset" type="button" id="reset" hidden>重置条件</button>
                 </div>
             </div>
@@ -317,8 +117,8 @@
     </main>
 
     <footer class="wrap foot">
-        <span>OnlineJudge · 题目由数据库维护，题面与测试用例存放在服务端</span>
-        <span>题库</span>
+        <span>OnlineJudge · 题库</span>
+        <span>C++11 · GNU G++</span>
     </footer>
 
     <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
@@ -333,14 +133,11 @@
             var result = document.getElementById('result');
             var filters = Array.prototype.slice.call(document.querySelectorAll('.filter'));
             var level = '';
+            var levelClass = { '简单': 'easy', '中等': 'medium', '困难': 'hard' };
 
-            var levelClass = { '简单': 'oj-pill-easy', '中等': 'oj-pill-medium', '困难': 'oj-pill-hard' };
             rows.forEach(function (tr) {
-                var pill = tr.querySelector('.pill');
-                var cls = levelClass[tr.dataset.level];
-                if (pill) {
-                    pill.className = 'pill oj-pill ' + (cls || 'oj-pill-plain');
-                }
+                var pill = tr.querySelector('.pill.level');
+                if (pill) pill.className = 'pill ' + (levelClass[tr.dataset.level] || 'plain');
             });
 
             function render() {
@@ -359,11 +156,10 @@
                 });
 
                 var tbody = document.getElementById('rows');
-                var list = rows.slice().sort(function (a, b) {
+                rows.slice().sort(function (a, b) {
                     var d = Number(a.dataset.id) - Number(b.dataset.id);
                     return sort.value === 'desc' ? -d : d;
-                });
-                list.forEach(function (tr) { tbody.appendChild(tr); });
+                }).forEach(function (tr) { tbody.appendChild(tr); });
 
                 empty.hidden = shown > 0;
                 result.textContent = '显示 ' + shown + ' 道 · 共 ' + rows.length + ' 道';

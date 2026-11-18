@@ -4,354 +4,144 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{title}} - 在线OJ</title>
+    <title>用户管理 · OnlineJudge</title>
     <style>
-        /* 管理端题目列表：与 admin.html 同一套精简样式，只是多一张表格 */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-            background: #f1f5f9;
-            color: #1e293b;
-            padding-top: 96px;
-        }
-
-        .navbar {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 64px;
-            padding: 0 32px;
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            background: rgba(255, 255, 255, 0.92);
-            backdrop-filter: blur(12px);
-            border-bottom: 1px solid #e2e8f0;
-            z-index: 1000;
-        }
-
-        .navbar a {
-            color: #64748b;
-            text-decoration: none;
-            font-size: 14px;
-            padding: 8px 12px;
-            border-radius: 8px;
-        }
-
-        .navbar a:hover {
-            background: #f1f5f9;
-            color: #1e293b;
-        }
-
-        .navbar a.login {
-            margin-left: auto;
-        }
-
-        .wrap {
-            max-width: 1120px;
-            margin: 0 auto;
-            padding: 0 24px 64px;
-        }
-
-        .card {
-            background: #fff;
-            border: 1px solid #e2e8f0;
-            border-radius: 16px;
-            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
-            overflow: hidden;
-        }
-
-        .card-head {
-            display: flex;
-            align-items: baseline;
-            gap: 16px;
-            padding: 24px 28px;
-            border-bottom: 1px solid #e2e8f0;
-        }
-
-        h1 {
-            font-size: 20px;
-            font-weight: 700;
-        }
-
-        .summary {
-            color: #64748b;
-            font-size: 13px;
-        }
-
-        .new-btn {
-            margin-left: auto;
-            background: #1d4ed8;
-            color: #fff;
-            text-decoration: none;
-            font-size: 13px;
-            font-weight: 600;
-            padding: 9px 16px;
-            border-radius: 10px;
-        }
-
-        .new-btn:hover {
-            background: #1e40af;
-        }
-
-        .summary .bad {
-            color: #b91c1c;
-            font-weight: 600;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 14px;
-        }
-
-        th,
-        td {
-            padding: 12px 16px;
-            text-align: left;
-            border-bottom: 1px solid #f1f5f9;
-            vertical-align: middle;
-        }
-
-        th {
-            background: #f8fafc;
-            color: #64748b;
-            font-size: 12px;
-            font-weight: 600;
-            letter-spacing: .04em;
-        }
-
-        tbody tr:hover {
-            background: #f8fafc;
-        }
-
-        td.num a {
-            color: #1d4ed8;
-            text-decoration: none;
-            font-weight: 600;
-        }
-
-        .q-title {
-            font-weight: 500;
-            color: #1e293b;
-        }
-
-        .muted {
-            color: #94a3b8;
-            font-size: 13px;
-        }
-
-        .badge {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 999px;
-            font-size: 12px;
-            font-weight: 600;
-        }
-
-        .badge-func {
-            background: #eef2ff;
-            color: #4338ca;
-        }
-
-        .badge-acm {
-            background: #dbeafe;
-            color: #1d4ed8;
-        }
-
-        .st-on {
-            color: #047857;
-            font-weight: 600;
-        }
-
-        .st-off {
-            color: #b45309;
-            font-weight: 600;
-        }
-
-        .cases-ok {
-            color: #047857;
-        }
-
-        .cases-bad {
-            color: #b91c1c;
-            font-weight: 600;
-        }
-
-        .cases-na {
-            color: #cbd5e1;
-        }
-
-        .ok {
-            color: #047857;
-        }
-
-        .bad {
-            color: #b91c1c;
-        }
-
-        .notice {
-            margin: 0;
-            padding: 14px 28px;
-            font-size: 13px;
-            border-bottom: 1px solid #f1f5f9;
-        }
-
-        .notice.ok {
-            background: #ecfdf5;
-            color: #047857;
-        }
-
-        .notice.warn {
-            background: #fffbeb;
-            color: #92400e;
-        }
-
-        .notice.bad {
-            background: #fef2f2;
-            color: #b91c1c;
-        }
-
-        .footer {
-            padding: 18px 28px;
-            background: #f8fafc;
-            border-top: 1px solid #e2e8f0;
-        }
-
-        .footer a {
-            color: #1d4ed8;
-            text-decoration: none;
-            font-size: 14px;
-        }
-
-            .sub { color: #64748b; font-size: 13px; margin: -8px 0 16px; }
-            table.grid { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
-            table.grid th, table.grid td { padding: 10px 12px; text-align: left; font-size: 13px; border-bottom: 1px solid #f1f5f9; }
-            table.grid th { background: #f8fafc; color: #475569; font-weight: 600; }
-            .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 12px; }
-            .muted { color: #94a3b8; }
-            .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-
-        .sub { color: #64748b; font-size: 13px; margin: -8px 0 16px; }
-        .err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 8px;
-               padding: 10px 14px; margin: 12px 0; font-size: 13px; }
-        .search { display: flex; gap: 8px; margin-bottom: 14px; }
-        .search input { flex: 0 0 260px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
-        .search select { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; background: #fff; }
-        .search button { padding: 8px 18px; border-radius: 8px; border: 1px solid #2563eb; background: #2563eb; color: #fff; cursor: pointer; }
-        .search .reset { align-self: center; color: #64748b; font-size: 13px; text-decoration: none; }
-        .search .reset:hover { text-decoration: underline; }
-        .pager { display: flex; gap: 14px; align-items: center; margin-top: 14px; font-size: 13px; }
-        .pager a { color: #2563eb; text-decoration: none; }
-        .pager a:hover { text-decoration: underline; }
-        table.grid { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
-        table.grid th, table.grid td { padding: 10px 12px; text-align: left; font-size: 13px; border-bottom: 1px solid #f1f5f9; }
-        table.grid th { background: #f8fafc; color: #475569; font-weight: 600; }
-        .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
-        .badge-acm { background: #ede9fe; color: #6d28d9; }
-        .badge-func { background: #e2e8f0; color: #334155; }
-        .st.ok { color: #047857; }
-        .st.banned { color: #b91c1c; }
-        .muted { color: #94a3b8; }
-        .ops { display: flex; gap: 12px; }
-        .inline { display: inline; }
-        .link-btn { background: none; border: none; padding: 0; color: #2563eb; font-size: 13px; cursor: pointer; }
-        .link-btn:hover { text-decoration: underline; }
-        .link-danger { color: #b91c1c; }
+        .board table { min-width: 760px; }
+        .cuid { width: 66px; } .cuname { width: 180px; } .cuemail { width: 210px; }
+        .curole { width: 100px; } .custatus { width: 96px; } .cutime { width: 170px; } .cuops { width: 210px; }
+        .ops form { display: inline; }
     </style>
-    <!-- 全站统一外观：导航栏与通用控件（必须放在各页 style 之后，用来覆盖页面自有样式） -->
     <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body>
-    <div class="navbar">
-        <a href="/">首页</a>
-        <a href="/all_questions">题库</a>
-        <a href="/submissions">提交记录</a>
-        <a class="login" id="login_entry" href="/login.html">登录</a>
-    </div>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
     <div class="admin-tabs">
-        <div class="admin-tabs-inner">
+        <nav class="admin-tabs-inner" aria-label="管理导航">
             <a href="/admin">管理后台</a>
             <a href="/admin/problems">题目管理</a>
-            <a href="/admin/users" class="current">用户管理</a>
+            <a class="current" href="/admin/users">用户管理</a>
             <a href="/admin/logs">操作日志</a>
-        </div>
+        </nav>
     </div>
 
-    <div class="wrap">
-        <h1>用户管理</h1>
-        <p class="sub">共 {{total}} 个用户，第 {{page}} / {{max_page}} 页。可以设为管理员、封禁、解封；不能改自己，也不会让最后一个管理员消失。</p>
+    <main class="wrap">
+        <div class="page-head">
+            <div>
+                <p class="kicker">ADMIN / USERS</p>
+                <h1>用户管理</h1>
+                <p class="sub">调整角色、封禁账号。封禁会立刻生效，已登录的会话也无法继续提交。</p>
+            </div>
+        </div>
 
         {{#error}}
-        <div class="err">{{error}}</div>
+        <p class="err" style="margin-bottom:14px">{{error}}</p>
         {{/error}}
 
-        <form method="get" action="/admin/users" class="search">
-            <input type="text" name="q" value="{{keyword}}" placeholder="按用户名搜索">
-            <select name="status">
-                <option value="-1" {{#sel_all}}selected{{/sel_all}}>全部状态</option>
-                <option value="0" {{#sel_normal}}selected{{/sel_normal}}>只看正常</option>
-                <option value="1" {{#sel_banned}}selected{{/sel_banned}}>只看已封禁</option>
-            </select>
-            <button type="submit">筛选</button>
-            <a class="reset" href="/admin/users">重置</a>
-        </form>
+        <section class="board">
+            <div class="card-head">
+                <h2>账号列表</h2>
+                <span class="count">共 {{total}} 个用户 · 第 {{page}} / {{max_page}} 页</span>
+            </div>
 
-        <table class="grid">
-            <thead>
-                <tr>
-                    <th style="width:70px">#</th>
-                    <th>用户名</th>
-                    <th>邮箱</th>
-                    <th style="width:110px">角色</th>
-                    <th style="width:100px">状态</th>
-                    <th style="width:170px">注册时间</th>
-                    <th style="width:260px">操作</th>
-                </tr>
-            </thead>
-            <tbody>
-                {{#users}}
-                <tr>
-                    <td class="muted">{{id}}</td>
-                    <td><strong>{{username}}</strong></td>
-                    <td class="muted">{{email}}</td>
-                    <td><span class="badge {{role_class}}">{{role_text}}</span></td>
-                    <td><span class="st {{status_class}}">{{status_text}}</span></td>
-                    <td class="muted">{{create_time}}</td>
-                    <td class="ops">
-                        <form method="post" action="/admin/users/{{id}}/role" class="inline">
-                            <input type="hidden" name="role" value="{{role_action}}">
-                            <button type="submit" class="link-btn">{{role_label}}</button>
-                        </form>
-                        <form method="post" action="/admin/users/{{id}}/status" class="inline"
-                              onsubmit="return confirm('确定要改变该用户的封禁状态吗？封禁后已登录的会话也会立即失效。');">
-                            <input type="hidden" name="status" value="{{status_action}}">
-                            <button type="submit" class="link-btn {{status_btn_class}}">{{status_label}}</button>
-                        </form>
-                    </td>
-                </tr>
-                {{/users}}
-                {{#no_users}}
-                <tr><td colspan="7" class="muted">没有匹配的用户。</td></tr>
-                {{/no_users}}
-            </tbody>
-        </table>
+            <form class="toolbar" method="GET" action="/admin/users">
+                <label class="search">
+                    <span aria-hidden="true">⌕</span>
+                    <span class="sr">搜索用户名</span>
+                    <input name="q" type="search" autocomplete="off" placeholder="用户名" value="{{keyword}}">
+                </label>
+                <label class="field">状态
+                    <select name="status">
+                        <option value="-1" {{#sel_all}}selected{{/sel_all}}>全部状态</option>
+                        <option value="0" {{#sel_normal}}selected{{/sel_normal}}>正常</option>
+                        <option value="1" {{#sel_banned}}selected{{/sel_banned}}>已封禁</option>
+                    </select>
+                </label>
+                <button class="btn" type="submit">筛选</button>
+                <a class="reset" href="/admin/users">重置</a>
+            </form>
 
-        <div class="pager">
-            {{#has_prev}}<a href="/admin/users?p={{prev_page}}{{query_suffix}}">← 上一页</a>{{/has_prev}}
-            <span class="muted">第 {{page}} / {{max_page}} 页</span>
-            {{#has_next}}<a href="/admin/users?p={{next_page}}{{query_suffix}}">下一页 →</a>{{/has_next}}
-        </div>
-    </div>
+            {{#no_users}}
+            <div class="empty"><strong>没有符合条件的用户</strong><p>换个用户名关键词，或者把状态改成"全部状态"。</p></div>
+            {{/no_users}}
 
+            <div class="table-wrap" role="region" aria-label="用户列表" tabindex="0">
+                <table>
+                    <colgroup>
+                        <col class="cuid"><col class="cuname"><col class="cuemail"><col class="curole">
+                        <col class="custatus"><col class="cutime"><col class="cuops">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col">ID</th>
+                            <th scope="col">用户名</th>
+                            <th scope="col">邮箱</th>
+                            <th scope="col">角色</th>
+                            <th scope="col">状态</th>
+                            <th scope="col">注册时间</th>
+                            <th scope="col">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{#users}}
+                        <tr>
+                            <td class="mono">{{id}}</td>
+                            <td><strong>{{username}}</strong></td>
+                            <td>{{email}}</td>
+                            <td><span class="badge {{role_class}}">{{role_text}}</span></td>
+                            <td>
+                                <span class="status-{{status_class}}">{{status_text}}</span>
+                            </td>
+                            <td class="mono">{{create_time}}</td>
+                            <td>
+                                <div class="ops">
+                                    <form method="POST" action="/admin/users/{{id}}/role"
+                                          onsubmit="return confirm('确认调整该用户的角色？');">
+                                        <input type="hidden" name="role" value="{{role_action}}">
+                                        <button class="link" type="submit">{{role_label}}</button>
+                                    </form>
+                                    <form method="POST" action="/admin/users/{{id}}/status"
+                                          onsubmit="return confirm('确认修改该用户的账号状态？');">
+                                        <input type="hidden" name="status" value="{{status_action}}">
+                                        <button class="{{status_btn_class}}" type="submit">{{status_label}}</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        {{/users}}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="board-foot">
+                <span>第 {{page}} / {{max_page}} 页 · 共 {{total}} 个用户</span>
+                <span class="pager">
+                    {{#has_prev}}<a href="/admin/users?q={{keyword}}&status={{status_value}}&p={{prev_page}}">← 上一页</a>{{/has_prev}}
+                    <span class="cur">{{page}}</span>
+                    {{#has_next}}<a href="/admin/users?q={{keyword}}&status={{status_value}}&p={{next_page}}">下一页 →</a>{{/has_next}}
+                </span>
+            </div>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 用户管理</span>
+        <span>不能修改自己的角色或封禁自己</span>
+    </footer>
+
+    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
 </body>
+
 </html>

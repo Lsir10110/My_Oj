@@ -4,330 +4,142 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{title}} - 在线OJ</title>
+    <title>操作日志 · OnlineJudge</title>
     <style>
-        /* 管理端题目列表：与 admin.html 同一套精简样式，只是多一张表格 */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-            background: #f1f5f9;
-            color: #1e293b;
-            padding-top: 96px;
-        }
-
-        .navbar {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 64px;
-            padding: 0 32px;
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            background: rgba(255, 255, 255, 0.92);
-            backdrop-filter: blur(12px);
-            border-bottom: 1px solid #e2e8f0;
-            z-index: 1000;
-        }
-
-        .navbar a {
-            color: #64748b;
-            text-decoration: none;
-            font-size: 14px;
-            padding: 8px 12px;
-            border-radius: 8px;
-        }
-
-        .navbar a:hover {
-            background: #f1f5f9;
-            color: #1e293b;
-        }
-
-        .navbar a.login {
-            margin-left: auto;
-        }
-
-        .wrap {
-            max-width: 1120px;
-            margin: 0 auto;
-            padding: 0 24px 64px;
-        }
-
-        .card {
-            background: #fff;
-            border: 1px solid #e2e8f0;
-            border-radius: 16px;
-            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
-            overflow: hidden;
-        }
-
-        .card-head {
-            display: flex;
-            align-items: baseline;
-            gap: 16px;
-            padding: 24px 28px;
-            border-bottom: 1px solid #e2e8f0;
-        }
-
-        h1 {
-            font-size: 20px;
-            font-weight: 700;
-        }
-
-        .summary {
-            color: #64748b;
-            font-size: 13px;
-        }
-
-        .new-btn {
-            margin-left: auto;
-            background: #1d4ed8;
-            color: #fff;
-            text-decoration: none;
-            font-size: 13px;
-            font-weight: 600;
-            padding: 9px 16px;
-            border-radius: 10px;
-        }
-
-        .new-btn:hover {
-            background: #1e40af;
-        }
-
-        .summary .bad {
-            color: #b91c1c;
-            font-weight: 600;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 14px;
-        }
-
-        th,
-        td {
-            padding: 12px 16px;
-            text-align: left;
-            border-bottom: 1px solid #f1f5f9;
-            vertical-align: middle;
-        }
-
-        th {
-            background: #f8fafc;
-            color: #64748b;
-            font-size: 12px;
-            font-weight: 600;
-            letter-spacing: .04em;
-        }
-
-        tbody tr:hover {
-            background: #f8fafc;
-        }
-
-        td.num a {
-            color: #1d4ed8;
-            text-decoration: none;
-            font-weight: 600;
-        }
-
-        .q-title {
-            font-weight: 500;
-            color: #1e293b;
-        }
-
-        .muted {
-            color: #94a3b8;
-            font-size: 13px;
-        }
-
-        .badge {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 999px;
-            font-size: 12px;
-            font-weight: 600;
-        }
-
-        .badge-func {
-            background: #eef2ff;
-            color: #4338ca;
-        }
-
-        .badge-acm {
-            background: #dbeafe;
-            color: #1d4ed8;
-        }
-
-        .st-on {
-            color: #047857;
-            font-weight: 600;
-        }
-
-        .st-off {
-            color: #b45309;
-            font-weight: 600;
-        }
-
-        .cases-ok {
-            color: #047857;
-        }
-
-        .cases-bad {
-            color: #b91c1c;
-            font-weight: 600;
-        }
-
-        .cases-na {
-            color: #cbd5e1;
-        }
-
-        .ok {
-            color: #047857;
-        }
-
-        .bad {
-            color: #b91c1c;
-        }
-
-        .notice {
-            margin: 0;
-            padding: 14px 28px;
-            font-size: 13px;
-            border-bottom: 1px solid #f1f5f9;
-        }
-
-        .notice.ok {
-            background: #ecfdf5;
-            color: #047857;
-        }
-
-        .notice.warn {
-            background: #fffbeb;
-            color: #92400e;
-        }
-
-        .notice.bad {
-            background: #fef2f2;
-            color: #b91c1c;
-        }
-
-        .footer {
-            padding: 18px 28px;
-            background: #f8fafc;
-            border-top: 1px solid #e2e8f0;
-        }
-
-        .footer a {
-            color: #1d4ed8;
-            text-decoration: none;
-            font-size: 14px;
-        }
-
-            .sub { color: #64748b; font-size: 13px; margin: -8px 0 16px; }
-            table.grid { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
-            table.grid th, table.grid td { padding: 10px 12px; text-align: left; font-size: 13px; border-bottom: 1px solid #f1f5f9; }
-            table.grid th { background: #f8fafc; color: #475569; font-weight: 600; }
-            .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 12px; }
-            .muted { color: #94a3b8; }
-            .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-            .filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
-            .filter input { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
-            .filter input[name=admin], .filter input[name=target] { width: 150px; }
-            .filter input[name=action] { width: 170px; }
-            .filter button { padding: 7px 16px; border-radius: 8px; border: 1px solid #2563eb; background: #2563eb; color: #fff; cursor: pointer; font-size: 13px; }
-            .filter .reset { color: #64748b; font-size: 13px; text-decoration: none; }
-            .filter .reset:hover { text-decoration: underline; }
-            .pager { display: flex; gap: 14px; align-items: center; margin: 0 0 12px; font-size: 13px; }
-            .pager a { color: #2563eb; text-decoration: none; }
-            .pager a:hover { text-decoration: underline; }
+        .board table { min-width: 940px; }
+        .clid { width: 64px; } .cltime { width: 160px; } .cladmin { width: 110px; }
+        .clact { width: 120px; } .cltarget { width: 90px; } .cldetail { width: 250px; } .clip { width: 120px; }
+        .filterbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; padding: 14px 18px; border-bottom: 1px solid var(--oj-line); }
+        .filterbar .field-row { gap: 4px; }
+        .filterbar input, .filterbar select { min-width: 130px; }
     </style>
-    <!-- 全站统一外观：导航栏与通用控件（必须放在各页 style 之后，用来覆盖页面自有样式） -->
     <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body>
-<body>
-    <div class="navbar">
-        <a href="/">首页</a>
-        <a href="/all_questions">题库</a>
-        <a href="/submissions">提交记录</a>
-        <a class="login" id="login_entry" href="/login.html">登录</a>
-    </div>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
     <div class="admin-tabs">
-        <div class="admin-tabs-inner">
+        <nav class="admin-tabs-inner" aria-label="管理导航">
             <a href="/admin">管理后台</a>
             <a href="/admin/problems">题目管理</a>
             <a href="/admin/users">用户管理</a>
-            <a href="/admin/logs" class="current">操作日志</a>
-        </div>
+            <a class="current" href="/admin/logs">操作日志</a>
+        </nav>
     </div>
 
-    <div class="wrap">
-        <h1>操作日志</h1>
-        <p class="sub">共 {{total}} 条符合条件的记录，第 {{page}} / {{max_page}} 页。审计日志只增不删（要清理请 DBA 手工处理）。</p>
-
-        <form method="get" action="/admin/logs" class="filter">
-            <input type="text" name="action" value="{{f_action}}" list="actions" placeholder="动作，如 user_status">
-            <datalist id="actions">
-                <option value="create"><option value="update"><option value="offline"><option value="restore">
-                <option value="case_add"><option value="case_update"><option value="case_delete">
-                <option value="user_role"><option value="user_status"><option value="recovery">
-            </datalist>
-            <input type="text" name="admin" value="{{f_admin}}" placeholder="管理员用户名">
-            <input type="text" name="target" value="{{f_target}}" placeholder="对象（题号/用户id）">
-            <input type="date" name="from" value="{{f_from}}" title="起始日期">
-            <input type="date" name="to" value="{{f_to}}" title="结束日期（含当天）">
-            <button type="submit">筛选</button>
-            <a class="reset" href="/admin/logs">重置</a>
-        </form>
-
-        <div class="pager">
-            {{#has_prev}}<a href="/admin/logs?p={{prev_page}}{{query_suffix}}">← 上一页</a>{{/has_prev}}
-            <span class="muted">第 {{page}} / {{max_page}} 页</span>
-            {{#has_next}}<a href="/admin/logs?p={{next_page}}{{query_suffix}}">下一页 →</a>{{/has_next}}
+    <main class="wrap">
+        <div class="page-head">
+            <div>
+                <p class="kicker">ADMIN / LOGS</p>
+                <h1>操作日志</h1>
+                <p class="sub">记录题目、用例、用户相关的管理操作，用于回溯"谁在什么时候改了什么"。</p>
+            </div>
         </div>
 
-        <table class="grid">
-            <thead>
-                <tr>
-                    <th style="width:60px">#</th>
-                    <th style="width:170px">时间</th>
-                    <th style="width:120px">管理员</th>
-                    <th style="width:110px">动作</th>
-                    <th style="width:120px">对象</th>
-                    <th>说明</th>
-                    <th style="width:130px">IP</th>
-                </tr>
-            </thead>
-            <tbody>
-                {{#logs}}
-                <tr>
-                    <td class="muted">{{id}}</td>
-                    <td class="muted">{{time}}</td>
-                    <td>{{admin}}</td>
-                    <td><span class="badge">{{action}}</span></td>
-                    <td class="mono">{{target}}</td>
-                    <td>{{detail}}</td>
-                    <td class="muted mono">{{ip}}</td>
-                </tr>
-                {{/logs}}
-                {{#no_logs}}
-                <tr>
-                    <td colspan="7" class="muted">没有符合条件的记录。</td>
-                </tr>
-                {{/no_logs}}
-            </tbody>
-        </table>
-    </div>
+        <section class="board">
+            <div class="card-head">
+                <h2>日志列表</h2>
+                <span class="count">共 {{total}} 条 · 第 {{page}} / {{max_page}} 页</span>
+            </div>
 
+            <form class="filterbar" method="GET" action="/admin/logs">
+                <div class="field-row">
+                    <span class="label">动作</span>
+                    <input name="action" type="text" list="action-list" value="{{f_action}}" placeholder="例如 offline">
+                    <datalist id="action-list">
+                        <option value="create"></option><option value="update"></option>
+                        <option value="offline"></option><option value="restore"></option>
+                        <option value="case_add"></option><option value="case_update"></option>
+                        <option value="case_delete"></option><option value="user_role"></option>
+                        <option value="user_status"></option><option value="recovery"></option>
+                    </datalist>
+                </div>
+                <div class="field-row">
+                    <span class="label">管理员</span>
+                    <input name="admin" type="text" value="{{f_admin}}" placeholder="用户名">
+                </div>
+                <div class="field-row">
+                    <span class="label">对象</span>
+                    <input name="target" type="text" value="{{f_target}}" placeholder="题号或用户 ID">
+                </div>
+                <div class="field-row">
+                    <span class="label">起始日期</span>
+                    <input name="from" type="date" value="{{f_from}}">
+                </div>
+                <div class="field-row">
+                    <span class="label">结束日期</span>
+                    <input name="to" type="date" value="{{f_to}}">
+                </div>
+                <button class="btn primary" type="submit">筛选</button>
+                <a class="reset" href="/admin/logs">重置</a>
+            </form>
+
+            {{#no_logs}}
+            <div class="empty"><strong>没有符合条件的记录</strong><p>换个动作或日期范围，或者点"重置"看全部日志。</p></div>
+            {{/no_logs}}
+
+            <div class="table-wrap" role="region" aria-label="操作日志" tabindex="0">
+                <table>
+                    <colgroup>
+                        <col class="clid"><col class="cltime"><col class="cladmin"><col class="clact">
+                        <col class="cltarget"><col class="cldetail"><col class="clip">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col">编号</th>
+                            <th scope="col">时间</th>
+                            <th scope="col">管理员</th>
+                            <th scope="col">动作</th>
+                            <th scope="col">对象</th>
+                            <th scope="col">详情</th>
+                            <th scope="col">来源 IP</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{#logs}}
+                        <tr>
+                            <td class="mono">{{id}}</td>
+                            <td class="mono">{{time}}</td>
+                            <td>{{admin}}</td>
+                            <td><span class="pill soft plain">{{action}}</span></td>
+                            <td class="mono">{{target}}</td>
+                            <td>{{detail}}</td>
+                            <td class="mono">{{ip}}</td>
+                        </tr>
+                        {{/logs}}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="board-foot">
+                <span>第 {{page}} / {{max_page}} 页 · 共 {{total}} 条</span>
+                <span class="pager">
+                    {{#has_prev}}<a href="/admin/logs?p={{prev_page}}{{query_suffix}}">← 上一页</a>{{/has_prev}}
+                    <span class="cur">{{page}}</span>
+                    {{#has_next}}<a href="/admin/logs?p={{next_page}}{{query_suffix}}">下一页 →</a>{{/has_next}}
+                </span>
+            </div>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 操作日志</span>
+        <span>只增不删</span>
+    </footer>
+
+    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
 </body>
+
 </html>

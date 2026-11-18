@@ -1,0 +1,170 @@
+# 前端风格指南（OnlineJudge）
+
+> 本文件是**后续所有前端开发的统一约定**。新页面、新组件先对照这里，再动手写代码。
+> 样式实现集中在一个文件：[`oj_server/wwwroot/oj.css`](oj_server/wwwroot/oj.css)；
+> 页面模板里只保留"这一页独有的版式"，不重复定义公共组件。
+
+---
+
+## 1. 设计语言
+
+| 项目 | 值 |
+| --- | --- |
+| 底色 | `--oj-paper: #f7f8fc` |
+| 卡片/导航底色 | `--oj-surface: #fff` |
+| 正文色 | `--oj-ink: #171a31` |
+| 次要文字 | `--oj-muted: #62667b` |
+| 描边 | `--oj-line: #e5e7f0` |
+| 主色（强调/主按钮/当前页） | `--oj-accent: #5741bd` |
+| 主色浅底 | `--oj-soft: #f0ecff` |
+| 等宽字体 | `--oj-mono`（`ui-monospace, "Cascadia Code", Consolas`） |
+| 正文字体 | `Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei"` |
+| 圆角 | 卡片 13–16px，按钮/输入框 8px，胶囊 6px |
+| 页面宽度 | `min(1120px, 100% - 64px)`（见 `.wrap`） |
+
+语义色：成功/通过 `#e8f7ee` + `#226442`；警告/中等 `#fff4db` + `#785013`；
+错误/困难 `#fdecef` + `#9e324a`。**不要再引入新的品牌色**。
+
+视觉基调：浅色、低饱和、留白充足；紫色只用于强调（主按钮、当前页、链接、徽标），
+大面积色块只出现在 hero 渐变（`#faf8ff → #eee8ff`）和代码块（深色 `#0f172a`）。
+
+---
+
+## 2. 页面骨架
+
+每个页面都遵循同一套骨架，顺序不可颠倒：
+
+```html
+<head>
+    <style>/* 只写本页独有版式 */</style>
+    <!-- 必须是最后一个样式表，用来覆盖各页旧样式 -->
+    <link rel="stylesheet" href="/oj.css">
+</head>
+<body>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <main class="wrap">…</main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · …</span>
+        <span>…</span>
+    </footer>
+
+    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+</body>
+```
+
+### 硬规则
+
+1. **全站只有一条导航栏**。管理端不另做导航样式，也不在导航项里塞管理子菜单：
+   管理分区用导航栏下方的一条 `.admin-tabs` 细栏（管理后台｜题目管理｜用户管理｜操作日志）。
+   作答页需要安静导航时只能写 `window.NAVBAR_QUIET = true`，不允许换一套样式。
+2. `#login_entry` 是登录态唯一入口，由 `navbar.js` 接管（改文案、加下拉、注入"管理"）。
+   页面自己的脚本**不要**再改它（作答页历史代码里的 `/me` 处理已移除）。
+3. `.current` 由 `navbar.js` 按路径自动加，模板里不要手写。
+4. 所有页面在 `</style>` 之后引入 `/oj.css`；需要覆盖旧样式时靠**后者优先**，不要用 `!important` 堆特异度。
+5. 不引入构建工具、CSS 预处理器和前端框架；jQuery 只用于既有页面的 AJAX（新页面优先用原生 DOM）。
+
+---
+
+## 3. 组件清单（只用这些类）
+
+| 组件 | 类名 | 说明 |
+| --- | --- | --- |
+| 页面容器 | `.wrap` | 统一宽度和左右留白 |
+| 主视觉 | `.hero` `.eyebrow` `.kicker` `.actions` `.desc` `.intro` | 渐变底 + 右侧网格纹理由 `.hero::before` 提供 |
+| 按钮 | `.btn` `.btn.primary` `.btn.danger` | 高度 38px，图标与文字间距 6px |
+| 文本链接 | `.text-link` `.link` `.link.danger` | 链接用主色，不加下划线，hover 才加 |
+| 卡片 | `.card` `.card-head` `.card-top` `.card-body` | 表格型页面用 `.board` |
+| 区块标题 | `.section-head` / `.sectionhead` + `.count` | 标题在左，计数胶囊在右 |
+| 工具条 | `.toolbar` `.search` `.filters` `.filter` `.shortcut` | 搜索框 + 分段筛选 + 排序 |
+| 表格 | `.table-wrap table` `.mono` | 行高 49px，hover 变 `#faf9ff` |
+| 空状态 | `.empty` | `<strong>` 一句结论 + `<p>` 一句建议 + 可选清除按钮 |
+| 底栏 | `.board-foot` `.pager` `.reset` | 左侧统计，右侧翻页/重置 |
+| 状态胶囊 | `.pill` + `.easy/.medium/.hard/.good/.warn/.bad/.soft/.plain` + `.v-AC/.v-WA/...` | 结论色沿用判题枚举 |
+| 表单 | `.fields` `.field-row` `.hint` `.err` `.notice` | 出错时在按钮上方给 `.err`，不要用 `alert()` |
+| 元信息 | `.meta` + `<dl><dt><dd>` | 详情页摘要区 |
+| 代码/输出 | `.code` `.stdout` `.stderr` `.lang` | 代码块深色、输出浅色，最大高度内滚动 |
+| 面包屑 | `.crumb` `.back` | 详情页返回上一层 |
+| 管理分区 | `.admin-tabs` `.admin-tabs-inner` | 管理端专属细栏，当前项 `.current` |
+| 管理概览 | `.page-head` `.metrics` `.metric` `.columns` `.panel-head` `.list` `.entry` `.activity` | 后台首页与列表页 |
+| 登录/注册 | `.auth` `.auth-body` `.scene` `.steps-list` | 左表单右场景说明 |
+
+### 状态与语义映射（判题结果）
+
+| 判题值 | 胶囊类 | 展示文字 |
+| --- | --- | --- |
+| `AC` | `.v-AC` | 答案正确 |
+| `WA` | `.v-WA` | 答案错误 |
+| `CE` | `.v-CE` | 编译错误 |
+| `TLE` | `.v-TLE` | 超出时间限制 |
+| `MLE` | `.v-MLE` | 超出内存限制 |
+| `RE` | `.v-RE` | 运行错误 |
+| `SE` | `.v-SE` | 系统错误 |
+| `PENDING` | `.v-PENDING` | 判题中 |
+
+难度：`简单 → .easy`、`中等 → .medium`、`困难 → .hard`。
+
+---
+
+## 4. ctemplate 模板约定
+
+- 模板文件在 `oj_server/templatehtml/`，静态页在 `oj_server/wwwroot/`。
+- **ctemplate 不支持 `{{^section}}`**（反向 section 会报 `Illegal name in template`，
+  并且 `GetTemplate` 返回 `nullptr` 后若直接 `Expand` 会让整个进程段错误）。
+  空状态一律在 C++ 侧挂正向 section：`root.AddSectionDictionary("no_rows")`。
+- `{{VAR}}` **默认不转义**：凡是用户可控内容（用户名、代码、输出、标题）必须在 C++ 侧
+  用 `HtmlEscape()` 处理后再 `SetValue`。
+- `{{#list}} … {{/list}}` 里用 `GetTemplate` 判空后再 `Expand`。
+- 模板按文件名缓存：**改完模板必须重启 `oj_server`**，否则看到的还是旧页面。
+
+---
+
+## 5. 常用页面版式
+
+**列表页**（题库、提交记录、日志、用户）
+`hero（标题 + 一句话说明）` → `section-head（标题 + 计数）` → `board（toolbar + table + empty + board-foot）`。
+筛选优先在前端做（数据量小），翻页在后端做。
+
+**详情页**（题目、提交详情）
+`crumb/back` → `hero（编号 + 标题 + 胶囊）` → `card（摘要 .meta）` → 内容卡片（代码/输出并排）。
+
+**管理页**
+`.admin-tabs` → `.page-head（标题 + 主操作）` → `.card`/`.board` 列表 → 分区（如"已下线"）。
+操作列统一 `.ops`，危险操作用 `.link.danger` 并带 `confirm()`。
+
+**表单页**
+`.page-head` → `.card` 内 `.fields`（每项 `.field-row`），底部 `.btn.primary` 提交 + `.btn` 返回；
+服务端校验失败时用 `.err` 回填，不丢用户已填内容。
+
+---
+
+## 6. 文案约定
+
+- 标题只写名词短语（"题库"、"提交记录"、"题目管理"），不加感叹号和营销词。
+- 说明文字一句话讲清"这页能做什么"，不写开发进度、阶段编号、内部术语。
+- 管理后台欢迎语固定 `欢迎，<用户名>。`
+- 空状态：结论 + 下一步建议（"没有找到匹配的题目" / "换个关键词，或清除筛选条件。"）。
+- 旧设计稿里的"离线原型""静态预览""模拟数据"等字样**不得**进入正式页面。
+
+---
+
+## 7. 新增页面检查清单
+
+1. 骨架四件套（导航栏 / main / 页脚 / `oj.css` 加载顺序）齐全；
+2. 只使用第 3 节的类，页面自有 CSS 不超过 60 行；
+3. 有加载态/空态/错误态；
+4. 用户可控内容在 C++ 侧转义；
+5. 管理页面路由第一行就做 `CheckAdmin()` 守卫，401/403 分开返回；
+6. 更新 `DEVLOG.md`，跑 `test/admin_regression.sh` 与 `test/async_regression.sh`。

@@ -1,171 +1,94 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-CN">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>登录 - MyOJ</title>
-    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <title>登录 · OnlineJudge</title>
     <style>
-        :root {
-            --primary: #2563eb;
-            --primary-dark: #1d4ed8;
-            --text: #1e293b;
-            --text-secondary: #64748b;
-            --border: #e2e8f0;
-            --danger: #ef4444;
-        }
-
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        html,
-        body {
-            width: 100%;
-            height: 100%;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 30%, #f8fafc 70%, #f0fdf4 100%);
-            color: var(--text);
-        }
-
-        .navbar {
-            height: 64px;
-            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-            box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1);
-            display: flex;
-            align-items: center;
-        }
-
-        .navbar a {
-            padding: 0 20px;
-            color: #cbd5e1;
-            font-size: 15px;
-            line-height: 64px;
-            text-decoration: none;
-        }
-
-        .navbar a:hover {
-            color: #fff;
-        }
-
-        .box {
-            width: 400px;
-            max-width: 92%;
-            margin: 10vh auto 0;
-            background: rgba(255, 255, 255, 0.8);
-            backdrop-filter: blur(24px);
-            padding: 48px 40px;
-            border-radius: 24px;
-            border: 1px solid rgba(255, 255, 255, 0.6);
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.08);
-        }
-
-        .box h1 {
-            font-size: 1.75rem;
-            font-weight: 800;
-            margin-bottom: 8px;
-            background: linear-gradient(135deg, #0f172a 0%, var(--primary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-
-        .box p.sub {
-            color: var(--text-secondary);
-            margin-bottom: 28px;
-            font-size: 0.95rem;
-        }
-
-        .box input {
-            width: 100%;
-            height: 46px;
-            padding: 0 14px;
-            margin-bottom: 16px;
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            font-size: 15px;
-            outline: none;
-            transition: border 0.2s, box-shadow 0.2s;
-        }
-
-        .box input:focus {
-            border-color: var(--primary);
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
-        }
-
-        .box button {
-            width: 100%;
-            height: 46px;
-            border: none;
-            border-radius: 10px;
-            background: linear-gradient(135deg, var(--primary), #3b82f6);
-            color: #fff;
-            font-size: 15px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-
-        .box button:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 20px rgba(37, 99, 235, 0.35);
-        }
-
-        .box button:disabled {
-            opacity: 0.6;
-            cursor: not-allowed;
-            transform: none;
-        }
-
-        .msg {
-            min-height: 20px;
-            font-size: 13px;
-            color: var(--danger);
-            margin-bottom: 8px;
-        }
-
-        .tips {
-            text-align: center;
-            margin-top: 16px;
-            font-size: 14px;
-            color: var(--text-secondary);
-        }
-
-        .tips a {
-            color: var(--primary);
-            text-decoration: none;
-        }
+        .auth-body { max-width: none; }
+        .auth-body .primary { width: 100%; margin-top: 18px; }
+        .sample { margin: 16px 0 0; border: 1px solid #ded5fa; border-radius: 11px; background: #fff; overflow: hidden; }
+        .sample figcaption { display: flex; justify-content: space-between; gap: 8px; padding: 0 12px; min-height: 40px; align-items: center; border-bottom: 1px solid #ece6fb; background: #faf8ff; color: #5141a1; font-size: 12px; font-weight: 680; }
+        .sample pre { margin: 0; padding: 12px; color: #382b74; background: #f4f0fe; font: 12.5px/1.7 var(--oj-mono); white-space: pre-wrap; }
+        .sample a { display: inline-flex; padding: 10px 12px 12px; color: var(--oj-accent); font-size: 12.5px; font-weight: 650; }
     </style>
-    <!-- 全站统一外观：导航栏与通用控件（必须放在各页 style 之后，用来覆盖页面自有样式） -->
     <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body>
-    <div class="navbar">
-        <a href="/">首页</a>
-        <a href="/all_questions">题库</a>
-        <a href="/submissions">提交记录</a>
-        <a class="login" id="login_entry" href="/login.html">登录</a>
-    </div>
-    <div class="box">
-        <h1>欢迎回来</h1>
-        <p class="sub">登录后即可提交代码</p>
-        <div class="msg" id="msg"></div>
-        <input type="text" id="username" placeholder="用户名" maxlength="32" autocomplete="username">
-        <input type="password" id="password" placeholder="密码" maxlength="64" autocomplete="current-password">
-        <button id="btn" onclick="doLogin()">登 录</button>
-        <div class="tips">还没有账号？<a href="/register.html">立即注册</a></div>
-    </div>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <main class="wrap">
+        <div class="auth">
+            <section class="auth-body">
+                <h1>欢迎回来</h1>
+                <p class="lead">登录后即可提交代码、查看自己的提交记录。</p>
+
+                <div class="fields">
+                    <div class="field-row">
+                        <label for="username">用户名</label>
+                        <input id="username" type="text" maxlength="32" autocomplete="username"
+                               autocapitalize="none" spellcheck="false" placeholder="4~32 位字母、数字或下划线">
+                    </div>
+                    <div class="field-row">
+                        <label for="password">密码</label>
+                        <input id="password" type="password" maxlength="64" autocomplete="current-password"
+                               placeholder="8~64 位，需同时包含字母和数字">
+                    </div>
+                </div>
+
+                <button class="btn primary" id="btn" type="button" onclick="doLogin()">登 录</button>
+                <p class="err" id="msg" role="status" hidden></p>
+                <p class="switch">还没有账号？<a class="text-link" href="/register.html">注册一个</a></p>
+            </section>
+
+            <aside class="scene">
+                <p class="eyebrow">ONLINE JUDGE / ACCOUNT</p>
+                <h2>继续你的<span>练习</span></h2>
+                <p class="scene-copy">登录后提交的代码会进入判题队列，结果可以在提交记录里回看。只是想读题的话，直接去题库就行。</p>
+                <figure class="sample">
+                    <figcaption><span>题目示例</span><span class="mono">#13 · A+B</span></figcaption>
+                    <pre><code>std::cin &gt;&gt; a &gt;&gt; b;
+std::cout &lt;&lt; a + b &lt;&lt; '\n';</code></pre>
+                    <a href="/question/13">打开 A+B 问题 →</a>
+                </figure>
+            </aside>
+        </div>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 账号</span>
+        <span>C++11</span>
+    </footer>
+
+    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
     <script>
+        function showError(text) {
+            var $msg = $("#msg");
+            if (!text) { $msg.prop("hidden", true).text(""); return; }
+            $msg.text(text).prop("hidden", false);
+        }
+
         // 回车提交
         $("#password").keydown(function (e) { if (e.key === "Enter") doLogin(); });
 
         function doLogin() {
             var username = $.trim($("#username").val());
             var password = $("#password").val();
-            if (!username || !password) { $("#msg").text("请输入用户名和密码"); return; }
+            showError("");
+            if (!username || !password) { showError("请输入用户名和密码"); return; }
             $("#btn").prop("disabled", true).text("登录中...");
             $.ajax({
                 method: 'POST',
@@ -176,14 +99,14 @@
                     if (data.code === 0) {
                         location.href = "/";   // Cookie 已由服务端下发
                     } else {
-                        $("#msg").text(data.msg);
+                        showError(data.msg);
                         $("#btn").prop("disabled", false).text("登 录");
                     }
                 },
                 error: function (xhr) {
                     // 401/429 等错误状态走这里，body 也是 JSON
                     var d = xhr.responseJSON;
-                    $("#msg").text(d && d.msg ? d.msg : "网络错误，请稍后再试");
+                    showError(d && d.msg ? d.msg : "网络错误，请稍后再试");
                     $("#btn").prop("disabled", false).text("登 录");
                 }
             });

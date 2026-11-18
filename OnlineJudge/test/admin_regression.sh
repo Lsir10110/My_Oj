@@ -149,7 +149,7 @@ case "$body" in *"判断回文数"*) ok "题目详情页仍能读到题目与题
 
 echo "== 6. 题目管理列表 + 一致性自检（P3）=="
 page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
-case "$page" in *"共 13 道题"*) ok "列表页统计到 13 道题";; *) bad "列表页统计异常";; esac
+case "$page" in *"共 13 道"*) ok "列表页统计到 13 道题";; *) bad "列表页统计异常";; esac
 
 rows=$(printf '%s' "$page" | grep -o '/question/[0-9]\+' | sort -u | wc -l | tr -d ' ')
 [ "$rows" = "13" ] && ok "13 行都能链回题目页" || bad "列表只渲染了 $rows 行"
@@ -614,7 +614,7 @@ fi
 
 echo "== 14. 用户列表筛选/分页（P11）=="
 up=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users")
-case "$up" in *"个用户，第 1 / "*) ok "用户列表显示总数与页码";; *) bad "用户列表缺少分页信息";; esac
+case "$up" in *"个用户 · 第 1 / "*) ok "用户列表显示总数与页码";; *) bad "用户列表缺少分页信息";; esac
 up=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users?status=1")
 case "$up" in *"共 0 个用户"*) ok "按状态筛选生效（无封禁账号时为 0）";; *) bad "按状态筛选没有生效";; esac
 up=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users?p=999")

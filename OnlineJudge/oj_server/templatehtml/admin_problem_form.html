@@ -4,292 +4,150 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{title}} - 在线OJ</title>
+    <title>{{head_title}} · OnlineJudge</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-            background: #f1f5f9;
-            color: #1e293b;
-            padding-top: 96px;
-        }
-
-        .navbar {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 64px;
-            padding: 0 32px;
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            background: rgba(255, 255, 255, 0.92);
-            backdrop-filter: blur(12px);
-            border-bottom: 1px solid #e2e8f0;
-            z-index: 1000;
-        }
-
-        .navbar a {
-            color: #64748b;
-            text-decoration: none;
-            font-size: 14px;
-            padding: 8px 12px;
-            border-radius: 8px;
-        }
-
-        .navbar a:hover {
-            background: #f1f5f9;
-            color: #1e293b;
-        }
-
-        .navbar a.login {
-            margin-left: auto;
-        }
-
-        .wrap {
-            max-width: 1000px;
-            margin: 0 auto;
-            padding: 0 24px 64px;
-        }
-
-        .card {
-            background: #fff;
-            border: 1px solid #e2e8f0;
-            border-radius: 16px;
-            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
-            padding: 28px;
-        }
-
-        h1 {
-            font-size: 20px;
-            margin-bottom: 6px;
-        }
-
-        .sub {
-            color: #64748b;
-            font-size: 13px;
-            margin-bottom: 22px;
-        }
-
-        .err {
-            background: #fef2f2;
-            border: 1px solid #fecaca;
-            color: #b91c1c;
-            border-radius: 10px;
-            padding: 14px 16px;
-            font-size: 13px;
-            line-height: 1.6;
-            margin-bottom: 20px;
-            white-space: pre-wrap;
-            word-break: break-all;
-        }
-
-        .row {
-            display: flex;
-            gap: 16px;
-            flex-wrap: wrap;
-            margin-bottom: 18px;
-        }
-
-        .field {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            flex: 1 1 180px;
-        }
-
-        label {
-            font-size: 13px;
-            color: #475569;
-            font-weight: 600;
-        }
-
-        .hint {
-            font-size: 12px;
-            color: #94a3b8;
-            font-weight: 400;
-        }
-
-        input[type="text"],
-        input[type="number"],
-        select,
-        textarea {
-            width: 100%;
-            border: 1px solid #cbd5e1;
-            border-radius: 10px;
-            padding: 10px 12px;
-            font-size: 14px;
-            color: #1e293b;
-            background: #fff;
-            outline: none;
-        }
-
-        input:focus,
-        select:focus,
-        textarea:focus {
-            border-color: #1d4ed8;
-            box-shadow: 0 0 0 3px rgba(29, 78, 216, .12);
-        }
-
-        textarea {
-            font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-            font-size: 13px;
-            line-height: 1.55;
-            resize: vertical;
-            tab-size: 4;
-        }
-
-        .block {
-            margin-bottom: 20px;
-        }
-
-        .actions {
-            display: flex;
-            gap: 12px;
-            align-items: center;
-            margin-top: 8px;
-            padding-top: 20px;
-            border-top: 1px solid #e2e8f0;
-        }
-
-        button {
-            background: #1d4ed8;
-            color: #fff;
-            border: 0;
-            border-radius: 10px;
-            padding: 11px 22px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-        }
-
-        button:hover {
-            background: #1e40af;
-        }
-
-        .cancel {
-            color: #64748b;
-            text-decoration: none;
-            font-size: 14px;
-        }
-
-        .cancel:hover {
-            color: #1e293b;
-        }
-
-        .hidden {
-            display: none;
-        }
+        .form-card { padding: 20px 22px 22px; }
+        .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+        .form-grid .wide { grid-column: 1 / -1; }
+        .mono-input, textarea.mono { font-family: var(--oj-mono); font-size: 12.5px; }
+        textarea.code-edit { min-height: 170px; }
+        .form-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+        .seg { display: flex; gap: 6px; }
+        @media (max-width: 780px) { .form-grid { grid-template-columns: 1fr; } }
     </style>
-    <!-- 全站统一外观：导航栏与通用控件（必须放在各页 style 之后，用来覆盖页面自有样式） -->
     <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body>
-    <div class="navbar">
-        <a href="/">首页</a>
-        <a href="/all_questions">题库</a>
-        <a href="/submissions">提交记录</a>
-        <a class="login" id="login_entry" href="/login.html">登录</a>
-    </div>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
     <div class="admin-tabs">
-        <div class="admin-tabs-inner">
+        <nav class="admin-tabs-inner" aria-label="管理导航">
             <a href="/admin">管理后台</a>
-            <a href="/admin/problems" class="current">题目管理</a>
+            <a class="current" href="/admin/problems">题目管理</a>
             <a href="/admin/users">用户管理</a>
             <a href="/admin/logs">操作日志</a>
-        </div>
+        </nav>
     </div>
 
-    <div class="wrap">
-        <div class="card">
-            <h1>{{head_title}}</h1>
-            {{#is_edit}}<p class="sub">题号 <strong>#{{f_number}}</strong> 创建后不可修改（历史提交按题号关联）。</p>{{/is_edit}}
-            {{#is_new}}<p class="sub">题号由系统按当前最大题号 +1 自动分配。</p>{{/is_new}}
-            <p class="sub">题号由系统自动分配（当前最大题号 + 1）。保存时会先用 g++ 做一次语法检查，
-                模板与测试代码拼起来编译不过的题目不会被写进题库。</p>
+    <main class="wrap">
+        <a class="back" href="/admin/problems">← 返回题目管理</a>
 
+        <div class="page-head">
+            <div>
+                <p class="kicker">ADMIN / PROBLEM</p>
+                <h1>{{head_title}}</h1>
+                <p class="sub">{{#is_new}}题号由系统按当前最大题号 +1 自动分配；保存前会先用 g++ 做一次语法检查。{{/is_new}}{{#is_edit}}题号不可修改；保存前会先用 g++ 做一次语法检查，检查不过不会改动磁盘文件。{{/is_edit}}</p>
+            </div>
+        </div>
+
+        <form class="card form-card" method="POST" action="{{form_action}}">
             {{#error}}
-            <div class="err">{{error}}</div>
+            <p class="err">{{error}}</p>
             {{/error}}
 
-            <form method="post" action="{{form_action}}">
-                <div class="row">
-                    <div class="field">
-                        <label>标题</label>
-                        <input type="text" name="title" value="{{f_title}}" maxlength="64" required>
-                    </div>
-                    <div class="field">
-                        <label>难度 <span class="hint">简单 / 中等 / 困难</span></label>
-                        <input type="text" name="star" value="{{f_star}}" maxlength="16">
-                    </div>
-                    <div class="field">
-                        <label>时间限制 <span class="hint">秒</span></label>
-                        <input type="number" name="cpu_limit" value="{{f_cpu}}" min="1" max="60" step="1">
-                    </div>
-                    <div class="field">
-                        <label>内存限制 <span class="hint">KB</span></label>
-                        <input type="number" name="mem_limit" value="{{f_mem}}" min="1" max="1048576" step="1">
-                    </div>
-                    <div class="field">
-                        <label>判题模式</label>
-                        <select name="mode" id="mode">
-                            <option value="func" {{#mode_func}}selected{{/mode_func}}>func（函数式：服务端拼测试代码）</option>
-                            <option value="acm" {{#mode_acm}}selected{{/mode_acm}}>acm（读 stdin，逐组比对 stdout）</option>
-                        </select>
-                    </div>
+            <div class="form-grid">
+                <div class="field-row">
+                    <label for="title">标题</label>
+                    <input id="title" name="title" type="text" maxlength="64" required value="{{f_title}}" placeholder="例如 A+B 问题">
+                </div>
+                <div class="field-row">
+                    <label for="star">难度</label>
+                    <select id="star" name="star">
+                        <option value="简单" {{#star_easy}}selected{{/star_easy}}>简单</option>
+                        <option value="中等" {{#star_medium}}selected{{/star_medium}}>中等</option>
+                        <option value="困难" {{#star_hard}}selected{{/star_hard}}>困难</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label for="cpu_limit">时间限制（秒）</label>
+                    <input id="cpu_limit" name="cpu_limit" type="number" min="1" max="60" value="{{f_cpu}}">
+                </div>
+                <div class="field-row">
+                    <label for="mem_limit">内存限制（KB）</label>
+                    <input id="mem_limit" name="mem_limit" type="number" min="1" max="1048576" value="{{f_mem}}">
+                </div>
+                <div class="field-row">
+                    <label for="mode">判题模式</label>
+                    <select id="mode" name="mode">
+                        <option value="func" {{#mode_func}}selected{{/mode_func}}>函数式（拼接 tail.cpp 里的测试）</option>
+                        <option value="acm" {{#mode_acm}}selected{{/mode_acm}}>ACM（读标准输入，逐组比对标准输出）</option>
+                    </select>
+                </div>
+                <div class="field-row">
+                    <label>说明</label>
+                    <p class="hint">函数式题目必须提供 tail.cpp；ACM 题目改为提供用例。</p>
                 </div>
 
-                <div class="block">
-                    <label>题面 <span class="hint">纯文本，显示时按原样输出，不做 Markdown 渲染</span></label>
-                    <textarea name="desc" rows="10" required>{{f_desc}}</textarea>
+                <div class="field-row wide">
+                    <label for="desc">题面</label>
+                    <textarea id="desc" name="desc" maxlength="60000" placeholder="题目描述、输入输出格式、数据范围…">{{f_desc}}</textarea>
+                    <p class="hint">纯文本，换行会原样保留。</p>
                 </div>
 
-                <div class="block">
-                    <label>编辑区模板 header.cpp <span class="hint">用户打开题目时编辑器里的初始代码</span></label>
-                    <textarea name="header" rows="12" required>{{f_header}}</textarea>
+                <div class="field-row wide">
+                    <label for="header">编辑器初始代码（header.cpp）</label>
+                    <textarea id="header" name="header" class="mono code-edit" maxlength="65536" spellcheck="false">{{f_header}}</textarea>
+                    <p class="hint">必须能独立编译（含 #include）。用户提交时以此为基础编辑。</p>
                 </div>
 
-                <div class="block" id="tail-block">
-                    <label>测试代码 tail.cpp <span class="hint">函数式判题会把它拼在 header 后面；用例没过时必须让 main 返回非 0</span></label>
-                    <textarea name="tail" rows="12">{{f_tail}}</textarea>
+                <div class="field-row wide" id="tail-block">
+                    <label for="tail">测试代码（tail.cpp）</label>
+                    <textarea id="tail" name="tail" class="mono code-edit" maxlength="65536" spellcheck="false" placeholder="int main() { ... }">{{f_tail}}</textarea>
+                    <p class="hint">判题时会拼在用户代码之后。有测试用例未通过时 main 要 return 1。</p>
                 </div>
 
-                <div class="block hidden" id="cases-block">
-                    <label>测试用例 <span class="hint">每组：输入若干行 + 单独一行 --- + 输出若干行；用例之间用一行 === 分隔</span></label>
-                    <textarea name="cases" rows="14">{{f_cases}}</textarea>
+                <div class="field-row wide" id="cases-block">
+                    <label for="cases">测试用例</label>
+                    <textarea id="cases" name="cases" class="mono code-edit" maxlength="262144" spellcheck="false"
+                              placeholder="输入若干行&#10;---&#10;输出若干行&#10;===&#10;第二组输入…">{{f_cases}}</textarea>
+                    <p class="hint">格式：输入 → 单独一行 <code>---</code> → 期望输出；多组之间用 <code>===</code> 分隔。最多 200 组、单组 64KB。</p>
                 </div>
+            </div>
 
-                <div class="actions">
-                    <button type="submit">{{submit_label}}</button>
-                    <a class="cancel" href="/admin/problems">取消</a>
-                </div>
-            </form>
-        </div>
-    </div>
+            <div class="form-actions">
+                <button class="btn primary" type="submit">{{submit_label}}</button>
+                <a class="btn" href="/admin/problems">取消</a>
+                {{#is_edit}}<span class="hint" style="align-self:center">题目 #{{f_number}}</span>{{/is_edit}}
+            </div>
+        </form>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 题目管理</span>
+        <span>保存前自动语法检查</span>
+    </footer>
 
     <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
     <script>
-        // acm 模式不需要 tail（服务端不拼），但需要用例；前端只管显隐，真正的开关在后端
         (function () {
             var mode = document.getElementById('mode');
             var tail = document.getElementById('tail-block');
             var cases = document.getElementById('cases-block');
             function sync() {
                 var acm = mode.value === 'acm';
-                tail.classList.toggle('hidden', acm);
-                cases.classList.toggle('hidden', !acm);
+                tail.hidden = acm;
+                cases.hidden = !acm;
             }
             mode.addEventListener('change', sync);
             sync();
+            // 难度选中项：服务端只回填了 f_star 文本
+            var star = document.getElementById('star');
+            var want = "{{f_star}}";
+            Array.prototype.forEach.call(star.options, function (o) {
+                if (o.value === want) o.selected = true;
+            });
         })();
     </script>
 </body>
