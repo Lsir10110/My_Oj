@@ -30,6 +30,17 @@ namespace ns_user_model
     using ns_db::db_passwd;
     using ns_db::db_name;
 
+    // 管理端用户列表用的轻量结构：刻意不带 password_hash（列表页面完全不需要它）
+    struct UserRow
+    {
+        uint64_t id = 0;
+        std::string username;
+        std::string email;
+        int role = 0;
+        int status = 0;
+        std::string create_time;
+    };
+
     class UserModel
     {
     public:
@@ -103,6 +114,90 @@ namespace ns_user_model
             out->create_time = row[6] ? row[6] : "";
             mysql_free_result(res);
             return true;
+        }
+
+        // === P9：用户管理（管理端） ===
+        // 按用户名模糊搜索；keyword 为空则全量。limit 夹到 [1,200]。
+        bool ListUsers(const std::string &keyword, int limit, std::vector<UserRow> *out)
+        {
+            if (limit < 1)
+                limit = 1;
+            if (limit > 200)
+                limit = 200;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string where;
+            if (!keyword.empty())
+            {
+                char esc[512] = {0};
+                mysql_real_escape_string(&mysql_, esc, keyword.c_str(), (unsigned long)keyword.size());
+                where = " WHERE username LIKE '%" + std::string(esc) + "%'";
+            }
+            std::string sql =
+                "SELECT id, username, email, role, status, create_time FROM user" + where +
+                " ORDER BY id DESC LIMIT " + std::to_string(limit);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "查询用户列表失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                UserRow u;
+                u.id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
+                u.username = row[1] ? row[1] : "";
+                u.email = row[2] ? row[2] : "";
+                u.role = row[3] ? std::atoi(row[3]) : 0;
+                u.status = row[4] ? std::atoi(row[4]) : 0;
+                u.create_time = row[5] ? row[5] : "";
+                out->push_back(u);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        bool SetRole(uint64_t id, int role)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE user SET role=" + std::to_string(role ? 1 : 0) +
+                              " WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "修改用户角色失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return mysql_affected_rows(&mysql_) > 0;
+        }
+
+        bool SetStatus(uint64_t id, int status)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE user SET status=" + std::to_string(status ? 1 : 0) +
+                              " WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "修改用户状态失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return mysql_affected_rows(&mysql_) > 0;
+        }
+
+        // 数还有几个可用管理员：降权/封禁前用，防止把最后一个管理员弄没
+        int CountActiveAdmins()
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (mysql_query(&mysql_, "SELECT COUNT(*) FROM user WHERE role=1 AND status=0") != 0)
+                return -1;
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return -1;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            int n = (row && row[0]) ? std::atoi(row[0]) : -1;
+            mysql_free_result(res);
+            return n;
         }
 
         // 按用户名查询。查到返回 true 并填充 out

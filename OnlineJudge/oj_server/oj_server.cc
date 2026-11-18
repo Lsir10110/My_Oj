@@ -299,6 +299,59 @@ int main()
         wb["indentation"] = "";
         res.set_content(Json::writeString(wb, out), "application/json;charset=utf-8"); });
 
+    // P9：用户管理
+    svr.Get("/admin/users", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.UsersPage(req.get_param_value("q"), "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post(R"(/admin/users/(\d+)/role)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        uint64_t uid = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        int role = req.get_param_value("role") == "1" ? 1 : 0;
+        std::string err;
+        if (!admin_ctrl.ChangeUserRole(uid, role, admin, &err))
+        {
+            std::string html;
+            admin_ctrl.UsersPage("", err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "user_role", std::to_string(uid), role == 1 ? "设为管理员" : "降为普通用户", req.remote_addr);
+        res.set_redirect("/admin/users"); });
+
+    svr.Post(R"(/admin/users/(\d+)/status)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        uint64_t uid = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        int status = req.get_param_value("status") == "1" ? 1 : 0;
+        std::string err;
+        if (!admin_ctrl.ChangeUserStatus(uid, status, admin, &err))
+        {
+            std::string html;
+            admin_ctrl.UsersPage("", err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "user_status", std::to_string(uid), status == 1 ? "封禁账号" : "解封账号", req.remote_addr);
+        res.set_redirect("/admin/users"); });
+
     // P7：审计日志页面
     svr.Get("/admin/logs", [&](const Request &req, Response &res)
             {
@@ -450,6 +503,16 @@ int main()
                  std::string number = req.matches[1];
                  // sub 是 JWT 里的用户 id（登录时写入），用于把提交记录挂到人身上
                  uint64_t user_id = static_cast<uint64_t>(user["sub"].asInt64());
+                 // 封禁必须立刻生效：JWT 两小时内都有效，只验签名等于封不住。
+                 // 每次提交多查一次库（主键查询，代价远小于一次判题）。
+                 ns_user_model::User u;
+                 if (!user_ctrl.GetUserById(user_id, &u) || u.status != 0)
+                 {
+                     res.status = 403;
+                     res.set_content(R"({"code":4003,"msg":"账号已被封禁，请联系管理员","data":null})",
+                                     "application/json;charset=utf-8");
+                     return;
+                 }
                  std::string result;
                  if (ctrl.AsyncJudgeEnabled())
                      ctrl.JudgeAsync(user_id, number, req.body, &result);

@@ -39,7 +39,8 @@ sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
 
 # 无论脚本怎么退出，都别把测试账号留在"普通用户"状态（否则下次跑要先手工改库）
 cleanup() {
-    sql "UPDATE user SET role=1 WHERE username='$ADMIN_NAME';" >/dev/null 2>&1
+    sql "UPDATE user SET role=1, status=0 WHERE username='$ADMIN_NAME';" >/dev/null 2>&1
+    sql "UPDATE user SET role=0, status=0 WHERE username='$NORMAL_NAME';" >/dev/null 2>&1
     rmdir oj_server/questions/999 2>/dev/null
     # P4 测试题：无论成功失败都要清掉，否则会污染题库
     for n in $(sql "SELECT number FROM problem WHERE title LIKE '【回归】%' OR title LIKE '坏题目%'"); do
@@ -533,6 +534,58 @@ if [ -n "$ACM_NUM" ]; then
 fi
 logs=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs")
 case "$logs" in *"recovery"*) ok "审计页记录了手动恢复";; *) bad "审计页没有 recovery 记录";; esac
+
+echo "== 12. 用户管理（P9）=="
+NORMAL_ID=$(sql "SELECT id FROM user WHERE username='$NORMAL_NAME'")
+ADMIN_ID=$(sql "SELECT id FROM user WHERE username='$ADMIN_NAME'")
+
+[ "$(code "" GET /admin/users)" = "401" ] && ok "匿名看用户列表被拒（401）" || bad "匿名看用户列表没有 401"
+[ "$(code "$NORMAL_COOKIE" GET /admin/users)" = "403" ] && ok "普通用户看用户列表被拒（403）" || bad "普通用户看用户列表没有 403"
+
+users_page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users")
+case "$users_page" in *"$NORMAL_NAME"*) ok "管理员能看到用户列表";; *) bad "用户列表里没有测试账号";; esac
+case "$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users?q=$ADMIN_NAME")" in
+    *"$NORMAL_NAME"*) bad "按用户名搜索没生效（结果里混进了别人）";;
+    *) ok "按用户名搜索生效";;
+esac
+
+# 提权 -> 降权
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/users/$NORMAL_ID/role" -d 'role=1')
+[ "$code" = "302" ] && [ "$(sql "SELECT role FROM user WHERE id=$NORMAL_ID")" = "1" ] \
+    && ok "可以把普通用户提为管理员" || bad "提权失败（code=$code）"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/users/$NORMAL_ID/role" -d 'role=0')
+[ "$code" = "302" ] && [ "$(sql "SELECT role FROM user WHERE id=$NORMAL_ID")" = "0" ] \
+    && ok "可以把管理员降回普通用户" || bad "降权失败（code=$code）"
+
+# 不能改自己
+code=$(curl -s -o /tmp/oj_user_self.txt -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/users/$ADMIN_ID/role" -d 'role=0')
+[ "$code" = "400" ] && grep -q "不能修改自己的角色" /tmp/oj_user_self.txt \
+    && [ "$(sql "SELECT role FROM user WHERE id=$ADMIN_ID")" = "1" ] \
+    && ok "不能修改自己的角色（400 且角色不变）" || bad "改自己没有被拦住（code=$code）"
+
+# 封禁 -> 立即生效 -> 解封
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/users/$NORMAL_ID/status" -d 'status=1')
+[ "$code" = "302" ] && [ "$(sql "SELECT status FROM user WHERE id=$NORMAL_ID")" = "1" ] \
+    && ok "可以封禁用户" || bad "封禁失败（code=$code）"
+
+lg=$(curl -s -m 10 -o /tmp/oj_user_login.txt -w '%{http_code}' -X POST "$OJ/login" \
+    -H 'Content-Type: application/json' -d "{\"username\":\"$NORMAL_NAME\",\"password\":\"$NORMAL_PASS\"}")
+[ "$lg" = "403" ] && grep -q "已被封禁" /tmp/oj_user_login.txt \
+    && ok "封禁后登录被拒（403）" || bad "封禁后登录没有被拒（code=$lg）"
+
+[ "$(code "$NORMAL_COOKIE" POST "/judge/1")" = "403" ] \
+    && ok "封禁后已登录的 Cookie 立即失效（判题 403）" || bad "封禁后旧 Cookie 仍能判题"
+
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/users/$NORMAL_ID/status" -d 'status=0')
+[ "$code" = "302" ] && [ "$(sql "SELECT status FROM user WHERE id=$NORMAL_ID")" = "0" ] \
+    && ok "可以解封用户" || bad "解封失败（code=$code）"
+lg=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$OJ/login" \
+    -H 'Content-Type: application/json' -d "{\"username\":\"$NORMAL_NAME\",\"password\":\"$NORMAL_PASS\"}")
+[ "$lg" = "200" ] && ok "解封后可以正常登录" || bad "解封后登录失败（code=$lg）"
+
+logs=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs")
+case "$logs" in *"user_role"*) ok "审计记录 user_role";; *) bad "审计没有 user_role";; esac
+case "$logs" in *"user_status"*) ok "审计记录 user_status";; *) bad "审计没有 user_status";; esac
 
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"

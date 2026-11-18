@@ -173,6 +173,52 @@ namespace ns_admin_control
             return true;
         }
 
+        // === P9：用户管理 ===
+        // 三条保护规则，都是"管理员最容易把自己锁在门外"的坑：
+        //   1) 不能改自己的角色/状态（想降权就让另一个管理员来改）；
+        //   2) 不能把这一个还在岗的管理员降成普通用户（防止系统里一个管理员都不剩）；
+        //   3) 目标用户必须存在。
+        bool UsersPage(const std::string &keyword, const std::string &error, std::string *html)
+        {
+            std::vector<ns_user_model::UserRow> rows;
+            std::string err = error;
+            if (!user_ctrl_->ListUsers(keyword, &rows))
+                err = "读取用户列表失败";
+            return view_.AdminUsersExpandHtml(rows, keyword, err, html);
+        }
+
+        bool ChangeUserRole(uint64_t id, int role, const ns_user_model::User &admin, std::string *err)
+        {
+            User target;
+            if (!user_ctrl_->GetUserById(id, &target))
+                return Fail(err, "用户不存在");
+            if (target.id == admin.id)
+                return Fail(err, "不能修改自己的角色（请让另一个管理员操作）");
+            if (role != 1 && target.role == 1 && user_ctrl_->CountActiveAdmins() <= 1)
+                return Fail(err, "这是最后一个在岗的管理员，不能降权");
+            if (!user_ctrl_->SetUserRole(id, role))
+                return Fail(err, "更新角色失败");
+            LOG(INFO) << "管理员 " << admin.username << " 将用户 " << target.username
+                      << " 的角色改为 " << role << "\n";
+            return true;
+        }
+
+        bool ChangeUserStatus(uint64_t id, int status, const ns_user_model::User &admin, std::string *err)
+        {
+            User target;
+            if (!user_ctrl_->GetUserById(id, &target))
+                return Fail(err, "用户不存在");
+            if (target.id == admin.id)
+                return Fail(err, "不能封禁自己");
+            if (status != 0 && target.role == 1 && user_ctrl_->CountActiveAdmins() <= 1)
+                return Fail(err, "这是最后一个在岗的管理员，不能封禁");
+            if (!user_ctrl_->SetUserStatus(id, status))
+                return Fail(err, "更新状态失败");
+            LOG(INFO) << "管理员 " << admin.username << " 将用户 " << target.username
+                      << " 的状态改为 " << status << "\n";
+            return true;
+        }
+
         // P7：用例列表页。题目不是 ACM 或没有 cases/ 时，把原因当成页面顶部的提示渲染出来。
         bool CasesPage(const std::string &number, const std::string &error, std::string *html)
         {

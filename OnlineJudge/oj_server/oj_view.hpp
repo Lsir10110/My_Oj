@@ -7,6 +7,7 @@
 #include "oj_model.hpp"
 #include "submission_model.hpp"
 #include "admin_model.hpp"
+#include "user_model.hpp"
 #include "admin_log_model.hpp"
 
 namespace ns_view
@@ -148,6 +149,47 @@ namespace ns_view
             else
                 root.AddSectionDictionary("mode_func");
 
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+
+        // P9：用户管理列表
+        bool AdminUsersExpandHtml(const std::vector<ns_user_model::UserRow> &rows,
+                                  const std::string &keyword, const std::string &error, std::string *html)
+        {
+            std::string src_html = template_path + "admin_users.html";
+            ctemplate::TemplateDictionary root("admin_users");
+            root.SetValue("title", "用户管理");
+            root.SetValue("keyword", HtmlEscape(keyword));
+            root.SetValue("total", std::to_string(rows.size()));
+            if (!error.empty())
+                root.AddSectionDictionary("error")->SetValue("error", HtmlEscape(error));
+            for (const auto &u : rows)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("users");
+                d->SetValue("id", std::to_string(u.id));
+                d->SetValue("username", HtmlEscape(u.username));
+                d->SetValue("email", HtmlEscape(u.email));
+                d->SetValue("create_time", HtmlEscape(u.create_time));
+                d->SetValue("role_text", u.role == 1 ? "管理员" : "普通用户");
+                d->SetValue("role_class", u.role == 1 ? "badge-acm" : "badge-func");
+                d->SetValue("status_text", u.status == 0 ? "正常" : "已封禁");
+                d->SetValue("status_class", u.status == 0 ? "ok" : "banned");
+                // 角色/封禁按钮的文案跟着当前状态走（点一下就是"切成另一种"）
+                d->SetValue("role_action", u.role == 1 ? "0" : "1");
+                d->SetValue("role_label", u.role == 1 ? "降为普通" : "设为管理员");
+                d->SetValue("status_action", u.status == 0 ? "1" : "0");
+                d->SetValue("status_label", u.status == 0 ? "封禁" : "解封");
+                d->SetValue("status_btn_class", u.status == 0 ? "link-danger" : "");
+            }
+            if (rows.empty())
+                root.AddSectionDictionary("no_users");
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             if (tpl == nullptr)
             {
