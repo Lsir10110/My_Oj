@@ -84,7 +84,54 @@ namespace ns_problem_model
             return true;
         }
 
+        // 下一个可用题号 = max(number)+1（通常从 1 开始）
+        bool MaxNumber(int *max_number)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (mysql_query(&mysql_, "SELECT IFNULL(MAX(number),0) FROM problem") != 0)
+            {
+                LOG(ERROR) << "查询最大题号失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            *max_number = (row && row[0]) ? std::atoi(row[0]) : 0;
+            mysql_free_result(res);
+            return true;
+        }
+
+        // 新增题目元数据。number 上有唯一索引，重复插入会失败——由调用方决定怎么收拾磁盘
+        bool Insert(const Problem &p, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string title = Escape(p.title);
+            std::string star = Escape(p.star);
+            std::string mode = Escape(p.mode);
+            std::string tags = Escape(p.tags);
+            std::string sql =
+                "INSERT INTO problem(number,title,star,cpu_limit,mem_limit,mode,status,tags) VALUES(" +
+                p.number + ",'" + title + "','" + star + "'," + std::to_string(p.cpu_limit) + "," +
+                std::to_string(p.mem_limit) + ",'" + mode + "',0,'" + tags + "')";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                if (err)
+                    *err = mysql_error(&mysql_);
+                LOG(ERROR) << "新增题目失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return true;
+        }
+
     private:
+        std::string Escape(const std::string &in)
+        {
+            std::vector<char> buf(in.size() * 2 + 1);
+            unsigned long n = mysql_real_escape_string(&mysql_, buf.data(), in.c_str(), in.size());
+            return std::string(buf.data(), n);
+        }
+
         bool QueryLocked(const std::string &sql, std::vector<Problem> *out)
         {
             if (mysql_query(&mysql_, sql.c_str()) != 0)

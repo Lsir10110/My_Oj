@@ -2,6 +2,7 @@
 #include <iostream>
 #include <ctemplate/template.h>
 #include <vector>
+#include <map>
 #include "../comm/Log.hpp"
 #include "oj_model.hpp"
 #include "submission_model.hpp"
@@ -100,6 +101,50 @@ namespace ns_view
             return true;
         }
         // 管理端占位页（P1）：只负责把标题/说明塞进模板，具体内容后续阶段再填
+        // P4：新增题目表单。出错时把用户已经填的内容原样回填，不让人重敲一遍
+        bool AdminProblemNewExpandHtml(const std::map<std::string, std::string> &vals,
+                                       const std::string &error, std::string *html)
+        {
+            std::string src_html = template_path + "admin_problem_new.html";
+            ctemplate::TemplateDictionary root("admin_problem_new");
+            root.SetValue("title", "新增题目");
+
+            auto get = [&vals](const std::string &k, const std::string &def) -> std::string
+            {
+                auto it = vals.find(k);
+                if (it == vals.end() || it->second.empty())
+                    return def;
+                return it->second;
+            };
+
+            if (!error.empty())
+                root.AddSectionDictionary("error")->SetValue("error", HtmlEscape(error));
+
+            root.SetValue("f_title", HtmlEscape(get("title", "")));
+            root.SetValue("f_star", HtmlEscape(get("star", "简单")));
+            root.SetValue("f_cpu", HtmlEscape(get("cpu_limit", "1")));
+            root.SetValue("f_mem", HtmlEscape(get("mem_limit", "30000")));
+            root.SetValue("f_desc", HtmlEscape(get("desc", "")));
+            root.SetValue("f_header", HtmlEscape(get("header", "#include <iostream>\nusing namespace std;\n\nclass Solution {\npublic:\n    // 在这里写你的代码\n};\n")));
+            root.SetValue("f_tail", HtmlEscape(get("tail", "")));
+            root.SetValue("f_cases", HtmlEscape(get("cases", "")));
+
+            const std::string mode = get("mode", "func");
+            if (mode == "acm")
+                root.AddSectionDictionary("mode_acm");
+            else
+                root.AddSectionDictionary("mode_func");
+
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+
         // P3：题目管理只读列表 + 一致性自检
         // 每一行除了元数据，还带上磁盘检查结果（目录/题面/模板/用例），有不一致就标红。
         bool AdminProblemsExpandHtml(const std::vector<ns_admin_model::AdminProblemRow> &rows,

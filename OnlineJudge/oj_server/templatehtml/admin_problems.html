@@ -86,6 +86,21 @@
             font-size: 13px;
         }
 
+        .new-btn {
+            margin-left: auto;
+            background: #1d4ed8;
+            color: #fff;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+            padding: 9px 16px;
+            border-radius: 10px;
+        }
+
+        .new-btn:hover {
+            background: #1e40af;
+        }
+
         .summary .bad {
             color: #b91c1c;
             font-weight: 600;
@@ -235,6 +250,7 @@
                     {{#all_ok}}· 磁盘与数据库一致{{/all_ok}}
                     {{#has_issue}}· <span class="bad">{{issue_count}} 处问题</span>{{/has_issue}}
                 </span>
+                <a class="new-btn" href="/admin/problems/new">+ 新增题目</a>
             </div>
 
             {{#all_ok}}<p class="notice ok">一致性检查通过：每道题的目录、题面、模板（以及 ACM 用例）都在位。</p>{{/all_ok}}

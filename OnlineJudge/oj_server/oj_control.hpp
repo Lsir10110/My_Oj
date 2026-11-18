@@ -202,6 +202,11 @@ namespace ns_control
         {
             loadblance_.OnlineMachine();
         }
+        // 管理端改完题库后调用：把题目缓存整张换新（P4 新增题目、后续编辑/下线都要用）
+        bool ReloadQuestions()
+        {
+            return model_.Reload();
+        }
         bool AllQuestions(std::string *html)
         {
             bool ret = true;

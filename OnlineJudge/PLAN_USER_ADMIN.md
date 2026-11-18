@@ -1,6 +1,6 @@
 # 用户权限与题目管理：阶段计划
 
-> 状态：**P1（鉴权地基）、P2（题目元数据入库）、P3（只读列表 + 一致性自检）已完成**，下一步 P4（新增题目）。决策已拍板，见下文「决策记录」。
+> 状态：**P1（鉴权地基）、P2（元数据入库）、P3（只读列表 + 自检）、P4（新增题目）已完成**，下一步 P5（编辑题目）。决策已拍板，见下文「决策记录」。
 > 相关文档：[`ROADMAP.md`](ROADMAP.md)（总路线）、[`DEVLOG.md`](DEVLOG.md)（已落地改动）。
 
 ---
@@ -209,7 +209,7 @@ UPDATE l_oj.user SET role = 1 WHERE username = 'lsir';
 - 验收：13 道题全部列出；故意删一个 `cases/3.out` 后页面标红提示；普通用户访问 403
 - 这一步只读，风险最低，但能把现有题库的坏数据先暴露出来
 
-### P4 新增题目（下一步）
+### P4 新增题目 ✅ 已完成
 
 - 改动：`admin_model.hpp`（`CreateProblem()`：分配题号、建目录、写三份文件、更新 `questions.list`）、
   `admin_control.hpp`（参数校验）、`templatehtml/admin_problem_edit.html`（表单）、路由
@@ -222,7 +222,7 @@ UPDATE l_oj.user SET role = 1 WHERE username = 'lsir';
   重复提交同名题目不会覆盖；非法题号/超长描述被 400 拒绝
 - 风险点：写完没更新列表（题不出现）；列表写了但目录没建（列表页自检要报警）
 
-### P5 编辑题目
+### P5 编辑题目（下一步）
 
 - 改动：复用 P4 的表单 + `UpdateProblem()`；路由 `/admin/problems/{n}/edit`
 - 只允许改：标题、难度、时间/内存限制、正文三段、ACM 用例；**不允许改题号**（提交记录引用的是字符串）

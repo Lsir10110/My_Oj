@@ -25,7 +25,7 @@ int main()
     Control ctrl;
     ctrl_ptr = &ctrl;
     // 管理端：共用同一个 user_ctrl（注销黑名单/限流状态都在里面），不能自己 new 一个
-    ns_admin_control::AdminControl admin_ctrl(&user_ctrl);
+    ns_admin_control::AdminControl admin_ctrl(&user_ctrl, [&ctrl]() { return ctrl.ReloadQuestions(); });
 
     // 异步判题默认开启（S12）：提交入队立刻返回，后台 worker 判完回填。
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
@@ -179,6 +179,61 @@ int main()
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
+
+    // 重新加载题库缓存（手工改库/清理测试数据后不想重启服务时用）
+    svr.Post("/admin/reload", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        bool ok = admin_ctrl.Reload();
+        res.status = ok ? 200 : 500;
+        res.set_content(ok ? "{\"ok\":true}" : "{\"ok\":false}", "application/json;charset=utf-8"); });
+
+    // P4：新增题目（表单 + 提交）
+    svr.Get("/admin/problems/new", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        std::map<std::string, std::string> vals;
+        if (!admin_ctrl.NewProblemForm(vals, "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post("/admin/problems/create", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+
+        std::map<std::string, std::string> form;
+        const char *keys[] = {"title", "star", "mode", "cpu_limit", "mem_limit",
+                              "desc", "header", "tail", "cases"};
+        for (const char *k : keys)
+            form[k] = req.get_param_value(k);
+
+        std::string err, number;
+        if (!admin_ctrl.CreateProblem(form, &err, &number))
+        {
+            // 校验/编译失败：把原内容回填，避免管理员重敲一遍
+            std::string html;
+            if (!admin_ctrl.NewProblemForm(form, err, &html))
+            {
+                res.status = 500;
+                res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+                return;
+            }
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/problems"); });
 
     // 判断题目(测试用例+compile_and_run)——需要登录态
     svr.Post(R"(/judge/(\d+))", [&ctrl](const Request &req, Response &res)

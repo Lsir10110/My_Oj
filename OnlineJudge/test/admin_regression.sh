@@ -9,6 +9,7 @@
 #   4. 页面内容：管理员页/无权限页/未登录页各自的文案
 #   5. /me 返回真实 role（导航栏靠它决定要不要显示"管理"入口）
 #   6. 题目管理列表 + 一致性自检（P3）：13 行、ACM 用例数、孤儿目录能被发现
+#   7. 新增题目（P4）：语法检查拦错误代码、成功创建后能判 AC、清理后恢复原状
 #
 # 用法：
 #   ./test/admin_regression.sh
@@ -40,6 +41,14 @@ sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
 cleanup() {
     sql "UPDATE user SET role=1 WHERE username='$ADMIN_NAME';" >/dev/null 2>&1
     rmdir oj_server/questions/999 2>/dev/null
+    # P4 测试题：无论成功失败都要清掉，否则会污染题库
+    for n in $(sql "SELECT number FROM problem WHERE title LIKE '【回归】%' OR title LIKE '坏题目%'"); do
+        rm -rf "oj_server/questions/$n"
+        sql "DELETE FROM problem WHERE number=$n" >/dev/null 2>&1
+        sql "DELETE FROM submission WHERE question_number='$n'" >/dev/null 2>&1
+    done
+    # 缓存里可能还挂着已删掉的题，重新加载一次
+    [ -f "$ADMIN_COOKIE" ] && curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/reload" -d ''
 }
 trap cleanup EXIT
 
@@ -153,6 +162,96 @@ mkdir -p oj_server/questions/999
 page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
 case "$page" in *"孤儿目录"*) ok "孤儿目录被自检发现";; *) bad "孤儿目录没被发现";; esac
 rmdir oj_server/questions/999 2>/dev/null
+
+echo "== 7. 新增题目（P4）=="
+NEW_TITLE="【回归】A+B $(date +%s)"
+NEW_HDR='#include <iostream>
+using namespace std;
+
+class Solution {
+public:
+    int add(int a, int b) { return a + b; }
+};
+'
+NEW_TAIL='#ifndef COMPILER_ONLINE
+#include "header.cpp"
+#endif
+
+static int __oj_failed = 0;
+
+void Test1() {
+    if (Solution().add(1, 2) == 3) std::cout << "通过测试用例1..." << std::endl;
+    else { ++__oj_failed; std::cout << "未通过测试用例1..." << std::endl; }
+}
+
+int main() {
+    Test1();
+    return __oj_failed == 0 ? 0 : 1;
+}
+'
+
+# 7.1 语法检查：模板与测试代码拼起来编译不过 → 400，且不能留下目录/记录
+code=$(curl -s -o /tmp/oj_admin_bad.html -w '%{http_code}' -b "$ADMIN_COOKIE" \
+    -X POST "$OJ/admin/problems/create" \
+    --data-urlencode "title=坏题目不该落库" \
+    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30000" \
+    --data-urlencode "mode=func" --data-urlencode "desc=测试语法检查" \
+    --data-urlencode "header=#include <iostream>
+int main(){ return 0; }
+" --data-urlencode 'tail=int main( {')
+[ "$code" = "400" ] && ok "编译不过的题目被 400 拦下" || bad "非法题目返回 $code（期望 400）"
+case "$(cat /tmp/oj_admin_bad.html)" in *"代码编译失败"*) ok "错误页带编译失败原因";; *) bad "错误页没有编译失败提示";; esac
+[ -z "$(sql "SELECT number FROM problem WHERE title='坏题目不该落库'")" ] && ok "非法题目没有写进数据库" || bad "非法题目竟然入库了"
+
+# 7.2 正常创建
+code=$(curl -s -o /tmp/oj_admin_new.html -w '%{http_code}' -b "$ADMIN_COOKIE" \
+    -X POST "$OJ/admin/problems/create" \
+    --data-urlencode "title=$NEW_TITLE" \
+    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30000" \
+    --data-urlencode "mode=func" \
+    --data-urlencode "desc=输入两个整数，输出它们的和。" \
+    --data-urlencode "header=$NEW_HDR" \
+    --data-urlencode "tail=$NEW_TAIL")
+NEW_NUM=$(sql "SELECT number FROM problem WHERE title='$NEW_TITLE'")
+if [ "$code" = "302" ] && [ -n "$NEW_NUM" ]; then
+    ok "新题创建成功（#${NEW_NUM}）"
+else
+    bad "新题创建失败（HTTP $code）"; sed -n '1,5p' /tmp/oj_admin_new.html
+fi
+
+if [ -n "$NEW_NUM" ]; then
+    [ -f "oj_server/questions/$NEW_NUM/desc.txt" ] && [ -f "oj_server/questions/$NEW_NUM/tail.cpp" ] \
+        && ok "题目文件已落盘（questions/${NEW_NUM}/）" || bad "题目文件缺失"
+    case "$(curl -s -m 10 "$OJ/all_questions")" in
+        *"$NEW_TITLE"*) ok "题库页立刻能看到新题（无需重启）";;
+        *) bad "题库页看不到新题（缓存没刷新？）";;
+    esac
+
+    # 7.3 新题能正常判题（AC）
+    python3 -c "import json,sys; json.dump({'code': sys.argv[1]}, open('/tmp/oj_admin_sub.json','w'))" "$NEW_HDR"
+    sid=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$NEW_NUM" \
+        -H 'Content-Type: application/json' --data @/tmp/oj_admin_sub.json \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
+    verdict=""
+    for _ in $(seq 1 20); do
+        sleep 0.5
+        verdict=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
+        [ -n "$verdict" ] && [ "$verdict" != "PENDING" ] && break
+    done
+    [ "$verdict" = "AC" ] && ok "新题判题链路正常（AC）" || bad "新题判题结果 verdict=$verdict（期望 AC）"
+fi
+
+# 7.4 清理：删掉测试题后 /admin/reload 让它立刻消失
+if [ -n "$NEW_NUM" ]; then
+    rm -rf "oj_server/questions/$NEW_NUM"
+    sql "DELETE FROM problem WHERE number=$NEW_NUM" >/dev/null 2>&1
+    sql "DELETE FROM submission WHERE question_number='$NEW_NUM'" >/dev/null 2>&1
+    curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/reload" -d ''
+    case "$(curl -s -m 10 "$OJ/all_questions")" in
+        *"$NEW_TITLE"*) bad "删掉的题还在题库页上";;
+        *) ok "删除后重新加载，题库页不再出现";;
+    esac
+fi
 
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"

@@ -15,7 +15,14 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include "../comm/Log.hpp"
+#include "../comm/Util.hpp"
 #include "problem_model.hpp"
 
 namespace ns_admin_model
@@ -39,6 +46,20 @@ namespace ns_admin_model
         int case_out = 0;               // ACM 用例 .out 个数
         bool in_legacy_list = false;    // 已退役的 questions.list 里是否还有它（迁移核对用）
         std::vector<std::string> issues;
+    };
+
+    // 新增题目时提交上来的原始内容（校验在 admin_control 里做，这里只管落盘）
+    struct NewProblem
+    {
+        std::string title;
+        std::string star;
+        std::string mode = "func";
+        std::string desc;
+        std::string header;
+        std::string tail;
+        std::string cases; // ACM 用例原文，格式见 ParseCases()
+        int cpu_limit = 1;
+        int mem_limit = 30000;
     };
 
     class AdminModel
@@ -84,6 +105,73 @@ namespace ns_admin_model
                 if (db_numbers.count(n) == 0)
                     legacy_only->push_back(n);
 
+            return true;
+        }
+
+        // 新增题目（P4）。
+        // 顺序刻意是「先落文件、后落库」：中途失败最多留下一个孤儿目录（P3 的自检能发现、能删），
+        // 反过来会先出现一道"表里有、一打开就报错"的题，比孤儿目录更难收拾。
+        bool CreateProblem(const NewProblem &np, std::string *err, std::string *new_number)
+        {
+            std::lock_guard<std::mutex> lock(create_mtx_); // 题号分配必须串行
+
+            int max_number = 0;
+            if (!problem_model_.MaxNumber(&max_number))
+            {
+                *err = "读取当前最大题号失败";
+                return false;
+            }
+            const std::string number = std::to_string(max_number + 1);
+            const std::string dir = kQuestionsDir + number + "/";
+
+            struct stat st;
+            if (stat(dir.c_str(), &st) == 0)
+            {
+                *err = "目录 questions/" + number + "/ 已存在，请稍后重试";
+                return false;
+            }
+
+            // 1) 先在临时文件上做语法检查：模板/测试代码编译不过的话，不该落进题库
+            std::string check_err;
+            if (!SyntaxCheck(np, &check_err))
+            {
+                *err = "代码编译失败（模板与测试代码拼起来必须能通过编译）：\n" + check_err;
+                return false;
+            }
+
+            // 2) 建目录、写正文
+            if (mkdir(dir.c_str(), 0755) != 0)
+            {
+                *err = "创建目录失败：questions/" + number + "/";
+                return false;
+            }
+
+            std::vector<std::string> written;
+            if (!WriteAll(dir, np, &written, err))
+            {
+                RemoveCreated(dir, written);
+                return false;
+            }
+
+            // 3) 最后写库
+            Problem p;
+            p.number = number;
+            p.title = np.title;
+            p.star = np.star;
+            p.cpu_limit = np.cpu_limit;
+            p.mem_limit = np.mem_limit;
+            p.mode = np.mode;
+            p.status = 0;
+            std::string db_err;
+            if (!problem_model_.Insert(p, &db_err))
+            {
+                RemoveCreated(dir, written);
+                *err = "写入 problem 表失败：" + db_err;
+                return false;
+            }
+
+            *new_number = number;
+            LOG(INFO) << "新增题目 #" << number << " " << np.title << "\n";
             return true;
         }
 
@@ -206,6 +294,161 @@ namespace ns_admin_model
             return out;
         }
 
+        // 把 ACM 用例原文拆成 (输入, 输出) 列表。
+        // 格式：每个用例 = 输入若干行 + 一行 "---" + 输出若干行；用例之间用一行 "===" 分隔。
+        // 之所以用文本格式而不是多个文件上传框，是因为 httplib 的多文件表单解析要额外写一堆代码，
+        // 而这一版的目标是"先能录进去"，用例的可视化管理留给 P7。
+        static std::vector<std::pair<std::string, std::string>> ParseCases(const std::string &raw)
+        {
+            std::vector<std::pair<std::string, std::string>> out;
+            std::istringstream in(raw);
+            std::string line;
+            std::string cur_in, cur_out;
+            bool in_output = false;
+            bool has_input = false;
+            while (std::getline(in, line))
+            {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                if (line == "---")
+                {
+                    in_output = true;
+                    continue;
+                }
+                if (line == "===")
+                {
+                    if (has_input)
+                        out.push_back(std::make_pair(cur_in, cur_out));
+                    cur_in.clear();
+                    cur_out.clear();
+                    in_output = false;
+                    has_input = false;
+                    continue;
+                }
+                if (in_output)
+                    cur_out += line + "\n";
+                else
+                {
+                    if (!line.empty())
+                        has_input = true;
+                    cur_in += line + "\n";
+                }
+            }
+            if (has_input)
+                out.push_back(std::make_pair(cur_in, cur_out));
+            return out;
+        }
+
+        // g++ -fsyntax-only：只查语法，不产出可执行文件，几十毫秒的事
+        static bool SyntaxCheck(const NewProblem &np, std::string *out)
+        {
+            std::string src = np.header;
+            if (np.mode != "acm")
+                src += "\n" + np.tail; // 函数式判题就是这样拼的，检查的必须是最终形态
+
+            char base[] = "/tmp/oj_new_XXXXXX";
+            int fd = mkstemp(base);
+            if (fd < 0)
+            {
+                *out = "无法创建临时文件";
+                return false;
+            }
+            close(fd);
+            std::string path = base;
+            std::string cpp = path + ".cpp";
+            std::string log = path + ".log";
+            std::rename(path.c_str(), cpp.c_str());
+
+            if (!ns_util::FileUtil::WriteFile(cpp, src))
+            {
+                unlink(cpp.c_str());
+                *out = "无法写入临时文件";
+                return false;
+            }
+
+            std::string cmd = "g++ -fsyntax-only -D COMPILER_ONLINE -std=c++11 '" + cpp + "' > '" + log + "' 2>&1";
+            int rc = system(cmd.c_str());
+
+            std::string detail;
+            std::ifstream fin(log);
+            if (fin.is_open())
+            {
+                std::stringstream ss;
+                ss << fin.rdbuf();
+                detail = ss.str();
+            }
+            fin.close();
+            unlink(cpp.c_str());
+            unlink(log.c_str());
+
+            if (rc != 0)
+            {
+                const size_t kMaxShow = 4000;
+                if (detail.size() > kMaxShow)
+                    detail = detail.substr(0, kMaxShow) + "\n...（编译输出过长，已截断）";
+                *out = detail;
+                return false;
+            }
+            return true;
+        }
+
+        bool WriteAll(const std::string &dir, const NewProblem &np, std::vector<std::string> *written, std::string *err)
+        {
+            auto write = [&](const std::string &name, const std::string &content) -> bool
+            {
+                std::string path = dir + name;
+                if (!ns_util::FileUtil::WriteFile(path, content))
+                {
+                    *err = "写入文件失败：" + path;
+                    return false;
+                }
+                written->push_back(path);
+                return true;
+            };
+
+            if (!write("desc.txt", np.desc))
+                return false;
+            if (!write("header.cpp", np.header))
+                return false;
+            if (np.mode != "acm" && !write("tail.cpp", np.tail))
+                return false;
+
+            if (np.mode == "acm")
+            {
+                auto cases = ParseCases(np.cases);
+                if (cases.empty())
+                {
+                    *err = "ACM 题至少需要一组用例";
+                    return false;
+                }
+                std::string cases_dir = dir + "cases/";
+                if (mkdir(cases_dir.c_str(), 0755) != 0)
+                {
+                    *err = "创建用例目录失败";
+                    return false;
+                }
+                for (size_t i = 0; i < cases.size(); i++)
+                {
+                    std::string idx = std::to_string(i + 1);
+                    if (!write("cases/" + idx + ".in", cases[i].first))
+                        return false;
+                    if (!write("cases/" + idx + ".out", cases[i].second))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        // 落库失败时把刚建的文件与目录撤掉，避免留下"半个题目"
+        static void RemoveCreated(const std::string &dir, const std::vector<std::string> &written)
+        {
+            for (const auto &p : written)
+                unlink(p.c_str());
+            rmdir((dir + "cases/").c_str()); // 不存在时失败，忽略
+            rmdir(dir.c_str());
+        }
+
         ProblemModel problem_model_;
+        std::mutex create_mtx_;
     };
 }

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{title}} - 在线OJ</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            background: #f1f5f9;
+            color: #1e293b;
+            padding-top: 96px;
+        }
+
+        .navbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 64px;
+            padding: 0 32px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid #e2e8f0;
+            z-index: 1000;
+        }
+
+        .navbar a {
+            color: #64748b;
+            text-decoration: none;
+            font-size: 14px;
+            padding: 8px 12px;
+            border-radius: 8px;
+        }
+
+        .navbar a:hover {
+            background: #f1f5f9;
+            color: #1e293b;
+        }
+
+        .navbar a.login {
+            margin-left: auto;
+        }
+
+        .wrap {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 0 24px 64px;
+        }
+
+        .card {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+            padding: 28px;
+        }
+
+        h1 {
+            font-size: 20px;
+            margin-bottom: 6px;
+        }
+
+        .sub {
+            color: #64748b;
+            font-size: 13px;
+            margin-bottom: 22px;
+        }
+
+        .err {
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #b91c1c;
+            border-radius: 10px;
+            padding: 14px 16px;
+            font-size: 13px;
+            line-height: 1.6;
+            margin-bottom: 20px;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .row {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 18px;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            flex: 1 1 180px;
+        }
+
+        label {
+            font-size: 13px;
+            color: #475569;
+            font-weight: 600;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: #94a3b8;
+            font-weight: 400;
+        }
+
+        input[type="text"],
+        input[type="number"],
+        select,
+        textarea {
+            width: 100%;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 14px;
+            color: #1e293b;
+            background: #fff;
+            outline: none;
+        }
+
+        input:focus,
+        select:focus,
+        textarea:focus {
+            border-color: #1d4ed8;
+            box-shadow: 0 0 0 3px rgba(29, 78, 216, .12);
+        }
+
+        textarea {
+            font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+            font-size: 13px;
+            line-height: 1.55;
+            resize: vertical;
+            tab-size: 4;
+        }
+
+        .block {
+            margin-bottom: 20px;
+        }
+
+        .actions {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            margin-top: 8px;
+            padding-top: 20px;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        button {
+            background: #1d4ed8;
+            color: #fff;
+            border: 0;
+            border-radius: 10px;
+            padding: 11px 22px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #1e40af;
+        }
+
+        .cancel {
+            color: #64748b;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+        .cancel:hover {
+            color: #1e293b;
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="navbar">
+        <a href="/">首页</a>
+        <a href="/all_questions">题库</a>
+        <a href="/submissions">提交记录</a>
+        <a href="/admin">管理后台</a>
+        <a class="login" id="login_entry" href="/login.html">登录</a>
+    </div>
+
+    <div class="wrap">
+        <div class="card">
+            <h1>{{title}}</h1>
+            <p class="sub">题号由系统自动分配（当前最大题号 + 1）。保存时会先用 g++ 做一次语法检查，
+                模板与测试代码拼起来编译不过的题目不会被写进题库。</p>
+
+            {{#error}}
+            <div class="err">{{error}}</div>
+            {{/error}}
+
+            <form method="post" action="/admin/problems/create">
+                <div class="row">
+                    <div class="field">
+                        <label>标题</label>
+                        <input type="text" name="title" value="{{f_title}}" maxlength="64" required>
+                    </div>
+                    <div class="field">
+                        <label>难度 <span class="hint">简单 / 中等 / 困难</span></label>
+                        <input type="text" name="star" value="{{f_star}}" maxlength="16">
+                    </div>
+                    <div class="field">
+                        <label>时间限制 <span class="hint">秒</span></label>
+                        <input type="number" name="cpu_limit" value="{{f_cpu}}" min="1" max="60" step="1">
+                    </div>
+                    <div class="field">
+                        <label>内存限制 <span class="hint">KB</span></label>
+                        <input type="number" name="mem_limit" value="{{f_mem}}" min="1" max="1048576" step="1">
+                    </div>
+                    <div class="field">
+                        <label>判题模式</label>
+                        <select name="mode" id="mode">
+                            <option value="func" {{#mode_func}}selected{{/mode_func}}>func（函数式：服务端拼测试代码）</option>
+                            <option value="acm" {{#mode_acm}}selected{{/mode_acm}}>acm（读 stdin，逐组比对 stdout）</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="block">
+                    <label>题面 <span class="hint">纯文本，显示时按原样输出，不做 Markdown 渲染</span></label>
+                    <textarea name="desc" rows="10" required>{{f_desc}}</textarea>
+                </div>
+
+                <div class="block">
+                    <label>编辑区模板 header.cpp <span class="hint">用户打开题目时编辑器里的初始代码</span></label>
+                    <textarea name="header" rows="12" required>{{f_header}}</textarea>
+                </div>
+
+                <div class="block" id="tail-block">
+                    <label>测试代码 tail.cpp <span class="hint">函数式判题会把它拼在 header 后面；用例没过时必须让 main 返回非 0</span></label>
+                    <textarea name="tail" rows="12">{{f_tail}}</textarea>
+                </div>
+
+                <div class="block hidden" id="cases-block">
+                    <label>测试用例 <span class="hint">每组：输入若干行 + 单独一行 --- + 输出若干行；用例之间用一行 === 分隔</span></label>
+                    <textarea name="cases" rows="14">{{f_cases}}</textarea>
+                </div>
+
+                <div class="actions">
+                    <button type="submit">保存题目</button>
+                    <a class="cancel" href="/admin/problems">取消</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+    <script>
+        // acm 模式不需要 tail（服务端不拼），但需要用例；前端只管显隐，真正的开关在后端
+        (function () {
+            var mode = document.getElementById('mode');
+            var tail = document.getElementById('tail-block');
+            var cases = document.getElementById('cases-block');
+            function sync() {
+                var acm = mode.value === 'acm';
+                tail.classList.toggle('hidden', acm);
+                cases.classList.toggle('hidden', !acm);
+            }
+            mode.addEventListener('change', sync);
+            sync();
+        })();
+    </script>
+</body>
+
+</html>

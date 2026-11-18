@@ -11,6 +11,10 @@
 // P1 只做"地基"：鉴权 + 一个占位页。题目管理（列表/新增/编辑/删除）在后续阶段接进来。
 
 #include <string>
+#include <map>
+#include <functional>
+#include <cstdlib>
+#include <cerrno>
 #include <jsoncpp/json/json.h>
 #include "../comm/Log.hpp"
 #include "user_control.hpp"
@@ -30,7 +34,9 @@ namespace ns_admin_control
     public:
         // user_ctrl 必须是进程里那一个全局实例：它带着注销黑名单和登录限流状态，
         // 自己 new 一个的话，用户在管理端就能用一个"已经注销"的 token。
-        explicit AdminControl(UserControl *user_ctrl) : user_ctrl_(user_ctrl) {}
+        // reload：创建/修改题目后让 Control 里的题目缓存重新加载（走回调，避免 admin 层反向依赖 oj_control）
+        explicit AdminControl(UserControl *user_ctrl, std::function<bool()> reload)
+            : user_ctrl_(user_ctrl), reload_(std::move(reload)) {}
         // 返回值约定（配合 RequireAdmin 使用）：
         //    0  通过，out 填好当前管理员的用户信息
         //   -1  未登录 / token 失效 / token 指向的用户已不存在  → 401
@@ -54,6 +60,67 @@ namespace ns_admin_control
             if (out)
                 *out = u;
             return 0;
+        }
+
+        // 手动触发题库重新加载（管理员在库里直接改过数据、或回归脚本清理测试题之后用）
+        bool Reload() { return reload_(); }
+
+        // P4：新增题目表单（vals 用于回填，error 非空时页面顶部显示红条）
+        bool NewProblemForm(const std::map<std::string, std::string> &vals, const std::string &error, std::string *html)
+        {
+            return view_.AdminProblemNewExpandHtml(vals, error, html);
+        }
+
+        // P4：校验并创建题目。返回 false 时 err 是可以直接展示给管理员的完整原因。
+        bool CreateProblem(const std::map<std::string, std::string> &form, std::string *err, std::string *number)
+        {
+            ns_admin_model::NewProblem np;
+            np.title = Trim(Field(form, "title"));
+            np.star = Trim(Field(form, "star"));
+            np.mode = Trim(Field(form, "mode"));
+            np.desc = Field(form, "desc");
+            np.header = Field(form, "header");
+            np.tail = Field(form, "tail");
+            np.cases = Field(form, "cases");
+
+            if (np.title.empty())
+                return Fail(err, "标题不能为空");
+            if (np.title.size() > 64)
+                return Fail(err, "标题过长（上限 64 字节）");
+            if (np.star.size() > 16)
+                return Fail(err, "难度字段过长（上限 16 字节）");
+            if (np.mode != "func" && np.mode != "acm")
+                return Fail(err, "判题模式只能选 func 或 acm");
+            if (!ParseInt(Field(form, "cpu_limit"), 1, 60, &np.cpu_limit))
+                return Fail(err, "时间限制必须是 1~60 之间的整数（秒）");
+            if (!ParseInt(Field(form, "mem_limit"), 1, 1048576, &np.mem_limit))
+                return Fail(err, "内存限制必须是 1~1048576 之间的整数（KB）");
+            if (np.desc.empty())
+                return Fail(err, "题面（desc.txt）不能为空");
+            if (np.desc.size() > 60000)
+                return Fail(err, "题面过长（上限 60000 字节）");
+            if (np.header.empty())
+                return Fail(err, "编辑区模板（header.cpp）不能为空");
+            if (np.header.size() > 65536)
+                return Fail(err, "模板过长（上限 65536 字节）");
+            if (np.mode == "func")
+            {
+                if (np.tail.empty())
+                    return Fail(err, "函数式题目必须提供测试代码（tail.cpp）");
+                if (np.tail.size() > 65536)
+                    return Fail(err, "测试代码过长（上限 65536 字节）");
+            }
+            else if (np.cases.size() > 256 * 1024)
+            {
+                return Fail(err, "用例文本过长（上限 256KB）");
+            }
+
+            if (!admin_model_.CreateProblem(np, err, number))
+                return false;
+
+            if (!reload_())
+                LOG(ERROR) << "题目已创建，但重新加载题目缓存失败（重启 oj_server 后生效）\n";
+            return true;
         }
 
         // P3：题目列表 + 一致性自检（只读）
@@ -102,8 +169,47 @@ namespace ns_admin_control
         }
 
     private:
+        static std::string Field(const std::map<std::string, std::string> &m, const std::string &k)
+        {
+            auto it = m.find(k);
+            return it == m.end() ? std::string() : it->second;
+        }
+
+        static bool Fail(std::string *err, const std::string &msg)
+        {
+            if (err)
+                *err = msg;
+            return false;
+        }
+
+        static std::string Trim(const std::string &s)
+        {
+            const char *ws = " \t\r\n";
+            size_t b = s.find_first_not_of(ws);
+            if (b == std::string::npos)
+                return "";
+            size_t e = s.find_last_not_of(ws);
+            return s.substr(b, e - b + 1);
+        }
+
+        // 严格整数：不接受 "12abc"、空串、溢出
+        static bool ParseInt(const std::string &s, int lo, int hi, int *out)
+        {
+            std::string t = Trim(s);
+            if (t.empty())
+                return false;
+            errno = 0;
+            char *end = nullptr;
+            long v = std::strtol(t.c_str(), &end, 10);
+            if (errno != 0 || end == nullptr || *end != '\0' || v < lo || v > hi)
+                return false;
+            *out = static_cast<int>(v);
+            return true;
+        }
+
         UserControl *user_ctrl_;
         View view_;
+        std::function<bool()> reload_;
         ns_admin_model::AdminModel admin_model_;
     };
 }

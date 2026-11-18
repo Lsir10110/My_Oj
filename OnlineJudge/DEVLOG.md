@@ -32,6 +32,7 @@
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
 | S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
 | P1 | 2026-11-18 | 管理端**鉴权地基**：角色现查库、`/admin` 路由守卫（401/403/200）、导航栏"管理"入口、占位页 | `test/admin_regression.sh` 21 项 + 异步 22 项 | 完成 |
+| P4 | 2026-11-18 | 新增题目：表单 + 校验 + 先落文件后落库 + `g++ -fsyntax-only` 前置检查 + `/admin/reload` | admin 39 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P3 | 2026-11-18 | 题目管理**只读列表 + 一致性自检**：`admin_model.hpp` 三方核对（problem 表 / questions.list / 目录），`/admin/problems` 真实列表 | admin 31 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P2 | 2026-11-18 | 题目**元数据入库**（`problem` 表 + 迁移脚本 + `problem_model.hpp` + `oj_model` 改查库、正文仍读文件） | 同步 60 项 + 异步 22 项 + 管理 25 项 | 完成 |
 
@@ -2317,3 +2318,105 @@ S4 已经踩过一模一样的坑（ctemplate 不支持 mustache 的反向 secti
 真正的**新增题目**：分配题号（在锁内取 `max(number)+1`）、建 `questions/N/` 目录、写 `desc.txt`/`header.cpp`/
 `tail.cpp`、最后一步写库并 `oj_model.Reload()`。顺序很重要——**先落文件、后落库**：中途失败只会留下一个
 孤儿目录（自检能发现、可以再删），反过来会先出现一道"表里有、打开就 500"的题。
+
+## 26. P4：新增题目
+
+### 26.1 顺序：先落文件，后落库
+
+```
+分配题号 → 语法检查 → 建目录写文件 → 写 problem 表 → Reload 题目缓存
+```
+
+为什么不是"先写库再写文件"：写库成功、写文件失败会留下**一道看得见但打不开的题**（前台列表里有它，点进去 500，
+判题报"缺 tail.cpp"），而且没有任何自动手段知道它是半成品。
+反过来，先写文件再写库，中途失败最多留下一个**孤儿目录**——P3 的自检页专门标这种目录，人一眼就能看出来该删。
+
+落库失败时也做了主动回滚（`RemoveCreated()` 删文件 + `rmdir`），所以正常情况下两个来源总是同进同退。
+
+### 26.2 题号分配
+
+```cpp
+std::lock_guard<std::mutex> lock(create_mtx_);   // 分配题号必须串行
+problem_model_.MaxNumber(&max);                  // SELECT IFNULL(MAX(number),0)
+number = max + 1;
+```
+
+`problem.number` 上有唯一索引，万一并发撞号，INSERT 会失败并触发回滚，不会出现两道同号题。
+（这个锁只在单进程内有效；将来真要跑多个 oj_server 实例，得改成 `INSERT` 失败后重试的乐观策略。）
+
+### 26.3 用 g++ 做前置检查
+
+管理员填的 `header.cpp` + `tail.cpp` 拼起来能不能编译，在**落盘之前**就该知道：
+
+```cpp
+std::string src = np.header;
+if (np.mode != "acm") src += "\n" + np.tail;   // 函数式判题就是这么拼的
+mkstemp("/tmp/oj_new_XXXXXX") → 写入 → g++ -fsyntax-only -D COMPILER_ONLINE -std=c++11
+```
+
+失败时把 g++ 的输出原样回给页面（截断到 4000 字节）。这一步的价值在"错误的题目根本进不了题库"——
+否则要等第一次有人提交才发现模板坏的，而那时题库里已经有坏数据了。
+
+`-fsyntax-only` 只检查不产出可执行文件，几十毫秒，提交表单时感觉不到。
+
+### 26.4 ACM 用例用文本格式
+
+P4 不做多文件上传（httplib 的多文件表单解析要额外写一堆代码），用例用一段文本描述：
+
+```
+3 4
+---
+7
+===
+-1 1
+---
+0
+```
+
+规则：每组 = 输入若干行 + 单独一行 `---` + 输出若干行；`===` 分隔用例。`AdminModel::ParseCases()` 解析。
+用例的可视化编辑留给 P7。
+
+### 26.5 出错回填
+
+校验失败时不是给一句"参数错误"，而是把**已经填的内容原样渲染回去**（`AdminProblemNewExpandHtml` 接收
+`vals` map），页面顶部红条写原因。不然填了两屏题面因为"内存限制填错"就全没了，没人受得了。
+
+### 26.6 新接口 `/admin/reload`
+
+管理端改完题库后要刷新 `Control` 里的题目缓存（`oj_model.hpp` 的 `Reload()`）。
+用回调注入而不是让 admin 层反向 include `oj_control.hpp`：
+
+```cpp
+ns_admin_control::AdminControl admin_ctrl(&user_ctrl, [&ctrl]() { return ctrl.ReloadQuestions(); });
+```
+
+顺手加了 `POST /admin/reload`：手工改过库、或回归脚本清理完测试题之后，不用重启服务。
+
+**坑**：`curl -X POST /admin/reload`（不带 body、不带 Content-Type）返回 **400**，httplib 直接拒了。
+必须带一个 body，`curl -d ''` 就行。写脚本时踩了一次，先在浏览器/日志里确认接口本身没问题才找到原因。
+
+### 26.7 一个容易误解的地方
+
+判题时发给 compile_server 的代码是 **`用户提交的代码 + "\n" + q.tail`**，不是 `header + 用户代码`。
+因为编辑器里预填的就是 `header.cpp`，用户改完提交，交上来的本身就是完整文件。
+所以 **`header.cpp` 必须自包含**（带 `#include`、`using namespace std;`），否则用户只要没删掉那些 include 就会编译失败。
+
+自测时就踩了这个：我直接提交了 `class Solution { ... };`（没有 include），判了 CE，一度以为是新建的题有问题。
+排查方式：把库里存的 `header.cpp + tail.cpp` 直接 POST 给 8081 编译 —— 通过。说明题目没问题，是我提交的代码不对。
+
+### 26.8 验证
+
+| 场景 | 结果 |
+| --- | --- |
+| 语法错误的 tail | 400，页面显示 g++ 报错，`questions/16` 未创建，表里无记录 |
+| 正常新增（func） | 302 → 列表里出现 #14，能提交 AC/WA |
+| 正常新增（acm，2 组用例） | 302 → `cases/1.in`~`2.out` 落盘，AC 通过、错解报第 1 组失败并给出对比 |
+| 删除后 `/admin/reload` | 题库页立刻不再出现 |
+
+回归：`admin_regression.sh` **39/39**（新增第 7 节 8 条）、同步 `judge_regression.sh` **60/60**、异步 **22/22**。
+脚本创建的测试题在 `cleanup()` 里删干净（目录、`problem` 行、`submission` 行），跑完库还是 13 题。
+
+### 26.9 下一步（P5）
+
+编辑题目：改标题/难度/限制/题面/模板/测试代码，**不许改题号**（`submission.question_number` 引用的就是它）。
+编辑同样要过语法检查；写完文件后 `Reload()`。
