@@ -271,13 +271,19 @@ namespace ns_admin_control
                 LOG(ERROR) << "审计日志写入失败（操作本身已生效）action=" << action << " target=" << target << "\n";
         }
 
-        // P7：审计日志页面
-        bool LogList(std::string *html)
+        // P7/P10：审计日志页面（支持按动作/管理员/对象/日期过滤 + 分页）
+        bool LogList(const ns_admin_log_model::LogQuery &q, std::string *html)
         {
             std::vector<ns_admin_log_model::AdminLogEntry> rows;
-            if (!log_model_.ListRecent(100, &rows))
+            int total = 0;
+            if (!log_model_.ListFiltered(q, &rows, &total))
                 return false;
-            return view_.AdminLogsExpandHtml(rows, html);
+            int page_size = q.page_size < 1 ? 1 : q.page_size;
+            int max_page = (total + page_size - 1) / page_size;
+            if (max_page < 1)
+                max_page = 1;
+            int page = q.page < 1 ? 1 : (q.page > max_page ? max_page : q.page);
+            return view_.AdminLogsExpandHtml(rows, q, page, max_page, total, html);
         }
 
         // P6：下线题目（归档目录 + status=1），成功后刷新题库缓存

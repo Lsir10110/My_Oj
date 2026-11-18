@@ -358,8 +358,17 @@ int main()
         ns_user_model::User admin;
         if (!require_admin(req, res, &admin))
             return;
+        ns_admin_log_model::LogQuery q;
+        q.action = req.get_param_value("action");
+        q.admin_name = req.get_param_value("admin");
+        q.target = req.get_param_value("target");
+        q.from_date = req.get_param_value("from");
+        q.to_date = req.get_param_value("to");
+        q.page = atoi(req.get_param_value("p").c_str());
+        if (q.page < 1)
+            q.page = 1;
         std::string html;
-        if (!admin_ctrl.LogList(&html))
+        if (!admin_ctrl.LogList(q, &html))
         {
             res.status = 500;
             res.set_content("操作日志加载失败", "text/plain;charset=utf-8");

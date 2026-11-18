@@ -234,12 +234,60 @@ namespace ns_view
             return true;
         }
 
-        // P7：审计日志
-        bool AdminLogsExpandHtml(const std::vector<ns_admin_log_model::AdminLogEntry> &rows, std::string *html)
+        static std::string UrlEncode(const std::string &in)
+        {
+            static const char *hex = "0123456789ABCDEF";
+            std::string out;
+            for (unsigned char c : in)
+            {
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                    c == '-' || c == '_' || c == '.' || c == '~')
+                    out += (char)c;
+                else
+                {
+                    out += '%';
+                    out += hex[c >> 4];
+                    out += hex[c & 0x0F];
+                }
+            }
+            return out;
+        }
+
+        // P7/P10：审计日志（过滤 + 分页）
+        bool AdminLogsExpandHtml(const std::vector<ns_admin_log_model::AdminLogEntry> &rows,
+                                 const ns_admin_log_model::LogQuery &q,
+                                 int page, int max_page, int total, std::string *html)
         {
             std::string src_html = template_path + "admin_logs.html";
             ctemplate::TemplateDictionary root("admin_logs");
             root.SetValue("title", "操作日志");
+            root.SetValue("f_action", HtmlEscape(q.action));
+            root.SetValue("f_admin", HtmlEscape(q.admin_name));
+            root.SetValue("f_target", HtmlEscape(q.target));
+            root.SetValue("f_from", HtmlEscape(q.from_date));
+            root.SetValue("f_to", HtmlEscape(q.to_date));
+            root.SetValue("total", std::to_string(total));
+            root.SetValue("page", std::to_string(page));
+            root.SetValue("max_page", std::to_string(max_page));
+            // 翻页链接要把当前过滤条件一起带上，否则"第 2 页"会跳回全量
+            std::string qs;
+            if (!q.action.empty())
+                qs += "&action=" + UrlEncode(q.action);
+            if (!q.admin_name.empty())
+                qs += "&admin=" + UrlEncode(q.admin_name);
+            if (!q.target.empty())
+                qs += "&target=" + UrlEncode(q.target);
+            if (!q.from_date.empty())
+                qs += "&from=" + UrlEncode(q.from_date);
+            if (!q.to_date.empty())
+                qs += "&to=" + UrlEncode(q.to_date);
+            root.SetValue("query_suffix", qs);
+            root.SetValue("prev_page", std::to_string(page > 1 ? page - 1 : 1));
+            root.SetValue("next_page", std::to_string(page < max_page ? page + 1 : max_page));
+            if (page > 1)
+                root.AddSectionDictionary("has_prev");
+            if (page < max_page)
+                root.AddSectionDictionary("has_next");
             for (const auto &e : rows)
             {
                 ctemplate::TemplateDictionary *d = root.AddSectionDictionary("logs");

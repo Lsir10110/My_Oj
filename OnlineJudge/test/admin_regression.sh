@@ -587,6 +587,31 @@ logs=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs")
 case "$logs" in *"user_role"*) ok "审计记录 user_role";; *) bad "审计没有 user_role";; esac
 case "$logs" in *"user_status"*) ok "审计记录 user_status";; *) bad "审计没有 user_status";; esac
 
+echo "== 13. 审计日志筛选/分页（P10）=="
+logf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs?action=user_status")
+cnt=$(echo "$logf" | sed -n 's/.*共 \([0-9]\+\) 条.*/\1/p' | head -1)
+if [ -n "$cnt" ] && [ "$cnt" -gt 0 ] 2>/dev/null; then
+    ok "按动作筛选返回命中结果（$cnt 条）"
+else
+    bad "按动作筛选结果异常（cnt=${cnt:-空}）"
+fi
+case "$logf" in *"user_role"*"user_role"*) bad "按动作筛选没生效（日志里混进了别的动作）";; *) ok "按动作筛选没混入其他动作";; esac
+
+logf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs?from=2099-01-01")
+case "$logf" in *"共 0 条"*) ok "起始日期过滤生效（未来日期 = 0 条）";; *) bad "日期过滤没有生效";; esac
+case "$logf" in *"没有符合条件的记录"*) ok "空结果显示空态提示";; *) bad "空结果没有空态提示";; esac
+
+logf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs?admin=nobody_here")
+case "$logf" in *"共 0 条"*) ok "按管理员过滤生效";; *) bad "按管理员过滤没有生效";; esac
+
+logf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs?p=999")
+pg=$(echo "$logf" | sed -n 's/.*第 \([0-9]\+\) \/ \([0-9]\+\) 页.*/\1 \2/p' | head -1)
+if [ -n "$pg" ] && [ "${pg% *}" = "${pg#* }" ]; then
+    ok "页码越界被夹回最后一页（$pg）"
+else
+    bad "页码越界没有被夹住（${pg:-空}）"
+fi
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"
