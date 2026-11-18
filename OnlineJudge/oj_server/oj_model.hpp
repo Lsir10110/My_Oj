@@ -4,9 +4,11 @@
 #include <unordered_map>
 #include <vector>
 #include <fstream>
-#include <assert.h>
+#include <mutex>
+#include <algorithm>
 #include "../comm/Log.hpp"
 #include "../comm/Util.hpp"
+#include "problem_model.hpp"
 namespace ns_model
 {
     using namespace ns_util;
@@ -24,67 +26,82 @@ namespace ns_model
         // 判题模式：func（函数式，默认，尾部拼 tail.cpp 里的测试）/ acm（程序式，读 stdin、比标准输出）
         std::string mode;
     };
-    const std::string question_list = "./questions/questions.list";
+    // P2 起：题目"有哪些、什么参数"来自 problem 表；正文与用例仍然在文件里
     const std::string questions_path = "./questions/";
     class Model
     {
     public:
         Model()
         {
-            assert(LoadQuestionList(question_list));
-        }
-        bool LoadQuestionList(const std::string &question_list)
-        {
-            std::ifstream in(question_list);
-            if (!in.is_open())
+            if (!Reload())
             {
-                LOG(FATAL) << "题库加载失败，请检查是否存在题库文件\n";
+                LOG(FATAL) << "题库加载失败：请检查 problem 表是否已迁移（dp/005_create_problem.sql）\n";
+                exit(1);
+            }
+        }
+        // 重新加载题库：元数据查库 + 正文读文件，整体替换内存快照。
+        // 管理端改完题（P4 起）调它一次即可，读请求不用重建 Model。
+        bool Reload()
+        {
+            std::vector<ns_problem_model::Problem> problems;
+            if (!problem_model_.List(&problems, false))
+            {
+                LOG(ERROR) << "从 problem 表读取题目失败\n";
                 return false;
             }
-            std::string line;
-            while (getline(in, line))
+
+            std::unordered_map<std::string, Question> fresh;
+            for (const auto &p : problems)
             {
-                std::vector<std::string> tokens;
-                StringUtil::SplitString(line, &tokens, " ");
-                // 前 5 列必填，第 6 列 mode 可选（不写就是 func，老题库文件不用动）
-                if (tokens.size() < 5)
-                {
-                    LOG(WARNING) << "加载部分题目失败，请检查文件格式\n";
-                    continue;
-                }
-                // 1 判断回文数 简单 1 30000 [func|acm]
                 Question q;
-                q.number = tokens[0];
-                q.title = tokens[1];
-                q.star = tokens[2];
-                q.cpu_limit = atoi(tokens[3].c_str());
-                q.mem_limit = atoi(tokens[4].c_str());
-                q.mode = (tokens.size() >= 6) ? tokens[5] : "func";
+                q.number = p.number;
+                q.title = p.title;
+                q.star = p.star;
+                q.cpu_limit = p.cpu_limit;
+                q.mem_limit = p.mem_limit;
+                q.mode = p.mode;
                 std::string path = questions_path + q.number + "/";
-                FileUtil::ReadFile(path + "desc.txt", &(q.desc), true);
-                FileUtil::ReadFile(path + "header.cpp", &(q.hander), true);
-                FileUtil::ReadFile(path + "tail.cpp", &(q.tail), true);
-                questions.insert({q.number, q});
+                // 库里有题、目录却没文件：不让启动失败（否则一个坏目录拖垮整个站点），
+                // 但要把日志打出来，管理端 P3 的一致性自检也会标红。
+                if (!FileUtil::ReadFile(path + "desc.txt", &(q.desc), true))
+                    LOG(WARNING) << "题面缺失: " << path << "desc.txt\n";
+                if (!FileUtil::ReadFile(path + "header.cpp", &(q.hander), true))
+                    LOG(WARNING) << "模板 header 缺失: " << path << "header.cpp\n";
+                if (!FileUtil::ReadFile(path + "tail.cpp", &(q.tail), true))
+                    LOG(WARNING) << "模板 tail 缺失: " << path << "tail.cpp\n";
+                fresh.insert({q.number, q});
             }
-            LOG(INFO) << "加载题库成功\n";
-            in.close();
+            {
+                std::lock_guard<std::mutex> lock(mtx_);
+                questions.swap(fresh);
+            }
+            LOG(INFO) << "加载题库成功，共 " << problems.size() << " 题（元数据来自 MySQL）\n";
             return true;
         }
         bool GeyAllQuestions(std::vector<Question> *out)
         {
+            std::lock_guard<std::mutex> lock(mtx_);
             if (questions.size() == 0)
             {
                 LOG(ERROR) << "用户获取题库失败\n";
                 return false;
             }
+            out->reserve(questions.size());
             for (const auto &q : questions)
             {
                 out->push_back(q.second);
             }
+            // 题号排序，保证列表顺序稳定（unordered_map 的遍历顺序不保证）
+            std::sort(out->begin(), out->end(),
+                      [](const Question &a, const Question &b)
+                      {
+                          return std::atoi(a.number.c_str()) < std::atoi(b.number.c_str());
+                      });
             return true;
         }
         bool GetOneQuestion(const std::string &number, Question *q)
         {
+            std::lock_guard<std::mutex> lock(mtx_);
             const auto &iter = questions.find(number);
             if (iter == questions.end())
             {
@@ -100,5 +117,7 @@ namespace ns_model
 
     private:
         std::unordered_map<std::string, Question> questions;
+        std::mutex mtx_;
+        ns_problem_model::ProblemModel problem_model_;
     };
 }

@@ -1,6 +1,6 @@
 # 用户权限与题目管理：阶段计划
 
-> 状态：**P1 已完成**（鉴权地基），后续按 P2 继续。决策已拍板，见下文「决策记录」。
+> 状态：**P1（鉴权地基）、P2（题目元数据入库）已完成**，下一步 P3（题目管理只读页 + 一致性自检）。决策已拍板，见下文「决策记录」。
 > 相关文档：[`ROADMAP.md`](ROADMAP.md)（总路线）、[`DEVLOG.md`](DEVLOG.md)（已落地改动）。
 
 ---
@@ -188,7 +188,7 @@ UPDATE l_oj.user SET role = 1 WHERE username = 'lsir';
 
 - 风险点：别把 `role` 塞进 JWT（撤权不生效）；别只在前端隐藏入口
 
-### P2 题目元数据入库（D1 带来的新阶段）
+### P2 题目元数据入库（D1 带来的新阶段）✅ 已完成
 
 - 改动：`dp/005_create_problem.sql`（建表 + 迁移 13 道题）、新增 `oj_server/problem_model.hpp`
   （`List()` / `GetByNumber()` / `Create()` / `Update()` / `Disable()`，带进程内缓存）、

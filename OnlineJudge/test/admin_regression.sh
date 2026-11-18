@@ -119,6 +119,20 @@ role_normal=$(curl -s -m 5 -b "$NORMAL_COOKIE" "$OJ/me" | python3 -c 'import jso
 [ "$role_admin" = "1" ] && ok "/me 对管理员返回 role=1" || bad "/me 管理员 role=$role_admin（期望 1）"
 [ "$role_normal" = "0" ] && ok "/me 对普通用户返回 role=0" || bad "/me 普通用户 role=$role_normal（期望 0）"
 
+echo "== 5. 题目元数据入库（P2）=="
+db_count=$(sql "select count(*) from problem where status=0")
+[ "$db_count" = "13" ] && ok "problem 表在线题目 13 条" || bad "problem 表在线题目 $db_count 条（期望 13）"
+
+page=$(curl -s -m 10 "$OJ/all_questions")
+links=$(printf '%s' "$page" | grep -o '/question/[0-9]\+' | sort -u | wc -l | tr -d ' ')
+[ "$links" = "13" ] && ok "题库页渲染出 13 道题（元数据来自库、正文来自文件）" || bad "题库页只有 $links 道题"
+
+acm_mode=$(sql "select mode from problem where number=13")
+[ "$acm_mode" = "acm" ] && ok "第 13 题 mode=acm 已入库" || bad "第 13 题 mode=$acm_mode（期望 acm）"
+
+body=$(curl -s -m 10 "$OJ/question/1")
+case "$body" in *"判断回文数"*) ok "题目详情页仍能读到题目与题面";; *) bad "题目详情页异常（正文可能没读到）";; esac
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

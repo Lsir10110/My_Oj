@@ -32,6 +32,7 @@
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
 | S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
 | P1 | 2026-11-18 | 管理端**鉴权地基**：角色现查库、`/admin` 路由守卫（401/403/200）、导航栏"管理"入口、占位页 | `test/admin_regression.sh` 21 项 + 异步 22 项 | 完成 |
+| P2 | 2026-11-18 | 题目**元数据入库**（`problem` 表 + 迁移脚本 + `problem_model.hpp` + `oj_model` 改查库、正文仍读文件） | 同步 60 项 + 异步 22 项 + 管理 25 项 | 完成 |
 
 ---
 
@@ -2159,3 +2160,76 @@ int CheckAdmin(const std::string &cookie, User *out) {
 - P1 的 `/admin/problems` 只是占位页。**下一步 P2：题目元数据入库**（`dp/005_create_problem.sql` +
   `problem_model.hpp` + `oj_model` 改查库），这是 D1 带来的新阶段，也是第一次动判题链路的输入，
   要格外小心回归。
+
+## 24. P2：题目元数据入库（D1 = 方案 B）
+
+D1 拍板"进数据库，方便以后做标签分类"，所以这轮把题目的**元数据**搬进 MySQL，正文继续留在文件里。
+
+### 24.1 为什么只搬一半
+
+```
+problem 表       → 有哪些题、标题/难度/限制、mode、是否下线、tags
+questions/N/...  → 题面长什么样（desc.txt / header.cpp / tail.cpp / cases/*）
+```
+
+判题时要在毫秒级读 `tail.cpp` 和用例，走文件最直接；而"列表、按难度筛、标签、分页"这类需求本质上是
+查询，用按行切分的文本文件只能全量扫。两边做各自擅长的事，判题链路里唯一的变化是**取元数据从读文件变成查库**。
+
+### 24.2 迁移脚本不手抄
+
+`dp/005_create_problem.sql` 是**用脚本从 `questions.list` 逐行生成**的，不是手工敲的。原因很实际：
+第 13 题是后面才加的，手抄十有八九会漏。脚本里同时带 `CREATE DATABASE IF NOT EXISTS l_oj`，
+并且 INSERT 用 `ON DUPLICATE KEY UPDATE`，可以反复执行。
+
+验证：`select count(*), min(number), max(number), sum(mode='acm') from problem` → `13 | 1 | 13 | 1`。
+
+### 24.3 `oj_model` 的改动
+
+```cpp
+Model() { if (!Reload()) { LOG(FATAL) ...; exit(1); } }
+
+bool Reload() {                       // 管理端改完题（P4 起）调一次即可
+    problem_model_.List(&problems, false);        // 元数据：status=0
+    for (p : problems) {                          // 正文：仍然读文件
+        FileUtil::ReadFile(path + "desc.txt", &q.desc, true);
+        ...
+    }
+    { std::lock_guard lock(mtx_); questions.swap(fresh); }   // 整体替换，读请求不中断
+}
+```
+
+三个细节：
+
+1. **`swap` + 锁**：`Reload` 会重建整张表，但不能让并发读看到"半张表"。先在局部 map 里建好，再一次性换进来。
+2. **正文缺失只告警、不致命**：以前是 `assert(LoadQuestionList(...))`，题库文件读不到进程直接起不来。
+   现在库里有题、目录缺文件只打 `WARNING`，站点照常跑——一个坏目录不该拖垮整个服务；P3 的一致性自检会把它标红。
+3. **顺手修了列表顺序**：原来用 `unordered_map` 遍历，题目列表的顺序其实是**哈希顺序**（看起来像随机的）。
+   现在 `GeyAllQuestions` 里按题号排序，前台列表稳定为 1→13。
+
+### 24.4 验证方式：比"渲染出来的文字"
+
+改判题链路的输入是有风险的操作，所以在改之前先把 `/all_questions` 的 HTML 存了一份（`/tmp/before_all_questions.html`），
+改完之后再抓一份，把两边**去掉标签的文字序列**做比较：
+
+```
+same text: True | tokens 53 53
+```
+
+一开始想用正则抓 `<div class="q-title">`，结果页面结构对不上、两边都抓出 0 条，差点得出"一致"的假结论。
+教训：**校验脚本本身没命中目标时要报错，不能默认"没差异"**——所以改成了"提取全部文本再逐 token 比"。
+
+回归结果：
+
+| 脚本 | 结果 |
+| --- | --- |
+| `./test/judge_regression.sh`（同步，`OJ_ASYNC_JUDGE=0`） | **PASS=60 FAIL=0**（连跑 3 次） |
+| `./test/async_regression.sh`（默认异步） | **PASS=22 FAIL=0** |
+| `./test/admin_regression.sh` | **PASS=25 FAIL=0**（新增第 5 节 4 条：表里 13 条、题库页 13 道、第 13 题 mode=acm、题面仍能读到） |
+
+**一次偶发**：切到同步模式后的第一次跑出现过 `FAIL=1`（总数 59/1），但随后连跑 3 次都是 60/0，
+没能复现，也没抓到是哪条断言。记在这里备查——如果后面再现，优先怀疑与"刚重启、首次编译慢"有关的时序断言。
+
+### 24.5 下一步（P3）
+
+管理端的**题目只读列表 + 一致性自检**：拿 `problem` 表、`questions.list`（已退役但留作对照）、`questions/N/`
+目录三方核对，把"库里有题但目录缺文件"这类问题摆到页面上。这一步只读，风险最低。

@@ -49,7 +49,8 @@ OnlineJudge/
 │   └── temp/                   编译产物与运行输出（运行用户独占）
 ├── oj_server/                 调度服务
 │   ├── oj_server.cc            HTTP 入口与路由
-│   ├── oj_model.hpp            题库读取（questions.list）
+│   ├── problem_model.hpp       题目元数据访问（problem 表）
+│   ├── oj_model.hpp            题库组装（元数据查库 + 正文读文件）
 │   ├── oj_view.hpp             ctemplate 渲染
 │   ├── oj_control.hpp          判题编排 / 负载均衡 / 队列 worker
 │   ├── user_model.hpp          user 表访问
@@ -133,7 +134,8 @@ cd oj_server && ./oj_server        # 监听 8080
 | `OJ_JUDGE_TOKEN` / `conf/judge_token` | 环境变量 / 两侧各自的文件 | 判题机共享口令，配了才校验；空 = 单机开发模式不校验 |
 | `OJ_ASYNC_JUDGE` | 环境变量，`0` 关闭 | 异步判题默认开启；设成 `0` 退回同步判题（排查链路时用） |
 | `OJ_MAX_CONCURRENT` | 环境变量，默认 `4` | 单台判题机的并发上限，超了返回「判题机繁忙」 |
-| 题库列表 | `oj_server/questions/questions.list` | 每行 `题号 标题 难度 时间限制 内存限制 [模式]`，第 6 列 `acm` 表示 ACM 模式 |
+| 题库元数据 | MySQL `l_oj.problem` 表 | 题号 / 标题 / 难度 / 时间与内存限制 / `mode`(func·acm) / `status`(0 在线·1 下线) / `tags`(预留)；迁移脚本 `dp/005_create_problem.sql` |
+| 题目正文 | `oj_server/questions/N/` | `desc.txt`、`header.cpp`、`tail.cpp`，ACM 题另有 `cases/N.in`、`cases/N.out` |
 | 题目内容 | `oj_server/questions/{题号}/` | `desc.txt` 描述、`header.cpp` 初始模板、`tail.cpp` 测试；ACM 题用 `cases/N.in`、`cases/N.out` |
 
 未配置 token 时两侧各自打印一条 `[WARN]`；配了之后所有判题请求都要带 `X-Judge-Token` 头。
