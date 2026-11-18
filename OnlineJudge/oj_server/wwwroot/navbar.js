@@ -9,13 +9,13 @@
     // 注入下拉菜单样式（避免改动各页面 CSS）
     var css = '' +
         '.user-menu{position:fixed;z-index:1001;min-width:150px;background:#fff;' +
-        'border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 12px 30px rgba(15,23,42,.15);' +
+        'border:1px solid #e5e7f0;border-radius:10px;box-shadow:0 12px 30px rgba(23,26,49,.14);' +
         'padding:6px;animation:umFade .18s ease-out;}' +
-        '.user-menu .um-head{padding:8px 14px;border-bottom:1px solid #e2e8f0;margin-bottom:6px;' +
-        'font-size:12px;color:#64748b;word-break:break-all;}' +
+        '.user-menu .um-head{padding:8px 14px;border-bottom:1px solid #e5e7f0;margin-bottom:6px;' +
+        'font-size:12px;color:#62667b;word-break:break-all;}' +
         '.user-menu a{display:block;line-height:40px;padding:0 14px;border-radius:7px;' +
-        'color:#1e293b!important;font-size:14px;font-weight:500;text-decoration:none;}' +
-        '.user-menu a:hover{background:#f1f5f9;color:#ef4444!important;}' +
+        'color:#171a31!important;font-size:14px;font-weight:500;text-decoration:none;}' +
+        '.user-menu a:hover{background:#f0ecff;color:#5741bd!important;}' +
         '.user-menu a.um-quit::before{content:"⏻";margin-right:8px;}' +
         '@keyframes umFade{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}';
     var style = document.createElement('style');
@@ -53,7 +53,23 @@
         }, 0);
     }
 
+    // 当前页高亮：所有页面共用同一条导航，靠路径判断"我在哪一页"
+    function markCurrent() {
+        var path = location.pathname;
+        var map = { '/': '首页', '/all_questions': '题库', '/submissions': '提交记录', '/admin': '管理' };
+        var label = null;
+        if (path === '/' || path === '/index.html') label = '首页';
+        else if (path.indexOf('/all_questions') === 0 || path.indexOf('/question/') === 0) label = '题库';
+        else if (path.indexOf('/submission') === 0) label = '提交记录';
+        else if (path.indexOf('/admin') === 0) label = '管理';
+        if (!label) return;
+        $('.navbar a').each(function () {
+            if ($(this).text().trim() === label) $(this).addClass('current');
+        });
+    }
+
     $(function () {
+        markCurrent();
         $.get('/me').done(function (data) {
             if (data.code !== 0) return; // 未登录：保持"登录"按钮不动
             var fullName = data.data.username;
@@ -67,7 +83,8 @@
             // 管理员才在导航栏出现"管理"入口。
             // 注意：这只是"看不见"，真正的权限在服务端 /admin/* 的守卫里。
             if (data.data && Number(data.data.role) === 1) {
-                $('#login_entry').before('<a href="/admin" id="admin_entry">管理</a>');
+                $('#login_entry').before('<a href="/admin" id="admin_entry" class="nav-admin">管理</a>');
+                if (location.pathname.indexOf('/admin') === 0) $('#admin_entry').addClass('current');
             }
 
             if (window.NAVBAR_QUIET) {

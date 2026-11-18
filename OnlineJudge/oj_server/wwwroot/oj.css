@@ -1,0 +1,204 @@
+/* ============================================================
+   oj.css —— 全站共用外观（导航栏 / 基础色板 / 通用控件）
+   最后加载，用来覆盖各页面自己的样式，保证"从任何页面进管理端，
+   导航栏都是同一条"，不会出现深色→浅色的跳变。
+   ============================================================ */
+
+:root {
+    --oj-paper: #f7f8fc;
+    --oj-surface: #ffffff;
+    --oj-ink: #171a31;
+    --oj-muted: #62667b;
+    --oj-line: #e5e7f0;
+    --oj-accent: #5741bd;
+    --oj-accent-dark: #45329e;
+    --oj-soft: #f0ecff;
+    --oj-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+/* ---------- 导航栏 ---------- */
+/* 同时覆盖 .navbar（普通页）与 .container .navbar（作答页/记录页），
+   两者原本都有自己的深色背景和高度，这里统一成同一条浅色导航。 */
+.navbar,
+.container .navbar {
+    display: flex !important;
+    align-items: center;
+    gap: 26px;
+    height: 64px;
+    padding: 0 32px !important;
+    background: var(--oj-surface) !important;
+    border-bottom: 1px solid var(--oj-line);
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    overflow: visible !important;
+}
+
+/* 品牌文字用伪元素画，避免改 13 个页面各自的导航栏结构 */
+.navbar::before {
+    content: "OnlineJudge";
+    font-size: 19px;
+    font-weight: 760;
+    letter-spacing: -0.6px;
+    color: var(--oj-ink);
+    white-space: nowrap;
+    margin-right: 14px;
+}
+
+.navbar a,
+.container .navbar a {
+    display: inline-flex !important;
+    align-items: center;
+    min-width: 0 !important;
+    width: auto !important;
+    height: 64px;
+    padding: 0 !important;
+    line-height: 64px !important;
+    font-size: 14px !important;
+    font-weight: 500;
+    color: var(--oj-muted) !important;
+    text-decoration: none;
+    position: relative;
+    white-space: nowrap;
+}
+
+.navbar a:hover,
+.container .navbar a:hover {
+    color: var(--oj-accent) !important;
+}
+
+.navbar a.current,
+.container .navbar a.current {
+    color: var(--oj-accent) !important;
+    font-weight: 700;
+}
+
+.navbar a.current::after,
+.container .navbar a.current::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--oj-accent);
+}
+
+/* 右侧"登录 / 用户名"按钮 */
+.navbar a.login,
+.container .navbar a.login,
+.navbar #login_entry,
+.container .navbar #login_entry {
+    margin-left: auto !important;
+    height: 36px !important;
+    line-height: 34px !important;
+    padding: 0 13px !important;
+    border: 1px solid var(--oj-line);
+    border-radius: 8px;
+    color: var(--oj-ink) !important;
+    font-weight: 650;
+    font-size: 14px !important;
+}
+
+.navbar a.login:hover,
+.container .navbar a.login:hover,
+.navbar #login_entry:hover {
+    border-color: #c6bdf0;
+    color: var(--oj-accent) !important;
+}
+
+/* navbar.js 注入的管理入口 */
+.navbar #admin_entry,
+.container .navbar #admin_entry {
+    color: var(--oj-accent) !important;
+}
+
+/* ---------- 通用控件 ---------- */
+.oj-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-weight: 650;
+    font-size: 14px;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.oj-btn-primary {
+    background: var(--oj-accent);
+    color: #fff;
+}
+
+.oj-btn-primary:hover {
+    background: var(--oj-accent-dark);
+}
+
+.oj-btn-secondary {
+    border-color: #d3c8f5;
+    background: #fbf9ff;
+    color: #4d3a9e;
+}
+
+.oj-btn-secondary:hover {
+    background: #fff;
+}
+
+/* 难度胶囊：题库列表、提交记录等多处复用 */
+.oj-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    line-height: 1.1;
+    border-radius: 5px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.oj-pill::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.oj-pill-easy { background: #e8f7ee; color: #226442; }
+.oj-pill-medium { background: #fff4db; color: #785013; }
+.oj-pill-hard { background: #fdecef; color: #9e324a; }
+.oj-pill-plain { background: #eeedf6; color: #565a73; }
+.oj-pill-plain::before { display: none; }
+
+/* ---------- 管理端子导航（导航栏之下的一条细栏） ---------- */
+.admin-tabs {
+    background: var(--oj-surface);
+    border-bottom: 1px solid var(--oj-line);
+}
+
+.admin-tabs-inner {
+    width: min(1200px, calc(100% - 64px));
+    margin-inline: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 22px;
+    min-height: 44px;
+    align-items: center;
+}
+
+.admin-tabs a {
+    color: var(--oj-muted);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 44px;
+    white-space: nowrap;
+}
+
+.admin-tabs a:hover { color: var(--oj-accent); }
+
+.admin-tabs a.current { color: var(--oj-accent); }

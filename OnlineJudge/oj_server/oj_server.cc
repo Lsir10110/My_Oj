@@ -163,8 +163,7 @@ int main()
         if (!require_admin(req, res, &admin))
             return;
         std::string html;
-        std::string hint = "欢迎，" + admin.username + "。当前是管理端第一期（P1 鉴权地基）："
-                           "路由守卫、角色校验和导航入口已就绪，题目管理会在后续阶段逐个接进来。";
+        std::string hint = "欢迎，" + admin.username + "。";
         if (!admin_ctrl.AdminPage("管理后台", hint, &html))
         {
             res.status = 500;

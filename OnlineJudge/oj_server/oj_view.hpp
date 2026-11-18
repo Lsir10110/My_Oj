@@ -49,6 +49,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "all_questions.html";
             ctemplate::TemplateDictionary root("all_questions");
+            root.SetValue("total", std::to_string(all.size()));
             for (auto &q : all)
             {
                 ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("question_list");

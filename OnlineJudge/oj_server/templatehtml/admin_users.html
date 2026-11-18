@@ -266,17 +266,24 @@
         .link-btn:hover { text-decoration: underline; }
         .link-danger { color: #b91c1c; }
     </style>
+    <!-- 全站统一外观：导航栏与通用控件（必须放在各页 style 之后，用来覆盖页面自有样式） -->
+    <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body>
     <div class="navbar">
+        <a href="/">首页</a>
         <a href="/all_questions">题库</a>
         <a href="/submissions">提交记录</a>
-        <a href="/admin" class="admin">管理后台</a>
-        <a href="/admin/problems" class="admin">题目管理</a>
-        <a href="/admin/users" class="admin">用户管理</a>
-        <a href="/admin/logs" class="admin">操作日志</a>
-        <a href="/me" class="login" id="login_entry">登录 / 注册</a>
+        <a class="login" id="login_entry" href="/login.html">登录</a>
+    </div>
+    <div class="admin-tabs">
+        <div class="admin-tabs-inner">
+            <a href="/admin">管理后台</a>
+            <a href="/admin/problems">题目管理</a>
+            <a href="/admin/users" class="current">用户管理</a>
+            <a href="/admin/logs">操作日志</a>
+        </div>
     </div>
 
     <div class="wrap">

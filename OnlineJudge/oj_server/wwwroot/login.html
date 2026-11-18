@@ -138,12 +138,16 @@
             text-decoration: none;
         }
     </style>
+    <!-- 全站统一外观：导航栏与通用控件（必须放在各页 style 之后，用来覆盖页面自有样式） -->
+    <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body>
     <div class="navbar">
         <a href="/">首页</a>
         <a href="/all_questions">题库</a>
+        <a href="/submissions">提交记录</a>
+        <a class="login" id="login_entry" href="/login.html">登录</a>
     </div>
     <div class="box">
         <h1>欢迎回来</h1>

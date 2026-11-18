@@ -30,6 +30,7 @@
 | S11a | 2026-11-14 | 提交表加判题状态（`state`/`judge_time`）、模型层加认领/回填/超时重置 | `test/queue_model_test.cc` 8 项 + 全量回归 59 项 | 完成 |
 | S11b | 2026-11-14 | 异步判题 worker + `OJ_ASYNC_JUDGE` 开关；`Judge` 支持"回填已有记录" | `test/async_regression.sh` 13 项（异步）+ 全量回归 59 项（同步） | 完成 |
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
+| 前端 | 2026-11-18 | 统一导航栏 + 首页/题库页按设计稿重做 + 管理子导航下移 | 异步 22 / 管理端 114 / 同步 60 | 完成 |
 | S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
 | P1 | 2026-11-18 | 管理端**鉴权地基**：角色现查库、`/admin` 路由守卫（401/403/200）、导航栏"管理"入口、占位页 | `test/admin_regression.sh` 21 项 + 异步 22 项 | 完成 |
 | P11 | 2026-11-18 | 用户列表分页（每页 50）+ 按状态筛选（全部/正常/已封禁） | admin 114 项 + 同步 60 项 + 异步 22 项 | 完成 |
@@ -2893,3 +2894,81 @@ bool ListUsers(const std::string &keyword, int status_filter, int page, int page
 - 用户量大时 `COUNT(*)` 会慢（InnoDB 全表扫），上量后应换成缓存计数或 `SQL_CALC_FOUND_ROWS`（后者也不快，最终还是缓存）；
 - 只能按用户名模糊 + 状态筛，不能按角色/注册时间筛（加了 index 也不难，等真有人用再说）；
 - 每页固定 50，不可配。
+
+---
+
+## 34. 前端改版：统一导航栏 + 首页 / 题库页按设计稿重做
+
+### 34.1 为什么要动
+
+两个问题攒到一起：
+
+1. **导航栏会"变脸"**：13 个页面各写一份 `.navbar`，其中 `login/register/one_question/submissions/submission`
+   是深色渐变（`linear-gradient(135deg,#0f172a,#1e293b)`），其余是浅色；管理子页还额外挂了
+   管理后台/题目管理/用户管理/操作日志 几个导航项。从题库点"管理"进去，视觉上像换了个站点。
+2. **首页和题库页还是脚手架样子**：默认蓝、卡片堆叠，和设计稿差距大。
+
+处理原则：**全站只保留一条导航栏**，管理端不再单独一套；页面内部的分区导航（管理后台/题目管理/用户管理/操作日志）
+下移成内容区上方的一条 `admin-tabs` 细栏，不动全局导航。
+
+### 34.2 做法
+
+**新增 `wwwroot/oj.css`（全站共用外观）**，在 13 个页面的 `</style>` 之后加载 —— 顺序很关键，
+放在各页自有样式之后才能覆盖：
+
+```html
+<link rel="stylesheet" href="/oj.css">
+```
+
+里面统一了：
+
+- 色板：`--oj-paper:#f7f8fc`、`--oj-ink:#171a31`、`--oj-muted:#62667b`、`--oj-line:#e5e7f0`、
+  `--oj-accent:#5741bd`、`--oj-soft:#f0ecff`；
+- 导航栏：白底、64px、下边框，`.navbar` 与 `.container .navbar` **两个选择器都写**（作答页/记录页
+  的 `.container .navbar` 特异度更高，只写 `.navbar` 覆盖不了）；深色渐变、`position:fixed`、
+  `box-shadow` 全部被覆盖掉；
+- 品牌文字用 `.navbar::before { content:"OnlineJudge" }` 画出来，**不用改 13 份导航栏结构**；
+- 管理入口 `#admin_entry`、登录按钮 `#login_entry` 统一成描边胶囊；
+- 通用控件：`.oj-btn`、`.oj-pill`（easy/medium/hard/plain），供新页面复用。
+
+**导航项统一为**：首页 / 题库 / 提交记录（+ 管理员多一个"管理"，由 `navbar.js` 注入）+ 右侧登录/用户名。
+占位的"竞赛/讨论/求职"（`href="#"`，点了没反应）全部删掉，页面里不再出现死链接。
+
+**`navbar.js` 三处改动**：
+
+1. `markCurrent()`：按 `location.pathname` 给当前页的链接加 `.current`（`/all_questions`、`/question/*`
+   都算"题库"，`/submission*` 算"提交记录"，`/admin*` 算"管理"）——这样 13 个模板不用各自写"current"；
+2. 管理入口注入改为带 `class="nav-admin"`，并补一次 `.current`；
+3. 下拉菜单配色换成新色板（`#e5e7f0` 边框、`#f0ecff` hover、`#5741bd` 文字）。
+
+### 34.3 首页与题库页
+
+- `wwwroot/index.html`：按设计稿重写 —— 渐变 hero（"从一道题开始练习" + 两个 CTA）、
+  右侧 #13 A+B 的代码示例卡片（示例输入 `2 3` / 预期输出 `5`）、下方"练习推荐"
+  （#13/#7/#12，难度 pill）+ "练习流程"三步。原有"欢迎来到我的OnlineJudge平台"这类模板文案去掉。
+- `templatehtml/all_questions.html`：按设计稿重写 —— hero（"题库"）、`board` 卡片内的
+  搜索框（`Ctrl/⌘ K` 聚焦）、难度筛选、题号升降序、题表（编号/题名/难度/箭头）、空态、底部计数。
+  数据仍由 ctemplate 的 `{{#question_list}}` 渲染，行上带 `data-id/data-title/data-level`，
+  搜索/筛选/排序全部在前端做（**不新增接口**）。
+- `oj_view.hpp` 的 `AllExpandHtml` 多设一个 `root.SetValue("total", std::to_string(all.size()))`，
+  用于"共 N 道"。
+
+### 34.4 管理后台
+
+- `oj_server.cc` 的 `/admin` 里原 hint 是写死的 P1 进度说明，改成 `"欢迎，" + admin.username + "。"`；
+- 5 个管理子页（`admin_problems/admin_problem_form/admin_cases/admin_users/admin_logs`）
+  的导航栏换成全站这一条，管理分区导航改成 `admin-tabs` 细栏（当前项 `.current`）。
+
+### 34.5 验证
+
+- `oj.css` 200；13 个页面都有 `<link rel="stylesheet" href="/oj.css">`；
+- `/`、`/all_questions`、`/question/1`、`/submissions` 全部 200；题库页 13 行、`data-level` 正常；
+- `/admin` 显示"欢迎，admin01。"，四个管理页都有 `admin-tabs`；
+- 回归：异步 **22/22**、管理端 **114/114**、同步 **60/60**（改模板后必须重启 oj_server，
+  ctemplate 按文件名缓存已解析模板）。
+
+### 34.6 遗留
+
+- 没有引入构建工具，`oj.css` 是手写单文件；页面级 CSS 仍内联在各模板里（和项目现有风格一致）；
+- 首页"练习推荐"是写死的三题，题库变了不会自动跟着变（要动态得加接口）；
+- 深色作答页（`one_question.html`）只统一了导航栏，编辑器区域仍是原来的深色主题，暂未改。
