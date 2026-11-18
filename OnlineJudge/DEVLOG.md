@@ -31,6 +31,7 @@
 | S11b | 2026-11-14 | 异步判题 worker + `OJ_ASYNC_JUDGE` 开关；`Judge` 支持"回填已有记录" | `test/async_regression.sh` 13 项（异步）+ 全量回归 59 项（同步） | 完成 |
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
 | S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
+| P1 | 2026-11-18 | 管理端**鉴权地基**：角色现查库、`/admin` 路由守卫（401/403/200）、导航栏"管理"入口、占位页 | `test/admin_regression.sh` 21 项 + 异步 22 项 | 完成 |
 
 ---
 
@@ -2064,3 +2065,97 @@ if (rc != 0) { *out_json = err; if (rc == -4) RecordSubmission(...); return; }
 用户角色 + 题目管理的阶段计划写在 [`PLAN_USER_ADMIN.md`](PLAN_USER_ADMIN.md)：权限模型、题目存储方案、
 六个阶段（P1 鉴权 → P2 只读列表 → P3 新增 → P4 编辑 → P5 下线 → P6 用例与审计）、安全清单和待拍板问题。
 计划阶段不写代码，等确认后再按 P1 开始。
+
+## 23. P1：管理端鉴权地基
+
+用户拍板了 D1–D6（题目元数据入库、题面纯文本、软删归档、手工 SQL 造管理员、审计写日志、导航栏入口），
+按计划 P1 先做**鉴权地基**——它最小，但后面每一个管理功能都要挂在它上面，错了就是全线漏洞。
+
+### 23.1 角色为什么不能信 JWT
+
+登录时 `payload["role"] = u.role` 写进了 token（`user_control.hpp:152`），`/me` 也一直直接返回它。
+看起来够用，但有个要命的问题：**token 有效期 2 小时**。管理员被降权后，只要他还拿着旧 token，
+就还能进管理后台两小时——撤权形同虚设。
+
+所以 `CheckAdmin()` 拿到 `sub` 之后**再查一次库**：
+
+```cpp
+// admin_control.hpp
+int CheckAdmin(const std::string &cookie, User *out) {
+    Json::Value payload;
+    if (!user_ctrl_->CheckToken(cookie, &payload)) return -1;   // 401 未登录/已注销
+    User u;
+    if (!user_ctrl_->GetUserById(uid, &u))       return -1;     // 人被删了，按未登录处理
+    if (u.role != 1 || u.status != 0)            return -2;     // 403 无权限/已停用
+    ...
+}
+```
+
+一次 SELECT，成本可以忽略（管理接口调用频率极低），换来"改库立刻生效"。回归里专门有一条验证它：
+把管理员 `role` 改成 0，**同一个 cookie** 立刻 403；改回来立刻 200。
+
+顺带把 `user.status` 也用起来了：以前这一列只是躺在表里，现在 `status != 0` 直接拒绝进管理端。
+
+### 23.2 401 和 403 必须分开
+
+- **401 未登录** → 前端可以引导去登录页
+- **403 已登录但不是管理员** → 跳登录页是错的（他已经登录了），要给一个"无权访问"的说明页
+
+同理，`/admin` 的守卫写成**每个 handler 的第一行**。导航栏那个"管理"链接只是"看不见"，
+直接敲 URL 一样会撞上守卫——前端隐藏永远不是权限。
+
+### 23.3 复用同一个 `UserControl`，别图省事 new 一个
+
+第一版写成了成员 `UserControl user_ctrl_;`，看起来更"自包含"，但 `UserControl` 内部有
+**注销黑名单**和**登录失败限流**两张内存表。自己 new 一个等于复制出第二套状态：
+用户在管理端拿一个已经注销的 token 过来，新实例的黑名单是空的，照样放行。
+
+所以 `AdminControl` 只持有指针 `UserControl *user_ctrl_`，由 `oj_server.cc` 把那个全局实例传进来。
+
+### 23.4 错误页故意不走 ctemplate
+
+401/403 两页用字符串拼出来的极简 HTML。理由：这两页恰恰要在**模板文件本身坏掉**的时候还能显示
+（S10-3 遇到过模板语法错导致 `GetTemplate` 返回 nullptr）。管理页 `admin.html` 则正常走模板。
+
+### 23.5 改动清单
+
+| 文件 | 改动 |
+| --- | --- |
+| `oj_server/user_model.hpp` | 新增 `SelectById(uint64_t, User*)` |
+| `oj_server/user_control.hpp` | 新增公开的 `GetUserById(id, &u)`（转调 `model_.SelectById`） |
+| `oj_server/admin_control.hpp` | **新增**：`CheckAdmin` 三级返回、`AdminPage` 渲染、`ErrorPage(401/403)` |
+| `oj_server/oj_view.hpp` | 新增 `AdminExpandHtml(title, hint, &html)`（带 GetTemplate 判空） |
+| `oj_server/oj_server.cc` | `admin_ctrl` 实例、`require_admin` 守卫、`/admin` 与 `/admin/problems` 占位页；`/me` 的 role 改成现查库 |
+| `oj_server/templatehtml/admin.html` | **新增**：管理端页面骨架（导航栏 + 卡片） |
+| `oj_server/wwwroot/navbar.js` | `/me` 返回 `role === 1` 时才在导航栏插入"管理"链接 |
+| `test/admin_regression.sh` | **新增**：身份矩阵 + 降权即时生效 + 页面文案 + `/me` 角色 |
+
+### 23.6 验证
+
+`./test/admin_regression.sh` → **PASS=21 FAIL=0**：
+
+```
+身份矩阵    /admin          匿名 401 · 普通 403 · 管理员 200
+            /admin/problems 匿名 401 · 普通 403 · 管理员 200
+公开路由    /question/1     匿名 200（不能被误伤）
+            POST /judge/1   匿名 401 · 普通 200
+角色现查库  降权后同一 token 立刻 403，恢复后立刻 200
+页面文案    管理员页有"管理后台"、403 页有"无权访问"、401 页有"请先登录"
+/me         管理员 role=1、普通用户 role=0
+```
+
+`./test/async_regression.sh` → **PASS=22 FAIL=0**（确认没碰坏判题/提交链路）。
+
+### 23.7 踩到的小坑
+
+- 测 `/judge/1` 时用 GET 得到 **404**，一度以为路由丢了：`/judge/(\d+)` 注册的是 **POST**，
+  路由方法不匹配时 httplib 直接 404，不是 405。测接口先确认方法。
+- 测试账号要用专门的 `admin01`，别把真实账号 `lsir` 的 role 改来改去；脚本 `trap EXIT` 里
+  兜底把 `admin01` 恢复成 role=1，避免中途失败后下次跑要先手工改库。
+
+### 23.8 遗留 & 下一步
+
+- 管理入口靠 `navbar.js` 注入，所有引用它的页面都会有；如果以后要做"只给管理员看的页面"再拆分。
+- P1 的 `/admin/problems` 只是占位页。**下一步 P2：题目元数据入库**（`dp/005_create_problem.sql` +
+  `problem_model.hpp` + `oj_model` 改查库），这是 D1 带来的新阶段，也是第一次动判题链路的输入，
+  要格外小心回归。

@@ -5,6 +5,7 @@
 #include <jsoncpp/json/json.h>
 #include "oj_control.hpp"
 #include "user_control.hpp"
+#include "admin_control.hpp"
 using namespace httplib;
 using namespace ns_control;
 using namespace ns_user_control;
@@ -23,6 +24,8 @@ int main()
     Server svr;
     Control ctrl;
     ctrl_ptr = &ctrl;
+    // 管理端：共用同一个 user_ctrl（注销黑名单/限流状态都在里面），不能自己 new 一个
+    ns_admin_control::AdminControl admin_ctrl(&user_ctrl);
 
     // 异步判题默认开启（S12）：提交入队立刻返回，后台 worker 判完回填。
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
@@ -123,9 +126,61 @@ int main()
                 Json::Value data;
                 data["id"] = payload["sub"];
                 data["username"] = payload["username"];
-                data["role"] = payload["role"];
+                // 角色现查库：JWT 里的 role 是签发时的快照，降权后要立刻生效
+                ns_user_model::User me;
+                if (user_ctrl.GetUserById(static_cast<uint64_t>(payload["sub"].asInt64()), &me))
+                    data["role"] = me.role;
+                else
+                    data["role"] = 0;
                 res.set_content(UserControl::MakeResp(0, "ok", data),
                                 "application/json;charset=utf-8"); });
+
+    // ---------- 管理端（P1：鉴权地基 + 占位页） ----------
+    // 每个管理路由的第一行都必须鉴权。前端只负责隐藏入口，服务端才是权限边界。
+    auto require_admin = [&admin_ctrl](const Request &req, Response &res,
+                                       ns_user_model::User *admin) -> bool
+    {
+        int rc = admin_ctrl.CheckAdmin(req.get_header_value("Cookie"), admin);
+        if (rc == 0)
+            return true;
+        // 401 未登录（去登录页）；403 已登录但无权限（给说明页，不跳转，避免误导）
+        res.status = (rc == -1) ? 401 : 403;
+        res.set_content(ns_admin_control::AdminControl::ErrorPage(res.status),
+                        "text/html;charset=utf-8");
+        return false;
+    };
+
+    svr.Get("/admin", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        std::string hint = "欢迎，" + admin.username + "。当前是管理端第一期（P1 鉴权地基）："
+                           "路由守卫、角色校验和导航入口已就绪，题目管理会在后续阶段逐个接进来。";
+        if (!admin_ctrl.AdminPage("管理后台", hint, &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get("/admin/problems", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        std::string hint = "题目管理尚未开放：计划先把题目元数据迁到数据库（P2），"
+                           "再依次接入列表、新增、编辑与下线。";
+        if (!admin_ctrl.AdminPage("题目管理", hint, &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
 
     // 判断题目(测试用例+compile_and_run)——需要登录态
     svr.Post(R"(/judge/(\d+))", [&ctrl](const Request &req, Response &res)

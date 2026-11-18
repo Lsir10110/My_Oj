@@ -73,6 +73,38 @@ namespace ns_user_model
             return 0;
         }
 
+        // 按 id 查询（管理鉴权用：角色必须现查库，不能信 JWT 里的快照）
+        bool SelectById(uint64_t id, User *out)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "SELECT id, username, password_hash, email, role, status, create_time "
+                "FROM user WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "按 id 查询用户失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row == nullptr)
+            {
+                mysql_free_result(res);
+                return false; // 用户不存在（比如注册后被删）
+            }
+            out->id = std::strtoull(row[0], nullptr, 10);
+            out->username = row[1] ? row[1] : "";
+            out->password_hash = row[2] ? row[2] : "";
+            out->email = row[3] ? row[3] : "";
+            out->role = row[4] ? std::atoi(row[4]) : 0;
+            out->status = row[5] ? std::atoi(row[5]) : 0;
+            out->create_time = row[6] ? row[6] : "";
+            mysql_free_result(res);
+            return true;
+        }
+
         // 按用户名查询。查到返回 true 并填充 out
         bool SelectByName(const std::string &username, User *out)
         {

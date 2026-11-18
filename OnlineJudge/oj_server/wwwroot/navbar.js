@@ -64,6 +64,12 @@
             $entry.text(shortName).attr('title', '当前用户：' + fullName)
                   .attr('href', 'javascript:void(0)');
 
+            // 管理员才在导航栏出现"管理"入口。
+            // 注意：这只是"看不见"，真正的权限在服务端 /admin/* 的守卫里。
+            if (data.data && Number(data.data.role) === 1) {
+                $('#login_entry').before('<a href="/admin" id="admin_entry">管理</a>');
+            }
+
             if (window.NAVBAR_QUIET) {
                 // 作答页：纯标识，不可点击
                 $entry.css('cursor', 'default')

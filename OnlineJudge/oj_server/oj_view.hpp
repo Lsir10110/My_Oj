@@ -98,6 +98,22 @@ namespace ns_view
             tpl->Expand(html, &root);
             return true;
         }
+        // 管理端占位页（P1）：只负责把标题/说明塞进模板，具体内容后续阶段再填
+        bool AdminExpandHtml(const std::string &title, const std::string &hint, std::string *html)
+        {
+            std::string src_html = template_path + "admin.html";
+            ctemplate::TemplateDictionary root("admin");
+            root.SetValue("title", HtmlEscape(title));
+            root.SetValue("hint", HtmlEscape(hint));
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
         // 单次提交详情页
         bool SubmissionExpandHtml(const ns_submission_model::Submission &s, std::string *html)
         {

@@ -193,6 +193,12 @@ namespace ns_user_control
             return true;
         }
 
+        // 按 id 取用户（给管理端鉴权用：角色/状态要现查库，不能信 JWT 里的旧快照）
+        bool GetUserById(uint64_t id, User *out)
+        {
+            return model_.SelectById(id, out);
+        }
+
         // 统一响应格式: {"code":0, "msg":"ok", "data":{...}}，code=0 表示业务成功
         static std::string MakeResp(int code, const std::string &msg, const Json::Value &data)
         {
