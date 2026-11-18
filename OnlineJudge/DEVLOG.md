@@ -3136,3 +3136,104 @@ tools: sha512-LSDVz84cb8h0gesexMc3rIqcPR7p2Fdyf4S/AjJJ7f7blmRG9pWNBi5AUIp5KNLJ+n
   后续要换新版 ACE 或接受现状；
 - 提交记录的分页是 `COUNT(*) + OFFSET`，记录量到十万级要改成"按 id 游标"翻页；
 - 题库页（13 题）仍是前端筛选，量级不大，暂不动。
+
+---
+
+## 37. 第 37 轮：编辑器定宽高 + ACE 升级到 1.43.2 + 时间戳时区修正
+
+### 37.1 编辑器不再支持拖动
+
+上一轮为了"宽度可调"加了 `resize: horizontal` + `ResizeObserver`，实际用起来是多余的：
+提交框本来就在固定宽度的卡片里，拖动只能把编辑器挤窄。这一轮全部删掉，回到：
+
+```css
+.editor-shell { padding: 12px; }
+#code, #code-fallback { display: block; width: 100%; height: 480px; }
+```
+
+高度仍是 480/380/320（桌面/窄屏/手机），宽度跟随列宽，**不提供任何拖动手柄**；
+JS 里只留 `window.addEventListener('resize', ...)` 让 ACE 跟随窗口重排。删掉的东西：
+`resize` 规则、`min-width/max-width`、`ResizeObserver` 分支、编辑器下方"可拖动调整宽度"的提示语。
+
+### 37.2 ACE 从 1.2.6 升到 1.43.2
+
+1.2.6 是 2015 年的版本，连 `worker-c_cpp.js` 都不提供（CDN 上 404），补全和语法检查都跑在主线程。
+换成 1.43.2 后仍走本地托管（`wwwroot/vendor/ace/`），只保留用得到的文件：
+
+| 文件 | 用途 |
+|---|---|
+| `ace.js` | 编辑器内核 |
+| `mode-c_cpp.js` | C/C++ 语法高亮 |
+| `theme-tomorrow.js` | 浅色主题 |
+| `ext-language_tools.js` | 补全 |
+| `ext-searchbox.js` | `Ctrl+F` 搜索框（新版默认不带，要单独引） |
+| `snippets/c_cpp.js` | 代码片段（`enableSnippets: true` 会去按需加载） |
+
+**踩坑**：升级后 jsdom 打开作答页报 `Could not load script: .../snippets/c_cpp.js`。
+ACE 的代码片段是按需加载的，`enableSnippets` 打开就必须有这个文件，否则控制台一直报错；
+把 `snippets/c_cpp.js` 一起放进 vendor 目录后干净了。
+
+验证（jsdom 真实加载页面，不只看语法）：
+
+- `ace.version === "1.43.2"`，`#code` 被 ACE 接管（元素带上 `ace_editor` 类），兜底 textarea 不出现；
+- 通过 `ace.edit('code')` 拿到同一实例，改内容后点"恢复初始代码"能还原 → 按钮绑定有效；
+- 页面无脚本错误；
+- 再把 ACE 整个拿掉跑一遍，兜底路径的 7 条断言仍全过。
+
+### 37.3 提交记录时间慢 8 小时
+
+现象：页面显示的提交时间比本地时间早 8 小时整。
+
+排查：
+
+```
+$ date                                        # 主机是 UTC
+2026-11-18 16:25:08 UTC
+$ mysql -e "select now(), @@session.time_zone"
+16:25:08   SYSTEM        # 也就是 UTC
+```
+
+主机和 MySQL 都在 UTC，而 `submission.create_time` 用的是 `CURRENT_TIMESTAMP` 默认值、
+`judge_time` 用 `NOW()`，写进库的就是 UTC 墙钟；页面又原样输出，东八区用户自然看到"慢 8 小时"。
+
+修法分两层：
+
+1. **代码层**：`db_conf.hpp` 新增
+
+   ```cpp
+   inline void ApplySessionTz(MYSQL *conn) { mysql_query(conn, "SET time_zone = '+08:00'"); }
+   ```
+
+   四个 model（user / submission / problem / admin_log）在 `mysql_real_connect` 成功后各调一次。
+   之后 `NOW()`、`CURRENT_TIMESTAMP`、`NOW() - INTERVAL n SECOND`（worker 的 `ResetStale`）
+   全都在同一时区里算，不会出现"自己写的时间比自己读的时间差 8 小时"。
+2. **数据层**：`dp/007_fix_timezone.sql` 把历史数据整体 +8 小时（`submission.create_time/judge_time`、
+   `admin_log.create_time`、`problem.create_time/update_time`）。
+
+**幂等**：直接 `UPDATE ... +8 HOUR` 重复执行会加两次，所以脚本用一张 `schema_migration`
+表记一次账：
+
+```sql
+UPDATE submission SET create_time = DATE_ADD(create_time, INTERVAL 8 HOUR) ...
+ WHERE NOT EXISTS (SELECT 1 FROM schema_migration WHERE name = '007_fix_timezone');
+INSERT IGNORE INTO schema_migration (name) VALUES ('007_fix_timezone');
+```
+
+顺带修了 `test/queue_model_test.cc`：它用 `mysql` 命令行改 `judge_time`，而命令行的会话时区是
+SYSTEM（UTC），和应用的 +08 差了 8 小时，"10 分钟前"会变成"8 小时前"。改成先
+`SET time_zone='+08:00'` 再 `UPDATE`。
+
+### 37.4 验证
+
+- 提交一次后 `select create_time, now()`：库里 `2026-11-19 00:27:29`，同一时刻 CLI 的 `now()` 是
+  `2026-11-18 16:27:29`，页面显示 `00:27`，与 `TZ=Asia/Shanghai date` 一致；
+- 回归：`queue_model_test` **8/8**、同步 `judge_regression.sh` **64/64**、
+  异步 `async_regression.sh` **22/22**、管理端 `admin_regression.sh` **114/114**；
+- ACE：jsdom 实测 1.43.2 正常初始化、无脚本错误，恢复按钮有效；去掉 ACE 后兜底路径仍通过。
+
+### 37.5 遗留
+
+- `time_zone='+08:00'` 是写死的偏移，没有处理夏令时（中国不用夏令时，暂时够用）；
+  真正做到多时区要存 UTC、在展示层按用户时区换算；
+- 数据库里历史 `admin_log`/`problem` 的时间已 +8，但若有外部工具直连 MySQL（会话为 UTC）
+  写入数据，仍会出现时区混用，后续可考虑把服务器 `time_zone` 在 my.cnf 里统一掉。

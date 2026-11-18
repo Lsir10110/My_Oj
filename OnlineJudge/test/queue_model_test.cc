@@ -103,7 +103,8 @@ int main()
         if (model.ClaimPending(&c2) && c2.id == static_cast<uint64_t>(id2))
             got2 = true;
     // 把 judge_time 改成 10 分钟前，模拟 worker 崩了
-    std::string sql = "mysql -uoj -poj123456 -D l_oj -e \"UPDATE submission SET judge_time=NOW()-INTERVAL 600 SECOND WHERE id=" +
+    // 注意：应用的连接把会话时区设成了 +08:00，这里也要对齐，否则“10 分钟前”会变成 8 小时前
+    std::string sql = "mysql -uoj -poj123456 -D l_oj -e \"SET time_zone='+08:00'; UPDATE submission SET judge_time=NOW()-INTERVAL 600 SECOND WHERE id=" +
                       std::to_string(id2) + "\" 2>/dev/null";
     system(sql.c_str());
     int reset = model.ResetStale(120);

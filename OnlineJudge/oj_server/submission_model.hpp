@@ -63,6 +63,7 @@ namespace ns_submission_model
                 LOG(FATAL) << "连接MySQL失败(submission): " << mysql_error(&mysql_) << "\n";
                 exit(1);
             }
+            ns_db::ApplySessionTz(&mysql_);
         }
         ~SubmissionModel()
         {

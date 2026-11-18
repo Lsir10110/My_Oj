@@ -8,9 +8,10 @@
 > 已提交：`68bf5c5` = S1–S6，`d6453a5` = S7，`d4ef8f0` = 提交约定，`9e28a5d` = S8，`1775f4c` = S9，`d2382d0` = S10-1，`de77a13` = S10-2，`f13437e` = S10-3，`30c84fd` = S10d，`5ae47aa` = S10c，`056a13a` = 改为 ojr run 启动，`38f5ede` = 部署路径权限。仓库根是 `/home/lsir/MyOnlineJudge`（`OnlineJudge` 是其子目录）。
 
 > **进度**：S0–S10、异步判题（默认开启）、管理端 P1–P7、判题机自动恢复、前端设计系统（第 34/35 节）均已完成；
-> 第 36 轮修好作答页「提交/恢复」按钮（ACE 的 SRI 校验失败导致脚本整段不执行）、编辑器改为固定高度 + 可横向拖动、
-> 提交记录改为服务端分页与筛选。`test/judge_regression.sh` 64 项、`test/admin_regression.sh` 114 项、
-> `test/async_regression.sh` 22 项全绿；改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)，前端风格见 [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)。
+> 第 36 轮修好作答页「提交/恢复」按钮（ACE 的 SRI 校验失败导致脚本整段不执行）、提交记录改为服务端分页与筛选；
+> 第 37 轮把编辑器改为宽高固定、ACE 升级到 1.43.2（本地托管）、修正时间戳慢 8 小时的时区问题。
+> `test/judge_regression.sh` 64 项、`test/admin_regression.sh` 114 项、`test/async_regression.sh` 22 项、
+> `test/queue_model_test` 8 项全绿；改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)，前端风格见 [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)。
 
 ---
 
