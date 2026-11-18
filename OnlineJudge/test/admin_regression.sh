@@ -508,6 +508,32 @@ else
     bad "库里没有 ACM 题目，跳过用例管理用例"
 fi
 
+echo "== 11. 判题机状态与自动恢复（P8）=="
+[ "$(code "" GET /admin/machines)" = "401" ] && ok "匿名看判题机状态被拒（401）" || bad "匿名看判题机状态没有 401"
+[ "$(code "$NORMAL_COOKIE" GET /admin/machines)" = "403" ] && ok "普通用户看判题机状态被拒（403）" || bad "普通用户看判题机状态没有 403"
+
+machines=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/machines")
+[ "$(printf '%s' "$machines" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("ok" if isinstance(d,list) and d else "empty")' 2>/dev/null)" = "ok" ] \
+    && ok "管理员能拿到判题机列表" || bad "判题机列表格式不对：$machines"
+[ "$(printf '%s' "$machines" | python3 -c 'import json,sys; print(sum(1 for m in json.load(sys.stdin) if m.get("online")))' 2>/dev/null)" -ge 1 ] \
+    && ok "至少一台判题机在线" || bad "没有在线判题机（判题会全部失败）"
+
+[ "$(code "" POST /admin/recovery)" = "401" ] && ok "匿名手动恢复被拒（401）" || bad "匿名手动恢复没有 401"
+[ "$(code "$NORMAL_COOKIE" POST /admin/recovery)" = "403" ] && ok "普通用户手动恢复被拒（403）" || bad "普通用户手动恢复没有 403"
+
+recovery=$(curl -s -m 10 -b "$ADMIN_COOKIE" -X POST "$OJ/admin/recovery" -d '')
+[ "$(printf '%s' "$recovery" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("ok"))' 2>/dev/null)" = "True" ] \
+    && ok "手动恢复返回 ok" || bad "手动恢复返回不对：$recovery"
+[ "$(printf '%s' "$recovery" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sum(1 for m in d.get("machines",[]) if m.get("online")))' 2>/dev/null)" -ge 1 ] \
+    && ok "恢复后仍有在线判题机" || bad "恢复后没有在线判题机"
+
+# 判题链路必须没被恢复逻辑弄坏：交一题第 13 题应当 AC
+if [ -n "$ACM_NUM" ]; then
+    [ "$(judge_verdict "$ACM_NUM")" = "AC" ] && ok "恢复逻辑接入后判题仍 AC" || bad "恢复逻辑接入后判题不是 AC"
+fi
+logs=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs")
+case "$logs" in *"recovery"*) ok "审计页记录了手动恢复";; *) bad "审计页没有 recovery 记录";; esac
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

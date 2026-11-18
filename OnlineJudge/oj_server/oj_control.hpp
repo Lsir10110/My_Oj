@@ -10,8 +10,10 @@
 #include <sstream>
 #include <thread>
 #include <chrono>
+#include <ctime>
 #include <atomic>
 #include <jsoncpp/json/json.h>
+#include "../comm/httplib.h"
 #include "../comm/Log.hpp"
 #include "../comm/Util.hpp"
 #include "oj_model.hpp"
@@ -119,7 +121,13 @@ namespace ns_control
             if (online_machines.size() == 0)
             {
                 mtx.unlock();
-                LOG(FATAL) << "后端主机已经全部离线\n";
+                // 全离线不再是致命的：恢复线程会周期探测，RequestBackend 也会立刻再探一次。
+                // 这里做节流，避免 worker 每 500ms 轮询时刷屏。
+                static std::atomic<time_t> last_warn(0);
+                time_t now = time(nullptr);
+                time_t prev = last_warn.load();
+                if (now - prev >= 10 && last_warn.compare_exchange_strong(prev, now))
+                    LOG(ERROR) << "后端主机已经全部离线，等待自动恢复\n";
                 return false;
             }
             *id = online_machines[0];
@@ -161,6 +169,72 @@ namespace ns_control
             mtx.unlock();
             LOG(INFO) << "全部主机重新上线！\n";
         }
+        // === 判题机自动恢复 ===
+        // 单台探活：GET /hello 返回 200 即认为存活（/hello 本来就不校验 token，恢复流程不能用业务接口探活）
+        static bool ProbeOne(const Machine &m)
+        {
+            httplib::Client cli(m.ip, m.port);
+            cli.set_connection_timeout(1, 0);
+            cli.set_read_timeout(2, 0);
+            auto res = cli.Get("/hello");
+            return res && res->status == 200;
+        }
+
+        // 探测所有离线机器，把活着的捞回在线列表，返回本次恢复的台数。
+        // 注意：网络探测不能持 mtx（会把 SmartChoice 一起堵死），所以"取名单 -> 探测 -> 回写"分三段。
+        int RecoverOffline()
+        {
+            std::lock_guard<std::mutex> probe_lock(probe_mtx); // 串行化：避免恢复线程与手动恢复同时探
+            std::vector<int> candidates;
+            {
+                std::lock_guard<std::mutex> lock(mtx);
+                candidates = offline_machines;
+            }
+            if (candidates.empty())
+                return 0;
+
+            std::vector<int> alive;
+            for (int id : candidates)
+            {
+                if (ProbeOne(machines[id]))
+                    alive.push_back(id);
+            }
+            if (alive.empty())
+                return 0;
+
+            std::lock_guard<std::mutex> lock(mtx);
+            int recovered = 0;
+            for (int id : alive)
+            {
+                auto iter = std::find(offline_machines.begin(), offline_machines.end(), id);
+                if (iter == offline_machines.end())
+                    continue; // 探测期间被别的路径改过
+                offline_machines.erase(iter);
+                machines[id].ResetLoad();
+                online_machines.push_back(id);
+                recovered++;
+                LOG(INFO) << "判题机 " << machines[id].ip << ":" << machines[id].port << " 探测存活，已重新上线\n";
+            }
+            return recovered;
+        }
+
+        // 给管理端看的状态快照
+        Json::Value Snapshot()
+        {
+            Json::Value arr(Json::arrayValue);
+            std::lock_guard<std::mutex> lock(mtx);
+            for (size_t i = 0; i < machines.size(); i++)
+            {
+                Json::Value m;
+                m["id"] = (int)i;
+                m["addr"] = machines[i].ip + ":" + std::to_string(machines[i].port);
+                m["online"] = std::find(online_machines.begin(), online_machines.end(), (int)i) != online_machines.end();
+                m["load"] = (Json::UInt64)machines[i].Load();
+                arr.append(m);
+            }
+            return arr;
+        }
+
         // for test
         void ShowMachines()
         {
@@ -188,6 +262,8 @@ namespace ns_control
         std::vector<int> offline_machines;
 
         std::mutex mtx;
+
+        std::mutex probe_mtx; // 串行化探活，避免多个恢复入口同时敲同一台机器
     };
     class Control
     {
@@ -198,9 +274,41 @@ namespace ns_control
         ~Control()
         {
         }
+        // 手动静默恢复（SIGQUIT）：不探测，直接把全部离线机器标回在线。
+        // 保留它是因为线上出问题时需要一个"我说了算"的开关；探测式的恢复见 RecoverJudgeMachines。
         void Recovery()
         {
             loadblance_.OnlineMachine();
+        }
+
+        // 探测式恢复：只把真正活着的机器捞回来，返回恢复台数
+        int RecoverJudgeMachines()
+        {
+            return loadblance_.RecoverOffline();
+        }
+
+        std::string JudgeMachineSnapshot()
+        {
+            Json::StreamWriterBuilder wb;
+            wb["emitUTF8"] = true;
+            wb["indentation"] = "";
+            return Json::writeString(wb, loadblance_.Snapshot());
+        }
+
+        // 后台恢复线程：每 5 秒扫一次离线机器，探活成功就拉回在线列表。
+        // 之前全离线后只能 kill -QUIT oj_server 才能恢复，判题会一直报"暂时不可用"。
+        void StartRecoveryLoop()
+        {
+            std::thread([this]() {
+                std::this_thread::sleep_for(std::chrono::seconds(5)); // 启动时先让判题机就位
+                while (true)
+                {
+                    int n = loadblance_.RecoverOffline();
+                    if (n > 0)
+                        LOG(INFO) << "自动恢复：" << n << " 台判题机重新上线\n";
+                    std::this_thread::sleep_for(std::chrono::seconds(5));
+                }
+            }).detach();
         }
         // 管理端改完题库后调用：把题目缓存整张换新（P4 新增题目、后续编辑/下线都要用）
         bool ReloadQuestions()
@@ -604,6 +712,12 @@ namespace ns_control
                 Machine *m = nullptr;
                 if (!loadblance_.SmartChoice(&id, &m))
                 {
+                    // 可能是"刚临时抖动、探测线程还没跑到"：立刻手动探一轮再重试。
+                    if (loadblance_.RecoverOffline() > 0)
+                    {
+                        LOG(INFO) << "提交时发现离线判题机已恢复，重试\n";
+                        continue;
+                    }
                     LOG(ERROR) << "没有在线的判题机\n";
                     return false;
                 }

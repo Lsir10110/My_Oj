@@ -32,6 +32,7 @@
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
 | S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
 | P1 | 2026-11-18 | 管理端**鉴权地基**：角色现查库、`/admin` 路由守卫（401/403/200）、导航栏"管理"入口、占位页 | `test/admin_regression.sh` 21 项 + 异步 22 项 | 完成 |
+| P8 | 2026-11-18 | 判题机自动恢复：探活线程每 5 秒把离线的捞回在线；提交时全离线先探一轮；`/admin/machines`、`/admin/recovery` | admin 91 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P7 | 2026-11-18 | 用例管理（ACM 逐组增改删，保持 1..N 连续）+ 管理操作审计（`admin_log` 表 + `/admin/logs`） | admin 81 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P6 | 2026-11-18 | 下线与归档：status=1 + 目录移到 `_deleted/<题号>-<时间戳>/` + 恢复；顺带修 `/question` 空 body 200 | admin 68 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P5 | 2026-11-18 | 编辑题目：表单复用 + 原子写 + 语法检查 + 模式切换（func↔acm）的连带清理 | admin 54 项 + 同步 60 项 + 异步 22 项 | 完成 |
@@ -2657,3 +2658,82 @@ CREATE TABLE admin_log (
 - 用例不能单独"调换顺序"（要换就改内容，或用 P5 的整段文本编辑）；
 - 审计日志没有筛选/分页（超过 100 条就看不到更早的）；
 - 没有"谁登录失败过"这类安全事件日志（目前只记管理写操作）。
+
+## 30. P8：判题机自动恢复
+
+### 30.1 之前为什么"只能 kill -QUIT"
+
+摘除逻辑在 `RequestBackend`：`httplib` 请求失败 → `DecLoad()` + `OfflineMachine(id)`。这没错，错的是**没有回来的路**：
+
+- 唯一的恢复入口是 `signal(SIGQUIT, Recovery)` → `OnlineMachine()`，要人工 `kill -QUIT $(pgrep -x oj_server)`；
+- 而且 `OnlineMachine()` 是**无条件全量上线**，不考虑机器到底活没活；
+- 两台都离线后，`SmartChoice` 直接 `LOG(FATAL)` 返回 false，worker 每 500ms 轮询一次就刷一行 FATAL。
+
+结果就是：判题机抖动一次、两分钟后恢复，而 oj_server 仍然认为它们全死，所有提交返回 `SE/-2`，直到有人手动 kill。
+
+### 30.2 三层恢复
+
+| 层 | 触发时机 | 行为 |
+| --- | --- | --- |
+| 提交时兜底 | `SmartChoice` 说"没机器"时 | 立刻 `RecoverOffline()` 探一轮，有活的就 `continue` 重试（不再直接返回 -2） |
+| 后台线程 | 每 5 秒 | `RecoverOffline()` 扫全部离线机器，探活成功的拉回在线列表 |
+| 手动 | `POST /admin/recovery` | 立刻探一轮并返回结果；写审计日志 |
+
+另外 `SIGQUIT` 的无条件全量上线**保留**：线上真出问题时，需要一个"我说了算"的开关，探测也可能被网络策略骗过去。
+
+### 30.3 探活为什么用 `/hello` 而不是判题接口
+
+`/hello` 不校验 token、不碰题库、不编译，纯 `GET` 拿 200 就是"进程活着且能收请求"。用它探活还有两个好处：
+- 不会因为对方 token 配错而把"配置问题"误判成"机器死了"（那种情况应该报 401 让日志炸出来）；
+- 探测开销可以做到毫秒级，5 秒一次完全无感。
+
+### 30.4 锁的边界：网络请求不能持锁
+
+`RecoverOffline()` 分三段：
+
+```
+持 mtx 取 offline_machines 快照 → 释放 → 逐台 HTTP 探活（每台 1s 超时）→ 持 mtx 回写
+```
+
+如果整个探测过程持 `mtx`，`SmartChoice` 会被一起堵住——判题线程在一次 2 秒超时的探测里对所有请求说"没有在线机器"。
+另外单独加了 `probe_mtx` 串行化探测，避免后台线程和手动恢复同时敲同一台机器。
+
+### 30.5 `SmartChoice` 的日志节流
+
+全离线从 `LOG(FATAL)` 改成 `LOG(ERROR)`，并用 `std::atomic<time_t>` + `compare_exchange_strong` 做 10 秒节流：
+
+```cpp
+static std::atomic<time_t> last_warn(0);
+time_t now = time(nullptr), prev = last_warn.load();
+if (now - prev >= 10 && last_warn.compare_exchange_strong(prev, now))
+    LOG(ERROR) << "后端主机已经全部离线，等待自动恢复\n";
+```
+
+`compare_exchange` 保证并发提交时也只有一个线程打日志，其余直接过。
+
+### 30.6 新的运维接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/admin/machines` | 只读快照：`[{id, addr, online, load}]` |
+| POST | `/admin/recovery` | 立刻探一轮，返回 `{ok, recovered, machines}` |
+
+两个都走管理员守卫（匿名 401 / 普通用户 403），手动恢复还会写一条 `action=recovery` 的审计。
+
+### 30.7 验证（本机真实场景：8081 活、8082 死）
+
+| 步骤 | 结果 |
+| --- | --- |
+| 并发两个请求，让 8082 被选中 | 失败 → 摘除；`/admin/machines` 显示 8082 `online=false`，请求仍成功 |
+| 起一个只回 `/hello` 200 的假服务到 8082，**不手动触发** | 7 秒内 `/admin/machines` 显示 8082 `online=true`，日志出现"探测存活，已重新上线" |
+| 把 conf 临时改成只有一台死机器 8099，提交 | 记录的 `verdict=SE,status=-2`（异步下由 worker 兜底回填） |
+| 死机器恢复后 `POST /admin/recovery` | `{"ok":true,"recovered":1,...}` |
+| 全离线时日志 | 只有一行"等待自动恢复"，不再刷 FATAL |
+
+回归：`admin_regression.sh` 第 11 节 10 条 → **91/91**；同步 **60/60**；异步 **22/22**。
+
+### 30.8 遗留
+
+- 探活只看 `/hello`，不校验 token 是否配对（配错仍要等判题请求报 401 才知道）；
+- 没有"摘除次数/上次失败原因"的记录（机器反复抖动时不好定位）；
+- 恢复线程固定 5 秒，没有指数退避——判题机长期宕机时会一直每 5 秒探一次（开销很小，但没有上限）。

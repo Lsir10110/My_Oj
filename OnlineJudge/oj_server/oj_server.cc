@@ -31,6 +31,8 @@ int main()
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
     const char *async_env = getenv("OJ_ASYNC_JUDGE");
     const bool async_off = (async_env != nullptr && std::string(async_env) == "0");
+    ctrl.StartRecoveryLoop();
+
     if (!async_off)
     {
         ctrl.EnableAsyncJudge();
@@ -268,6 +270,34 @@ int main()
         }
         admin_ctrl.Audit(admin, "case_delete", number + "#" + std::to_string(idx), "删除用例", req.remote_addr);
         res.set_redirect("/admin/problems/" + number + "/cases"); });
+
+    // 只读：判题机当前状态（不触发探测），用于确认自动恢复线程是否把它捞回来了
+    svr.Get("/admin/machines", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        res.set_content(ctrl.JudgeMachineSnapshot(), "application/json;charset=utf-8"); });
+
+    // 判题机状态与手动恢复：恢复线程每 5 秒自动探测，这里给运维一个"立刻探一轮"的入口
+    svr.Post("/admin/recovery", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        int n = ctrl.RecoverJudgeMachines();
+        admin_ctrl.Audit(admin, "recovery", "judge_machines", "手动触发判题机恢复，恢复 " + std::to_string(n) + " 台", req.remote_addr);
+        Json::Value out;
+        out["ok"] = true;
+        out["recovered"] = n;
+        Json::Value machines;
+        Json::Reader reader;
+        reader.parse(ctrl.JudgeMachineSnapshot(), machines);
+        out["machines"] = machines;
+        Json::StreamWriterBuilder wb;
+        wb["emitUTF8"] = true;
+        wb["indentation"] = "";
+        res.set_content(Json::writeString(wb, out), "application/json;charset=utf-8"); });
 
     // P7：审计日志页面
     svr.Get("/admin/logs", [&](const Request &req, Response &res)
