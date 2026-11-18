@@ -36,6 +36,7 @@ TMPD="/tmp/oj_regress_payload"
 PASS=0
 FAIL=0
 
+pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
 ok()   { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
 bad()  { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 
@@ -150,6 +151,21 @@ w("acm_ws.json", "#include <iostream>\nusing namespace std;\n"
 PY
 
 # ---------- 3. 判题结果矩阵 ----------
+# 本脚本断言的是"提交一次、立刻拿到结论"的同步链路（包括"判题机全下线时 10ms 内快速失败"这类
+# 时序断言）。异步模式下 /judge 一律先返回 PENDING，这些断言没有意义，所以先探一下模式，
+# 不对劲就明确停下来，而不是让 20 多条断言报出看不懂的 SE|-2。
+echo "== 1.5 判题模式探测 =="
+probe=$(curl -s -m 20 -X POST "$OJ/judge/1" -b "$COOKIE" \
+             -H 'Content-Type: application/json' --data-binary "@$TMPD/ac.json")
+if [ "$(printf '%s' "$probe" | pick verdict)" = "PENDING" ]; then
+    echo "  [STOP] 当前 oj_server 运行在异步模式（现在是默认）。"
+    echo "         本脚本测的是同步链路，请这样重启后再跑："
+    echo "           OJ_ASYNC_JUDGE=0 ./oj_server"
+    echo "         异步模式请跑：./test/async_regression.sh"
+    exit 1
+fi
+ok "当前是同步模式（verdict=$(printf '%s' "$probe" | pick verdict)）"
+
 echo "== 2. 判题结果矩阵 =="
 before=$(sql "select count(*) from submission")
 check "正常提交"      1 "$TMPD/ac.json"  AC  0
@@ -565,7 +581,6 @@ sandbox_post() {
     curl -s -m 20 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \
          -H "X-Judge-Token: $TOKEN" -d "$1"
 }
-pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
 # 用 python 生成请求体，免得手写 JSON 转义（代码里全是引号和换行）
 mkjson() { python3 -c 'import json,sys; print(json.dumps({"code":sys.argv[1],"input":"","cpu_limit":1,"mem_limit":30000}))' "$1"; }
 

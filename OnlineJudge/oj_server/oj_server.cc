@@ -24,14 +24,19 @@ int main()
     Control ctrl;
     ctrl_ptr = &ctrl;
 
-    // S11b：异步判题开关。默认关闭——打开后 /judge 只入队就返回，
-    // 由后台 worker 消费；关着的时候行为和以前完全一样。
+    // 异步判题默认开启（S12）：提交入队立刻返回，后台 worker 判完回填。
+    // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
     const char *async_env = getenv("OJ_ASYNC_JUDGE");
-    if (async_env != nullptr && std::string(async_env) == "1")
+    const bool async_off = (async_env != nullptr && std::string(async_env) == "0");
+    if (!async_off)
     {
         ctrl.EnableAsyncJudge();
         ctrl.StartWorker();
-        LOG(INFO) << "异步判题已开启（OJ_ASYNC_JUDGE=1），后台 worker 已启动\n";
+        LOG(INFO) << "异步判题已开启（默认），后台 worker 已启动\n";
+    }
+    else
+    {
+        LOG(INFO) << "异步判题已关闭（OJ_ASYNC_JUDGE=0），走同步判题\n";
     }
 
     // 静态资源（wwwroot 下放 index.html / login.html / register.html）

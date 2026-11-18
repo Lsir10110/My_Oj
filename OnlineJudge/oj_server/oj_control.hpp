@@ -333,33 +333,50 @@ namespace ns_control
         }
         // existing_id >= 0 时表示"这条记录已经在库里了"（S11b 的 worker 认领来的），
         // 判完只 UPDATE 不 INSERT；默认 -1 保持原来的同步语义。
-        void Judge(uint64_t user_id, const std::string &number, const std::string in_json, std::string *out_json,
-                   long long existing_id = -1)
+        // 同步/异步两条路共用的请求校验（S12 去重）：
+        //   题目存在 -> 有 code 字段 -> 代码不超过 64KB
+        // 返回值：0 通过；-1 / -4 失败，错误 JSON 已经写进 err_json。
+        // q/code 在通过时带出题目和用户代码，失败时也可能部分有效（-4 时 q 和 code 是好的），
+        // 调用方要用它们记录"代码过长"那条 CE。
+        int ValidateJudgeRequest(const std::string &number, const std::string &in_json,
+                                 Question *q, std::string *code, std::string *input,
+                                 std::string *err_json)
         {
-            // 0. 题目必须存在：否则 q.tail 为空，会把一份"没有任何测试"的代码当成正常题目判
-            Question q;
-            if (!model_.GetOneQuestion(number, &q))
+            if (!model_.GetOneQuestion(number, q))
             {
-                *out_json = MakeJudgeError(-1, "题目 " + number + " 不存在");
-                LOG(WARNING) << "判题失败：题目 " << number << " 不存在\n";
-                return;
+                *err_json = MakeJudgeError(-1, "题目 " + number + " 不存在");
+                return -1;
             }
-
-            // 1. 反序列化请求，取出用户代码
             Json::Reader reader;
             Json::Value in_value;
             if (!reader.parse(in_json, in_value) || !in_value.isMember("code"))
             {
-                *out_json = MakeJudgeError(-1, "请求格式错误：缺少 code 字段");
-                LOG(WARNING) << "判题失败：请求体缺少 code 字段\n";
-                return;
+                *err_json = MakeJudgeError(-1, "请求格式错误：缺少 code 字段");
+                return -1;
             }
-            std::string code = in_value["code"].asString();
-            // 3. 代码大小先自己挡一道：超了就没必要发给判题机（后端同样有限制，这里是双保险）
-            if (code.size() > kMaxCodeBytes)
+            *code = in_value["code"].asString();
+            *input = in_value["input"].asString();
+            if (code->size() > kMaxCodeBytes)
             {
-                *out_json = MakeResult(-4, "CE", "提交的代码过长（上限 64KB）", "", "");
-                RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+                *err_json = MakeResult(-4, "CE", "提交的代码过长（上限 64KB）", "", "");
+                return -4;
+            }
+            return 0;
+        }
+
+        void Judge(uint64_t user_id, const std::string &number, const std::string in_json, std::string *out_json,
+                   long long existing_id = -1)
+        {
+            // 0~1. 题目存在 / 请求合法 / 代码不超限（与异步路径共用同一份校验）
+            Question q;
+            std::string code, input, err;
+            int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &err);
+            if (rc != 0)
+            {
+                *out_json = err;
+                if (rc == -4) // 代码过长也要留一条记录，用户在提交记录里能看到为什么被拒
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+                LOG(WARNING) << "判题失败：" << err << "\n";
                 return;
             }
 
@@ -373,7 +390,7 @@ namespace ns_control
             // 3. 函数式：尾部拼上 tail.cpp 里的测试，交给后端跑一次
             Json::Value compile_value;
             compile_value["code"] = code + "\n" + q.tail;
-            compile_value["input"] = in_value["input"].asString();
+            compile_value["input"] = input;
             compile_value["cpu_limit"] = q.cpu_limit;
             compile_value["mem_limit"] = q.mem_limit;
 
@@ -404,25 +421,14 @@ namespace ns_control
                         const std::string in_json, std::string *out_json)
         {
             Question q;
-            if (!model_.GetOneQuestion(number, &q))
+            std::string code, input, err;
+            int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &err);
+            if (rc != 0)
             {
-                *out_json = MakeJudgeError(-1, "题目 " + number + " 不存在");
-                LOG(WARNING) << "判题失败：题目 " << number << " 不存在\n";
-                return;
-            }
-            Json::Reader reader;
-            Json::Value in_value;
-            if (!reader.parse(in_json, in_value) || !in_value.isMember("code"))
-            {
-                *out_json = MakeJudgeError(-1, "请求格式错误：缺少 code 字段");
-                LOG(WARNING) << "判题失败：请求体缺少 code 字段\n";
-                return;
-            }
-            std::string code = in_value["code"].asString();
-            if (code.size() > kMaxCodeBytes)
-            {
-                *out_json = MakeResult(-4, "CE", "提交的代码过长（上限 64KB）", "", "");
-                RecordSubmission(user_id, number, code, q, *out_json);
+                *out_json = err;
+                if (rc == -4) // 代码过长不排队，直接记一条 CE 返回
+                    RecordSubmission(user_id, number, code, q, *out_json);
+                LOG(WARNING) << "提交入队失败：" << err << "\n";
                 return;
             }
 

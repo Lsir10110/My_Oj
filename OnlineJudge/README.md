@@ -12,7 +12,7 @@
 - **判题**：编译错误、答案错误、超时、内存超限、运行错误、系统错误六类结论；CPU 时间与峰值内存度量
 - **提交记录**：每次提交落库，支持列表页 `/submissions` 与详情页 `/submission/{id}`（代码、输出、耗时内存）
 - **用户系统**：注册 / 登录 / 注销，PBKDF2 密码哈希 + JWT 会话 + 接口限流
-- **异步判题**（可选）：提交先入队立刻返回，后台 worker 消费，前端轮询进度
+- **异步判题**（默认开启）：提交先入队立刻返回（约 15ms），后台 worker 判完回填，前端轮询进度
 - **多判题机**：最小负载选择、故障摘除与恢复、共享 token 鉴权
 - **运行沙箱**：独立用户身份运行用户代码、关闭继承 fd、切换工作目录、`umask` 收紧、`RLIMIT_CPU/AS/FSIZE`
 
@@ -131,7 +131,7 @@ cd oj_server && ./oj_server        # 监听 8080
 | 配置 | 位置 | 作用 |
 | --- | --- | --- |
 | `OJ_JUDGE_TOKEN` / `conf/judge_token` | 环境变量 / 两侧各自的文件 | 判题机共享口令，配了才校验；空 = 单机开发模式不校验 |
-| `OJ_ASYNC_JUDGE` | 环境变量，`1` 开启 | 异步判题：提交入队立刻返回，后台 worker 判完回填 |
+| `OJ_ASYNC_JUDGE` | 环境变量，`0` 关闭 | 异步判题默认开启；设成 `0` 退回同步判题（排查链路时用） |
 | `OJ_MAX_CONCURRENT` | 环境变量，默认 `4` | 单台判题机的并发上限，超了返回「判题机繁忙」 |
 | 题库列表 | `oj_server/questions/questions.list` | 每行 `题号 标题 难度 时间限制 内存限制 [模式]`，第 6 列 `acm` 表示 ACM 模式 |
 | 题目内容 | `oj_server/questions/{题号}/` | `desc.txt` 描述、`header.cpp` 初始模板、`tail.cpp` 测试；ACM 题用 `cases/N.in`、`cases/N.out` |
@@ -155,10 +155,11 @@ cd oj_server && ./oj_server        # 监听 8080
 
 ```bash
 # 同步模式回归：判题矩阵、落库、列表页、详情页、XSS、stdin、批量接口、ACM、耗时内存、上限、沙箱
-./test/judge_regression.sh            # 59 项
+# 同步链路回归（需要 OJ_ASYNC_JUDGE=0 重启 oj_server，脚本会自己探测并提示）
+./test/judge_regression.sh            # 60 项
 ./test/judge_regression.sh --offline  # 额外测「判题机全部下线」（需要能重启判题机）
 
-# 异步模式回归（先用 OJ_ASYNC_JUDGE=1 起 oj_server）
+# 异步模式回归（默认形态，直接跑）
 ./test/async_regression.sh            # 22 项：入队、排队、回填、轮询接口、"判题中"页面
 
 # 数据层单测（提交队列）
@@ -190,9 +191,9 @@ OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regres
 
 - 已完成：判题链路清障、结果规范化、提交落库、列表/详情页、stdin 通路、ACM 模式、一次编译多组运行、
   时间内存度量、请求/代码/输出/并发四道上限、判题机 token、子进程沙箱与专用用户部署、
-  异步判题（数据层 + worker + 前端轮询）。
-- 待做：管理接口（判题机健康/恢复）、Landlock/seccomp 文件级白名单、题目管理与标签。
-  详见 [`ROADMAP.md`](ROADMAP.md)。
+  异步判题（数据层 + worker + 前端轮询），并已**默认开启**。
+- 待做：用户角色与题目管理（计划见 [`PLAN_USER_ADMIN.md`](PLAN_USER_ADMIN.md)）、
+  管理接口（判题机健康/恢复）、Landlock/seccomp 文件级白名单。详见 [`ROADMAP.md`](ROADMAP.md)。
 
 ## 文档
 

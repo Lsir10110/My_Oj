@@ -30,6 +30,7 @@
 | S11a | 2026-11-14 | 提交表加判题状态（`state`/`judge_time`）、模型层加认领/回填/超时重置 | `test/queue_model_test.cc` 8 项 + 全量回归 59 项 | 完成 |
 | S11b | 2026-11-14 | 异步判题 worker + `OJ_ASYNC_JUDGE` 开关；`Judge` 支持"回填已有记录" | `test/async_regression.sh` 13 项（异步）+ 全量回归 59 项（同步） | 完成 |
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
+| S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
 
 ---
 
@@ -1983,3 +1984,83 @@ C++ 侧做，比在模板里写判断干净。
 
 写的时候特意把**每个命令都对着仓库核过**（Makefile 依赖、`dp/` 下四个脚本的顺序、环境变量名、
 测试脚本的参数），避免出现"文档说能跑、实际跑不起来"的情况。
+
+## 22. S12：异步判题转正 + 去掉重复的校验
+
+S11 做完时异步是"功能可用但默认关闭"。这一节把它变成默认形态，并顺手清理同步/异步之间重复的代码。
+
+### 22.1 语义反转：`OJ_ASYNC_JUDGE=0` 才是"关"
+
+```cpp
+const char *async_env = getenv("OJ_ASYNC_JUDGE");
+const bool async_off = (async_env != nullptr && std::string(async_env) == "0");
+if (!async_off) { ctrl.EnableAsyncJudge(); ctrl.StartWorker(); }
+```
+
+为什么保留同步模式而不是直接删掉：
+
+1. 同步链路是**排查判题问题的基准**。异步出问题时，`OJ_ASYNC_JUDGE=0` 起一个同步实例，能把
+   "判题本身错"和"队列/worker 错"立刻分开——这个能力在线上非常值钱。
+2. 回归脚本 `judge_regression.sh` 的 60 条断言里有一批**时序断言**（"判题机全下线时 10ms 内快速失败"、
+   "提交后 1.1s 出结果"）。异步模式下 `/judge` 一律先返回 `PENDING`，这些断言天然不成立——它们描述的
+   就是同步语义，删掉同步等于把这类覆盖一起删了。
+
+代价是两条代码路径都要维护，所以下一节把重复部分消掉。
+
+### 22.2 去重：把"提交校验"抽成一份
+
+同步的 `Judge()` 和异步的 `JudgeAsync()` 前 30 行几乎一模一样：查题目、解析 JSON、取 code、挡 64KB。
+抽成一个成员函数：
+
+```cpp
+int ValidateJudgeRequest(const std::string &number, const std::string &in_json,
+                         Question *q, std::string *code, std::string *input,
+                         std::string *err_json);
+// 返回 0 通过；-1 题目不存在/缺 code；-4 代码超长（此时 q/code 有效，调用方要记一条 CE）
+```
+
+两边都变成：
+
+```cpp
+Question q; std::string code, input, err;
+int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &err);
+if (rc != 0) { *out_json = err; if (rc == -4) RecordSubmission(...); return; }
+```
+
+**踩到的坑**：一开始写成 `static` 函数，想直接 `model_.GetOneQuestion()` —— 静态成员函数碰不到实例成员，
+编译不过；中途还试过套一层 `q_model_get()` 成员函数给它用，等于绕了一圈。最后就是老老实实写成
+普通成员函数。`-4` 分支特意保留在调用方，因为"代码过长"也要落一条 CE 记录，而落库需要 `user_id`。
+
+净效果：删掉约 40 行重复代码，两条路径的校验规则**以后不可能再漂移**（改一处两边都变）。
+
+### 22.3 回归脚本加模式探测（顺手抓到一个真 bug）
+
+`judge_regression.sh` 现在开头会先提交一次，看是不是 `PENDING`：
+
+```
+[STOP] 当前 oj_server 运行在异步模式（现在是默认）。
+       本脚本测的是同步链路，请这样重启后再跑：
+         OJ_ASYNC_JUDGE=0 ./oj_server
+       异步模式请跑：./test/async_regression.sh
+```
+
+以前没有这个探测，异步模式下跑它会出现 20 条看不懂的 `SE|-2`，很容易被误判成"判题坏了"。
+
+写这个探测时抓到一个真 bug：`pick()` 这个 JSON 取值函数原来**只定义在第 14 节里**，前面几节用不到所以
+一直没暴露；探测放在第 1.5 节，直接 `pick: command not found`，而 `$(...)` 拿到空串 → 探测永远认为
+"不是异步" → 静默失效。修法是把 `pick()` 提到脚本头部的公共函数区、删掉第 14 节的重复定义。
+
+这条经验值得记住：**shell 里 `$(不存在的命令)` 不报错、只返回空串**，凡是"探测/守卫"类的逻辑，
+都要保证取值为空时走"失败"分支，而不是"通过"分支。
+
+### 22.4 结果
+
+- 默认（异步）：`./test/async_regression.sh` → **PASS=22 FAIL=0**
+- 同步：`OJ_ASYNC_JUDGE=0` 重启后 `./test/judge_regression.sh` → **PASS=60 FAIL=0**（比之前多的一条就是模式探测）
+- README 里的特性、配置表、测试命令同步更新
+
+### 22.5 下一步
+
+用户角色 + 题目管理的阶段计划写在 [`PLAN_USER_ADMIN.md`](PLAN_USER_ADMIN.md)：权限模型、题目存储方案、
+六个阶段（P1 鉴权 → P2 只读列表 → P3 新增 → P4 编辑 → P5 下线 → P6 用例与审计）、安全清单和待拍板问题。
+计划阶段不写代码，等确认后再按 P1 开始。
