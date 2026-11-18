@@ -195,6 +195,95 @@ int main()
         res.status = ok ? 200 : 500;
         res.set_content(ok ? "{\"ok\":true}" : "{\"ok\":false}", "application/json;charset=utf-8"); });
 
+    // P7：ACM 用例管理（列表）
+    svr.Get(R"(/admin/problems/(\d+)/cases)", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.CasesPage(req.matches[1], "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    // P7：新增一组用例
+    svr.Post(R"(/admin/problems/(\d+)/cases/add)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::string err;
+        if (!admin_ctrl.AddCase(number, req.get_param_value("input"), req.get_param_value("output"), &err))
+        {
+            std::string html;
+            admin_ctrl.CasesPage(number, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "case_add", number, "新增一组用例", req.remote_addr);
+        res.set_redirect("/admin/problems/" + number + "/cases"); });
+
+    // P7：修改某一组用例
+    svr.Post(R"(/admin/problems/(\d+)/cases/(\d+)/update)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        int idx = std::atoi(req.matches[2].str().c_str());
+        std::string err;
+        if (!admin_ctrl.UpdateCase(number, idx, req.get_param_value("input"), req.get_param_value("output"), &err))
+        {
+            std::string html;
+            admin_ctrl.CasesPage(number, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "case_update", number + "#" + std::to_string(idx), "修改用例", req.remote_addr);
+        res.set_redirect("/admin/problems/" + number + "/cases"); });
+
+    // P7：删除某一组用例（后面的往前补位，保持 1..N 连续）
+    svr.Post(R"(/admin/problems/(\d+)/cases/(\d+)/delete)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        int idx = std::atoi(req.matches[2].str().c_str());
+        std::string err;
+        if (!admin_ctrl.DeleteCase(number, idx, &err))
+        {
+            std::string html;
+            admin_ctrl.CasesPage(number, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "case_delete", number + "#" + std::to_string(idx), "删除用例", req.remote_addr);
+        res.set_redirect("/admin/problems/" + number + "/cases"); });
+
+    // P7：审计日志页面
+    svr.Get("/admin/logs", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.LogList(&html))
+        {
+            res.status = 500;
+            res.set_content("操作日志加载失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
     // P6：下线题目（归档目录 + status=1）
     svr.Post(R"(/admin/problems/(\d+)/offline)", [&](const Request &req, Response &res)
              {
@@ -209,6 +298,7 @@ int main()
             res.set_content("下线失败：" + err, "text/plain;charset=utf-8");
             return;
         }
+        admin_ctrl.Audit(admin, "offline", number, "归档并下线", req.remote_addr);
         res.set_redirect("/admin/problems"); });
 
     // P6：恢复题目（归档目录搬回 + status=0）
@@ -225,6 +315,7 @@ int main()
             res.set_content("恢复失败：" + err, "text/plain;charset=utf-8");
             return;
         }
+        admin_ctrl.Audit(admin, "restore", number, "从归档恢复上线", req.remote_addr);
         res.set_redirect("/admin/problems"); });
 
     // P5：编辑题目（表单）
@@ -258,6 +349,7 @@ int main()
         std::string err;
         if (admin_ctrl.UpdateProblem(number, form, &err))
         {
+            admin_ctrl.Audit(admin, "update", number, "标题：" + form["title"], req.remote_addr);
             res.set_redirect("/admin/problems");
             return;
         }
@@ -311,6 +403,7 @@ int main()
             res.set_content(html, "text/html;charset=utf-8");
             return;
         }
+        admin_ctrl.Audit(admin, "create", number, "标题：" + form["title"], req.remote_addr);
         res.set_redirect("/admin/problems"); });
 
     // 判断题目(测试用例+compile_and_run)——需要登录态

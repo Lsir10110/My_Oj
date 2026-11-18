@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{title}} - 在线OJ</title>
+    <style>
+        /* 管理端题目列表：与 admin.html 同一套精简样式，只是多一张表格 */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            background: #f1f5f9;
+            color: #1e293b;
+            padding-top: 96px;
+        }
+
+        .navbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 64px;
+            padding: 0 32px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid #e2e8f0;
+            z-index: 1000;
+        }
+
+        .navbar a {
+            color: #64748b;
+            text-decoration: none;
+            font-size: 14px;
+            padding: 8px 12px;
+            border-radius: 8px;
+        }
+
+        .navbar a:hover {
+            background: #f1f5f9;
+            color: #1e293b;
+        }
+
+        .navbar a.login {
+            margin-left: auto;
+        }
+
+        .wrap {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 0 24px 64px;
+        }
+
+        .card {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+            overflow: hidden;
+        }
+
+        .card-head {
+            display: flex;
+            align-items: baseline;
+            gap: 16px;
+            padding: 24px 28px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        h1 {
+            font-size: 20px;
+            font-weight: 700;
+        }
+
+        .summary {
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        .new-btn {
+            margin-left: auto;
+            background: #1d4ed8;
+            color: #fff;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+            padding: 9px 16px;
+            border-radius: 10px;
+        }
+
+        .new-btn:hover {
+            background: #1e40af;
+        }
+
+        .summary .bad {
+            color: #b91c1c;
+            font-weight: 600;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        th,
+        td {
+            padding: 12px 16px;
+            text-align: left;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+        }
+
+        th {
+            background: #f8fafc;
+            color: #64748b;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: .04em;
+        }
+
+        tbody tr:hover {
+            background: #f8fafc;
+        }
+
+        td.num a {
+            color: #1d4ed8;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        .q-title {
+            font-weight: 500;
+            color: #1e293b;
+        }
+
+        .muted {
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .badge-func {
+            background: #eef2ff;
+            color: #4338ca;
+        }
+
+        .badge-acm {
+            background: #dbeafe;
+            color: #1d4ed8;
+        }
+
+        .st-on {
+            color: #047857;
+            font-weight: 600;
+        }
+
+        .st-off {
+            color: #b45309;
+            font-weight: 600;
+        }
+
+        .cases-ok {
+            color: #047857;
+        }
+
+        .cases-bad {
+            color: #b91c1c;
+            font-weight: 600;
+        }
+
+        .cases-na {
+            color: #cbd5e1;
+        }
+
+        .ok {
+            color: #047857;
+        }
+
+        .bad {
+            color: #b91c1c;
+        }
+
+        .notice {
+            margin: 0;
+            padding: 14px 28px;
+            font-size: 13px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .notice.ok {
+            background: #ecfdf5;
+            color: #047857;
+        }
+
+        .notice.warn {
+            background: #fffbeb;
+            color: #92400e;
+        }
+
+        .notice.bad {
+            background: #fef2f2;
+            color: #b91c1c;
+        }
+
+        .footer {
+            padding: 18px 28px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .footer a {
+            color: #1d4ed8;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+            .sub { color: #64748b; font-size: 13px; margin: -8px 0 16px; }
+            table.grid { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+            table.grid th, table.grid td { padding: 10px 12px; text-align: left; font-size: 13px; border-bottom: 1px solid #f1f5f9; }
+            table.grid th { background: #f8fafc; color: #475569; font-weight: 600; }
+            .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 12px; }
+            .muted { color: #94a3b8; }
+            .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+        .sub { color: #64748b; font-size: 13px; margin: -8px 0 12px; }
+        .back { color: #2563eb; text-decoration: none; font-size: 13px; }
+        .back:hover { text-decoration: underline; }
+        .err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 8px;
+               padding: 10px 14px; margin: 12px 0; white-space: pre-wrap; font-size: 13px; }
+        .empty { background: #fff; border: 1px dashed #cbd5e1; border-radius: 10px; padding: 24px;
+                 text-align: center; color: #64748b; margin: 12px 0; }
+        details.case { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(15,23,42,.08);
+                       margin-bottom: 10px; padding: 10px 14px; }
+        details.case summary { cursor: pointer; font-size: 14px; }
+        details.case summary .idx { font-weight: 600; color: #1e293b; margin-right: 10px; }
+        details.case form { margin-top: 12px; }
+        label { display: block; font-size: 13px; color: #334155; margin: 10px 0 4px; }
+        textarea { width: 100%; min-height: 90px; padding: 8px 10px; border: 1px solid #cbd5e1;
+                   border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                   font-size: 13px; resize: vertical; background: #f8fafc; }
+        .row { display: flex; gap: 10px; margin-top: 10px; }
+        button { padding: 8px 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff;
+                 color: #334155; font-size: 13px; cursor: pointer; }
+        button:hover { background: #f1f5f9; }
+        button[type=submit]:not(.danger) { background: #2563eb; border-color: #2563eb; color: #fff; }
+        button[type=submit]:not(.danger):hover { background: #1d4ed8; }
+        button.danger { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
+        h2 { font-size: 16px; margin: 24px 0 8px; }
+        .add { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(15,23,42,.08); padding: 14px; }
+        .muted { color: #94a3b8; font-size: 12px; }
+    </style>
+</head>
+
+<body>
+    <div class="navbar">
+        <a href="/all_questions">题库</a>
+        <a href="/submissions">提交记录</a>
+        <a href="/admin" class="admin">管理后台</a>
+        <a href="/admin/problems" class="admin">题目管理</a>
+        <a href="/admin/logs" class="admin">操作日志</a>
+        <a href="/me" class="login" id="login_entry">登录 / 注册</a>
+    </div>
+
+    <div class="wrap">
+        <h1>{{head_title}}</h1>
+        <p class="sub">共 {{total}} 组用例。用例按 1..N 连续编号，判题时会逐组运行并比对输出。</p>
+        <p><a href="/admin/problems" class="back">← 返回题目管理</a></p>
+
+        {{#error}}
+        <div class="err">{{error}}</div>
+        {{/error}}
+
+        {{#cases}}
+        <details class="case">
+            <summary>
+                <span class="idx">第 {{idx}} 组</span>
+                <span class="muted">输入 {{in_len}} 字节 · 输出 {{out_len}} 字节</span>
+            </summary>
+            <form method="post" action="/admin/problems/{{number}}/cases/{{idx}}/update">
+                <label>输入 <span class="muted">(stdin)</span></label>
+                <textarea name="input" spellcheck="false">{{input}}</textarea>
+                <label>期望输出 <span class="muted">(stdout)</span></label>
+                <textarea name="output" spellcheck="false">{{output}}</textarea>
+                <div class="row">
+                    <button type="submit">保存第 {{idx}} 组</button>
+                    <button type="submit" formaction="/admin/problems/{{number}}/cases/{{idx}}/delete"
+                            class="danger" onclick="return confirm('删除第 {{idx}} 组？后面的用例会往前补位。')">删除</button>
+                </div>
+            </form>
+        </details>
+        {{/cases}}
+
+        {{#no_cases}}
+        <div class="empty">这道题还没有任何用例，先在下面加一组。</div>
+        {{/no_cases}}
+
+        <h2>新增用例</h2>
+        <form method="post" action="/admin/problems/{{number}}/cases/add" class="add">
+            <label>输入 <span class="muted">(stdin)</span></label>
+            <textarea name="input" spellcheck="false" placeholder="3 4"></textarea>
+            <label>期望输出 <span class="muted">(stdout)</span></label>
+            <textarea name="output" spellcheck="false" placeholder="7"></textarea>
+            <button type="submit">追加到末尾</button>
+        </form>
+    </div>
+
+    <script src="/navbar.js"></script>
+</body>
+</html>

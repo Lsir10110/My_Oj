@@ -7,6 +7,7 @@
 #include "oj_model.hpp"
 #include "submission_model.hpp"
 #include "admin_model.hpp"
+#include "admin_log_model.hpp"
 
 namespace ns_view
 {
@@ -157,6 +158,69 @@ namespace ns_view
             return true;
         }
 
+        // P7：ACM 用例管理
+        bool AdminCasesExpandHtml(const std::string &number,
+                                  const std::vector<ns_admin_model::CaseManager::CaseData> &cases,
+                                  const std::string &error, std::string *html)
+        {
+            std::string src_html = template_path + "admin_cases.html";
+            ctemplate::TemplateDictionary root("admin_cases");
+            root.SetValue("title", "用例管理 #" + number);
+            root.SetValue("head_title", "用例管理 #" + number);
+            root.SetValue("number", HtmlEscape(number));
+            root.SetValue("total", std::to_string(cases.size()));
+            if (!error.empty())
+                root.AddSectionDictionary("error")->SetValue("error", HtmlEscape(error));
+            for (size_t i = 0; i < cases.size(); i++)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("cases");
+                d->SetValue("idx", std::to_string(i + 1));
+                d->SetValue("input", HtmlEscape(cases[i].input));
+                d->SetValue("output", HtmlEscape(cases[i].output));
+                d->SetValue("in_len", std::to_string(cases[i].input.size()));
+                d->SetValue("out_len", std::to_string(cases[i].output.size()));
+            }
+            if (cases.empty() && error.empty())
+                root.AddSectionDictionary("no_cases");
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+
+        // P7：审计日志
+        bool AdminLogsExpandHtml(const std::vector<ns_admin_log_model::AdminLogEntry> &rows, std::string *html)
+        {
+            std::string src_html = template_path + "admin_logs.html";
+            ctemplate::TemplateDictionary root("admin_logs");
+            root.SetValue("title", "操作日志");
+            for (const auto &e : rows)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("logs");
+                d->SetValue("id", std::to_string(e.id));
+                d->SetValue("time", HtmlEscape(e.create_time));
+                d->SetValue("admin", HtmlEscape(e.admin_name));
+                d->SetValue("action", HtmlEscape(e.action));
+                d->SetValue("target", HtmlEscape(e.target));
+                d->SetValue("detail", HtmlEscape(e.detail));
+                d->SetValue("ip", HtmlEscape(e.ip));
+            }
+            if (rows.empty())
+                root.AddSectionDictionary("no_logs");
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+
         // P3：题目管理只读列表 + 一致性自检
         // 每一行除了元数据，还带上磁盘检查结果（目录/题面/模板/用例），有不一致就标红。
         bool AdminProblemsExpandHtml(const std::vector<ns_admin_model::AdminProblemRow> &rows,
@@ -191,6 +255,8 @@ namespace ns_view
                 d->SetValue("limits", std::to_string(r.p.cpu_limit) + "s / " + std::to_string(r.p.mem_limit) + "KB");
                 d->SetValue("mode", r.p.mode);
                 d->SetValue("mode_class", r.p.mode == "acm" ? "badge-acm" : "badge-func");
+                if (r.p.mode == "acm")
+                    d->AddSectionDictionary("is_acm");
                 d->SetValue("status_text", r.p.status == 0 ? "在线" : "已下线");
                 d->SetValue("status_class", r.p.status == 0 ? "st-on" : "st-off");
 

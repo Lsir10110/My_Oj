@@ -21,6 +21,7 @@
 #include "oj_view.hpp"
 #include "oj_model.hpp"
 #include "admin_model.hpp"
+#include "admin_log_model.hpp"
 
 namespace ns_admin_control
 {
@@ -172,6 +173,67 @@ namespace ns_admin_control
             return true;
         }
 
+        // P7：用例列表页。题目不是 ACM 或没有 cases/ 时，把原因当成页面顶部的提示渲染出来。
+        bool CasesPage(const std::string &number, const std::string &error, std::string *html)
+        {
+            std::vector<ns_admin_model::CaseManager::CaseData> cases;
+            std::string err = error;
+            if (err.empty())
+            {
+                std::string list_err;
+                if (!admin_model_.ListCases(number, &cases, &list_err))
+                    err = list_err;
+            }
+            else
+            {
+                admin_model_.ListCases(number, &cases, &err); // 仅为了展示已有用例
+            }
+            return view_.AdminCasesExpandHtml(number, cases, err, html);
+        }
+
+        bool AddCase(const std::string &number, const std::string &in, const std::string &out, std::string *err)
+        {
+            if (in.size() > ns_admin_model::kMaxCaseBytes || out.size() > ns_admin_model::kMaxCaseBytes)
+                return Fail(err, "单组输入/输出不能超过 64KB");
+            return admin_model_.AddCase(number, in, out, err);
+        }
+
+        bool UpdateCase(const std::string &number, int idx, const std::string &in, const std::string &out, std::string *err)
+        {
+            if (in.size() > ns_admin_model::kMaxCaseBytes || out.size() > ns_admin_model::kMaxCaseBytes)
+                return Fail(err, "单组输入/输出不能超过 64KB");
+            return admin_model_.UpdateCase(number, idx, in, out, err);
+        }
+
+        bool DeleteCase(const std::string &number, int idx, std::string *err)
+        {
+            return admin_model_.DeleteCase(number, idx, err);
+        }
+
+        // P7：记一条审计日志。失败只打日志，不影响管理操作本身。
+        void Audit(const ns_user_model::User &admin, const std::string &action,
+                   const std::string &target, const std::string &detail, const std::string &ip)
+        {
+            ns_admin_log_model::AdminLogEntry e;
+            e.admin_id = admin.id;
+            e.admin_name = admin.username;
+            e.action = action;
+            e.target = target;
+            e.detail = detail;
+            e.ip = ip;
+            if (!log_model_.Insert(e))
+                LOG(ERROR) << "审计日志写入失败（操作本身已生效）action=" << action << " target=" << target << "\n";
+        }
+
+        // P7：审计日志页面
+        bool LogList(std::string *html)
+        {
+            std::vector<ns_admin_log_model::AdminLogEntry> rows;
+            if (!log_model_.ListRecent(100, &rows))
+                return false;
+            return view_.AdminLogsExpandHtml(rows, html);
+        }
+
         // P6：下线题目（归档目录 + status=1），成功后刷新题库缓存
         bool OfflineProblem(const std::string &number, std::string *err)
         {
@@ -280,5 +342,6 @@ namespace ns_admin_control
         View view_;
         std::function<bool()> reload_;
         ns_admin_model::AdminModel admin_model_;
+        ns_admin_log_model::AdminLogModel log_model_;
     };
 }

@@ -281,6 +281,7 @@
                         <td class="{{cases_class}}">{{cases}}</td>
                         <td class="{{health_class}}">{{health}}</td>
                         <td class="ops">
+                            {{#is_acm}}<a href="/admin/problems/{{number}}/cases">用例</a>{{/is_acm}}
                             <a href="/admin/problems/{{number}}/edit">编辑</a>
                             <form method="post" action="/admin/problems/{{number}}/offline" class="inline"
                                   onsubmit="return confirm('下线后题目会从题库消失，目录会被归档到 questions/_deleted/。确定？');">

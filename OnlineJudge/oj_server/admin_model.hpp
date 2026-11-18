@@ -35,6 +35,164 @@ namespace ns_admin_model
     const std::string kQuestionsDir = "./questions/";
     const std::string kLegacyList = "./questions/questions.list";
 
+    const size_t kMaxCases = 200;           // 单题用例组数上限
+    const size_t kMaxCaseBytes = 64 * 1024; // 单组输入/输出上限
+
+    // P7：ACM 用例管理。
+    // 判题侧按 *.in 文件名的数字排序逐组跑，所以这里坚持 "1..N 连续编号"：
+    // 删除时把后面的往前挪一格再删尾巴，避免出现 1,2,4 这种空洞。
+    class CaseManager
+    {
+    public:
+        struct CaseData
+        {
+            std::string input;
+            std::string output;
+            bool in_ok = false;
+            bool out_ok = false;
+        };
+
+        explicit CaseManager(ProblemModel &pm) : pm_(pm) {}
+
+        bool List(const std::string &number, std::vector<CaseData> *out, std::string *err)
+        {
+            Problem p;
+            if (!pm_.GetByNumber(number, &p))
+            {
+                *err = "题目不存在或已下线";
+                return false;
+            }
+            if (p.mode != "acm")
+            {
+                *err = "只有 ACM 模式的题目才有用例文件（函数式题目的测试代码在 tail.cpp 里）";
+                return false;
+            }
+            const std::string dir = kQuestionsDir + number + "/cases/";
+            DIR *d = opendir(dir.c_str());
+            if (d == nullptr)
+            {
+                *err = "题目目录下没有 cases/ 目录";
+                return false;
+            }
+            std::vector<int> idx;
+            struct dirent *ent = nullptr;
+            while ((ent = readdir(d)) != nullptr)
+            {
+                std::string name = ent->d_name;
+                if (name.size() > 3 && name.compare(name.size() - 3, 3, ".in") == 0)
+                    idx.push_back(atoi(name.c_str()));
+            }
+            closedir(d);
+            std::sort(idx.begin(), idx.end());
+            // 编号必须是 1..N 连续：Update/Remove 都按"显示序号 == 文件名"来定位，
+            // 一旦有洞（手工删过文件、历史异常）继续按序号写就会改错文件，这里直接报出来。
+            for (size_t k = 0; k < idx.size(); k++)
+            {
+                if (idx[k] != (int)k + 1)
+                {
+                    *err = "用例文件编号不连续：期望第 " + std::to_string(k + 1) + " 组，实际是 " +
+                           std::to_string(idx[k]) + ".in（请人工整理 cases/ 目录）";
+                    return false;
+                }
+            }
+            for (int i : idx)
+            {
+                const std::string base = dir + std::to_string(i);
+                CaseData c;
+                c.in_ok = FileUtil::ReadFile(base + ".in", &c.input, true);
+                c.out_ok = FileUtil::ReadFile(base + ".out", &c.output, true);
+                out->push_back(c);
+            }
+            return true;
+        }
+
+        bool Add(const std::string &number, const std::string &input, const std::string &output, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::vector<CaseData> cases;
+            if (!List(number, &cases, err))
+                return false;
+            if (cases.size() >= kMaxCases)
+                return Fail(err, "用例数量已达上限（" + std::to_string(kMaxCases) + " 组）");
+            const std::string dir = kQuestionsDir + number + "/cases/";
+            if (mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST)
+                return Fail(err, "创建 cases 目录失败: " + std::string(strerror(errno)));
+            const std::string base = dir + std::to_string(cases.size() + 1);
+            if (!FileUtil::WriteFile(base + ".in", EndWithNewline(input)) ||
+                !FileUtil::WriteFile(base + ".out", EndWithNewline(output)))
+                return Fail(err, "写用例文件失败");
+            return Touch(number);
+        }
+
+        bool Update(const std::string &number, int idx, const std::string &input,
+                    const std::string &output, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::vector<CaseData> cases;
+            if (!List(number, &cases, err))
+                return false;
+            if (idx < 1 || idx > (int)cases.size())
+                return Fail(err, "用例序号越界（当前共 " + std::to_string(cases.size()) + " 组）");
+            const std::string base = kQuestionsDir + number + "/cases/" + std::to_string(idx);
+            if (!FileUtil::WriteFile(base + ".in", EndWithNewline(input)) ||
+                !FileUtil::WriteFile(base + ".out", EndWithNewline(output)))
+                return Fail(err, "写用例文件失败");
+            return true;
+        }
+
+        bool Remove(const std::string &number, int idx, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::vector<CaseData> cases;
+            if (!List(number, &cases, err))
+                return false;
+            const int n = (int)cases.size();
+            if (idx < 1 || idx > n)
+                return Fail(err, "用例序号越界（当前共 " + std::to_string(n) + " 组）");
+            const std::string dir = kQuestionsDir + number + "/cases/";
+            for (int i = idx; i < n; i++)
+            {
+                std::string from = dir + std::to_string(i + 1);
+                std::string to = dir + std::to_string(i);
+                rename((from + ".in").c_str(), (to + ".in").c_str());
+                rename((from + ".out").c_str(), (to + ".out").c_str());
+            }
+            unlink((dir + std::to_string(n) + ".in").c_str());
+            unlink((dir + std::to_string(n) + ".out").c_str());
+            return Touch(number);
+        }
+
+    private:
+        // 用例文件统一以换行结尾：cat 起来不好看，编辑器里也可能因此少一行空行
+        static std::string EndWithNewline(const std::string &s)
+        {
+            if (s.empty() || s[s.size() - 1] == '\n')
+                return s;
+            return s + "\n";
+        }
+
+        static bool Fail(std::string *err, const std::string &msg)
+        {
+            if (err)
+                *err = msg;
+            return false;
+        }
+
+        // 用例变动后顺手刷新 update_time，让运维能看出这道题刚被动过
+        bool Touch(const std::string &number)
+        {
+            Problem p;
+            if (!pm_.GetByNumber(number, &p))
+                return true;
+            std::string err;
+            pm_.Update(number, p, &err);
+            return true;
+        }
+
+        ProblemModel &pm_;
+        std::mutex mtx_;
+    };
+
     // P6：下线题目 —— 表里置 status=1，目录整体挪到 questions/_deleted/<题号>-<时间戳>/
     // 顺序选"先挪目录、再改表"，失败就把目录挪回来：避免"表里已下线、目录还在题库"的半截状态。
     class ProblemLifecycle
@@ -271,11 +429,29 @@ namespace ns_admin_model
     class AdminModel
     {
     public:
-        AdminModel() : life_(problem_model_) {}
+        AdminModel() : life_(problem_model_), cases_(problem_model_) {}
 
         // P6：下线 / 恢复（委托给 ProblemLifecycle，统一管理"目录搬移 + 表状态"）
         bool OfflineProblem(const std::string &number, std::string *err) { return life_.Offline(number, err); }
         bool RestoreProblem(const std::string &number, std::string *err) { return life_.Restore(number, err); }
+
+        // P7：用例管理（委托给 CaseManager）
+        bool ListCases(const std::string &number, std::vector<CaseManager::CaseData> *out, std::string *err)
+        {
+            return cases_.List(number, out, err);
+        }
+        bool AddCase(const std::string &number, const std::string &in, const std::string &out, std::string *err)
+        {
+            return cases_.Add(number, in, out, err);
+        }
+        bool UpdateCase(const std::string &number, int idx, const std::string &in, const std::string &out, std::string *err)
+        {
+            return cases_.Update(number, idx, in, out, err);
+        }
+        bool DeleteCase(const std::string &number, int idx, std::string *err)
+        {
+            return cases_.Remove(number, idx, err);
+        }
 
         // 列出全部题目（含已下线）并做一致性检查。
         // orphan_dirs：questions/ 下有目录、problem 表里没有的题号
@@ -880,5 +1056,6 @@ namespace ns_admin_model
         ProblemModel problem_model_;
         std::mutex create_mtx_;
         ProblemLifecycle life_;
+        CaseManager cases_;
     };
 }

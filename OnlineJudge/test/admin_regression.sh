@@ -444,6 +444,70 @@ else
     bad "下线测试题创建失败，跳过 P6 用例"
 fi
 
+echo "== 10. ACM 用例管理（P7）=="
+ACM_NUM=$(sql "SELECT number FROM problem WHERE mode='acm' AND status=0 ORDER BY number LIMIT 1")
+CASE_SUB='/tmp/oj_admin_acm.json'
+python3 - "$CASE_SUB" <<'PYJSON'
+import json, sys
+code = '#include <iostream>\nint main(){long long a,b;std::cin>>a>>b;std::cout<<a+b<<std::endl;}\n'
+json.dump({"code": code}, open(sys.argv[1], "w"))
+PYJSON
+
+# 判一次并等结果（异步）——把 submission_id 换成最终 verdict
+judge_verdict() {
+    local num="$1" sid="" v=""
+    sid=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$num" \
+        -H 'Content-Type: application/json' --data @"$CASE_SUB" \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
+    for _ in $(seq 1 20); do
+        sleep 0.5
+        v=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
+        [ -n "$v" ] && [ "$v" != "PENDING" ] && break
+    done
+    echo "$v"
+}
+
+if [ -n "$ACM_NUM" ]; then
+    base="oj_server/questions/$ACM_NUM/cases"
+    before=$(ls "$base"/*.in 2>/dev/null | wc -l)
+
+    page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems/$ACM_NUM/cases")
+    case "$page" in
+        *"第 1 组"*) ok "ACM 用例页正常渲染";;
+        *) bad "ACM 用例页没有渲染出用例";;
+    esac
+    case "$page" in
+        *"action=\"/admin/problems/$ACM_NUM/cases/add\""*) ok "用例页有新增表单";;
+        *) bad "用例页没有新增表单";;
+    esac
+
+    code=$(curl -s -o /tmp/oj_cases_func.txt -w '%{http_code}' -b "$ADMIN_COOKIE" "$OJ/admin/problems/1/cases")
+    [ "$code" = "200" ] && grep -q "只有 ACM 模式的题目才有用例文件" /tmp/oj_cases_func.txt \
+        && ok "函数式题目访问用例页给友好提示" || bad "函数式题目用例页提示不对（code=$code）"
+
+    code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/$ACM_NUM/cases/add" \
+        --data-urlencode 'input=1 2' --data-urlencode 'output=3')
+    [ "$code" = "302" ] && [ -f "$base/$((before + 1)).in" ] && ok "新增用例落盘" || bad "新增用例失败（code=$code）"
+    [ "$(judge_verdict "$ACM_NUM")" = "AC" ] && ok "新增用例后判题 AC（用例被真正执行）" || bad "新增用例后判题不是 AC"
+
+    code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/$ACM_NUM/cases/$((before + 1))/update" \
+        --data-urlencode 'input=1 2' --data-urlencode 'output=999')
+    [ "$code" = "302" ] && ok "修改用例返回 302" || bad "修改用例返回 $code"
+    [ "$(judge_verdict "$ACM_NUM")" = "WA" ] && ok "改错期望输出后判题 WA" || bad "改错期望输出后判题不是 WA"
+
+    code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/$ACM_NUM/cases/$((before + 1))/delete" -d '')
+    [ "$code" = "302" ] && [ ! -f "$base/$((before + 1)).in" ] && ok "删除用例后文件消失" || bad "删除用例失败（code=$code）"
+    [ "$(ls "$base"/*.in 2>/dev/null | wc -l)" = "$before" ] && ok "用例数回到 $before 组" || bad "用例数没有回到 $before"
+    [ "$(judge_verdict "$ACM_NUM")" = "AC" ] && ok "删回原用例后判题恢复 AC" || bad "删回原用例后判题不是 AC"
+
+    logs=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs")
+    case "$logs" in *"case_add"*) ok "审计页记录 case_add";; *) bad "审计页没有 case_add";; esac
+    case "$logs" in *"case_update"*) ok "审计页记录 case_update";; *) bad "审计页没有 case_update";; esac
+    case "$logs" in *"case_delete"*) ok "审计页记录 case_delete";; *) bad "审计页没有 case_delete";; esac
+else
+    bad "库里没有 ACM 题目，跳过用例管理用例"
+fi
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"
