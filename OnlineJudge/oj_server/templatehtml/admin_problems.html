@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{title}} - 在线OJ</title>
+    <style>
+        /* 管理端题目列表：与 admin.html 同一套精简样式，只是多一张表格 */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            background: #f1f5f9;
+            color: #1e293b;
+            padding-top: 96px;
+        }
+
+        .navbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 64px;
+            padding: 0 32px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid #e2e8f0;
+            z-index: 1000;
+        }
+
+        .navbar a {
+            color: #64748b;
+            text-decoration: none;
+            font-size: 14px;
+            padding: 8px 12px;
+            border-radius: 8px;
+        }
+
+        .navbar a:hover {
+            background: #f1f5f9;
+            color: #1e293b;
+        }
+
+        .navbar a.login {
+            margin-left: auto;
+        }
+
+        .wrap {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 0 24px 64px;
+        }
+
+        .card {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+            overflow: hidden;
+        }
+
+        .card-head {
+            display: flex;
+            align-items: baseline;
+            gap: 16px;
+            padding: 24px 28px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        h1 {
+            font-size: 20px;
+            font-weight: 700;
+        }
+
+        .summary {
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        .summary .bad {
+            color: #b91c1c;
+            font-weight: 600;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        th,
+        td {
+            padding: 12px 16px;
+            text-align: left;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+        }
+
+        th {
+            background: #f8fafc;
+            color: #64748b;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: .04em;
+        }
+
+        tbody tr:hover {
+            background: #f8fafc;
+        }
+
+        td.num a {
+            color: #1d4ed8;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        .q-title {
+            font-weight: 500;
+            color: #1e293b;
+        }
+
+        .muted {
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .badge-func {
+            background: #eef2ff;
+            color: #4338ca;
+        }
+
+        .badge-acm {
+            background: #dbeafe;
+            color: #1d4ed8;
+        }
+
+        .st-on {
+            color: #047857;
+            font-weight: 600;
+        }
+
+        .st-off {
+            color: #b45309;
+            font-weight: 600;
+        }
+
+        .cases-ok {
+            color: #047857;
+        }
+
+        .cases-bad {
+            color: #b91c1c;
+            font-weight: 600;
+        }
+
+        .cases-na {
+            color: #cbd5e1;
+        }
+
+        .ok {
+            color: #047857;
+        }
+
+        .bad {
+            color: #b91c1c;
+        }
+
+        .notice {
+            margin: 0;
+            padding: 14px 28px;
+            font-size: 13px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .notice.ok {
+            background: #ecfdf5;
+            color: #047857;
+        }
+
+        .notice.warn {
+            background: #fffbeb;
+            color: #92400e;
+        }
+
+        .notice.bad {
+            background: #fef2f2;
+            color: #b91c1c;
+        }
+
+        .footer {
+            padding: 18px 28px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .footer a {
+            color: #1d4ed8;
+            text-decoration: none;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="navbar">
+        <a href="/">首页</a>
+        <a href="/all_questions">题库</a>
+        <a href="/submissions">提交记录</a>
+        <a href="/admin">管理后台</a>
+        <a class="login" id="login_entry" href="/login.html">登录</a>
+    </div>
+
+    <div class="wrap">
+        <div class="card">
+            <div class="card-head">
+                <h1>{{title}}</h1>
+                <span class="summary">共 {{total}} 道题
+                    {{#all_ok}}· 磁盘与数据库一致{{/all_ok}}
+                    {{#has_issue}}· <span class="bad">{{issue_count}} 处问题</span>{{/has_issue}}
+                </span>
+            </div>
+
+            {{#all_ok}}<p class="notice ok">一致性检查通过：每道题的目录、题面、模板（以及 ACM 用例）都在位。</p>{{/all_ok}}
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>题号</th>
+                        <th>标题</th>
+                        <th>难度</th>
+                        <th>限制</th>
+                        <th>模式</th>
+                        <th>状态</th>
+                        <th>用例</th>
+                        <th>一致性</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#problems}}
+                    <tr>
+                        <td class="num"><a href="/question/{{number}}">#{{number}}</a></td>
+                        <td class="q-title">{{title}}</td>
+                        <td>{{star}}</td>
+                        <td class="muted">{{limits}}</td>
+                        <td><span class="badge {{mode_class}}">{{mode}}</span></td>
+                        <td class="{{status_class}}">{{status_text}}</td>
+                        <td class="{{cases_class}}">{{cases}}</td>
+                        <td class="{{health_class}}">{{health}}</td>
+                    </tr>
+                    {{/problems}}
+                    {{#no_problems}}
+                    <tr>
+                        <td colspan="8" class="muted">还没有任何题目。</td>
+                    </tr>
+                    {{/no_problems}}
+                </tbody>
+            </table>
+
+            {{#orphans}}
+            <p class="notice warn">孤儿目录：<code>questions/{{number}}/</code> 有文件，但 problem 表里没有这道题。</p>
+            {{/orphans}}
+            {{#legacy_only}}
+            <p class="notice bad">迁移漏题：旧清单 questions.list 里的第 {{number}} 题没有进 problem 表。</p>
+            {{/legacy_only}}
+
+            <div class="footer">
+                <a href="/admin">← 返回管理后台</a>
+            </div>
+        </div>
+    </div>
+
+    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+</body>
+
+</html>

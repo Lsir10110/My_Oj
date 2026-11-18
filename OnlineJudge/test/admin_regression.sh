@@ -8,6 +8,7 @@
 #   3. 角色现查库：把管理员降权后，**同一个 token** 立刻 403（不用等过期、不用重启）
 #   4. 页面内容：管理员页/无权限页/未登录页各自的文案
 #   5. /me 返回真实 role（导航栏靠它决定要不要显示"管理"入口）
+#   6. 题目管理列表 + 一致性自检（P3）：13 行、ACM 用例数、孤儿目录能被发现
 #
 # 用法：
 #   ./test/admin_regression.sh
@@ -36,7 +37,10 @@ bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
 
 # 无论脚本怎么退出，都别把测试账号留在"普通用户"状态（否则下次跑要先手工改库）
-cleanup() { sql "UPDATE user SET role=1 WHERE username='$ADMIN_NAME';" >/dev/null 2>&1; }
+cleanup() {
+    sql "UPDATE user SET role=1 WHERE username='$ADMIN_NAME';" >/dev/null 2>&1
+    rmdir oj_server/questions/999 2>/dev/null
+}
 trap cleanup EXIT
 
 # code <cookie文件或空> <方法> <路径>
@@ -108,7 +112,7 @@ echo "== 4. 页面内容与 /me =="
 body=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin")
 case "$body" in *"管理后台"*) ok "管理员页渲染出标题";; *) bad "管理员页缺少标题";; esac
 body=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
-case "$body" in *"题目管理"*) ok "题目管理占位页可渲染";; *) bad "题目管理占位页异常";; esac
+case "$body" in *"题目管理"*) ok "题目管理页可渲染";; *) bad "题目管理页异常";; esac
 body=$(curl -s -m 10 -b "$NORMAL_COOKIE" "$OJ/admin")
 case "$body" in *"无权访问"*) ok "403 页文案正确";; *) bad "403 页文案异常";; esac
 body=$(curl -s -m 10 "$OJ/admin")
@@ -132,6 +136,23 @@ acm_mode=$(sql "select mode from problem where number=13")
 
 body=$(curl -s -m 10 "$OJ/question/1")
 case "$body" in *"判断回文数"*) ok "题目详情页仍能读到题目与题面";; *) bad "题目详情页异常（正文可能没读到）";; esac
+
+echo "== 6. 题目管理列表 + 一致性自检（P3）=="
+page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
+case "$page" in *"共 13 道题"*) ok "列表页统计到 13 道题";; *) bad "列表页统计异常";; esac
+
+rows=$(printf '%s' "$page" | grep -o '/question/[0-9]\+' | sort -u | wc -l | tr -d ' ')
+[ "$rows" = "13" ] && ok "13 行都能链回题目页" || bad "列表只渲染了 $rows 行"
+
+case "$page" in *"一致性检查通过"*) ok "磁盘与数据库一致（无缺文件）";; *) bad "一致性自检报了问题";; esac
+case "$page" in *"3 组"*) ok "ACM 题显示用例组数";; *) bad "ACM 题用例列异常";; esac
+case "$page" in *"迁移漏题"*) bad "旧清单里有题没进 problem 表";; *) ok "无迁移漏题";; esac
+
+# 造一个孤儿目录：questions/999 有目录但库里没有这道题 → 自检必须报出来
+mkdir -p oj_server/questions/999
+page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
+case "$page" in *"孤儿目录"*) ok "孤儿目录被自检发现";; *) bad "孤儿目录没被发现";; esac
+rmdir oj_server/questions/999 2>/dev/null
 
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"

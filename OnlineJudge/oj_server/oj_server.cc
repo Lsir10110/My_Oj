@@ -172,9 +172,7 @@ int main()
         if (!require_admin(req, res, &admin))
             return;
         std::string html;
-        std::string hint = "题目管理尚未开放：计划先把题目元数据迁到数据库（P2），"
-                           "再依次接入列表、新增、编辑与下线。";
-        if (!admin_ctrl.AdminPage("题目管理", hint, &html))
+        if (!admin_ctrl.ProblemList(&html))
         {
             res.status = 500;
             res.set_content("页面渲染失败", "text/plain;charset=utf-8");

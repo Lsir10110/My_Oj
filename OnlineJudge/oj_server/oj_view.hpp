@@ -5,6 +5,7 @@
 #include "../comm/Log.hpp"
 #include "oj_model.hpp"
 #include "submission_model.hpp"
+#include "admin_model.hpp"
 
 namespace ns_view
 {
@@ -99,6 +100,91 @@ namespace ns_view
             return true;
         }
         // 管理端占位页（P1）：只负责把标题/说明塞进模板，具体内容后续阶段再填
+        // P3：题目管理只读列表 + 一致性自检
+        // 每一行除了元数据，还带上磁盘检查结果（目录/题面/模板/用例），有不一致就标红。
+        bool AdminProblemsExpandHtml(const std::vector<ns_admin_model::AdminProblemRow> &rows,
+                                     const std::vector<std::string> &orphan_dirs,
+                                     const std::vector<std::string> &legacy_only,
+                                     std::string *html)
+        {
+            std::string src_html = template_path + "admin_problems.html";
+            ctemplate::TemplateDictionary root("admin_problems");
+            root.SetValue("title", "题目管理");
+
+            int issue_count = 0;
+            for (const auto &r : rows)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("problems");
+                d->SetValue("number", r.p.number);
+                d->SetValue("title", HtmlEscape(r.p.title));
+                d->SetValue("star", HtmlEscape(r.p.star));
+                d->SetValue("limits", std::to_string(r.p.cpu_limit) + "s / " + std::to_string(r.p.mem_limit) + "KB");
+                d->SetValue("mode", r.p.mode);
+                d->SetValue("mode_class", r.p.mode == "acm" ? "badge-acm" : "badge-func");
+                d->SetValue("status_text", r.p.status == 0 ? "在线" : "已下线");
+                d->SetValue("status_class", r.p.status == 0 ? "st-on" : "st-off");
+
+                if (r.p.mode == "acm")
+                {
+                    d->SetValue("cases", std::to_string(r.case_in) + " 组");
+                    d->SetValue("cases_class", r.case_in == r.case_out && r.case_in > 0 ? "cases-ok" : "cases-bad");
+                }
+                else
+                {
+                    d->SetValue("cases", "—");
+                    d->SetValue("cases_class", "cases-na");
+                }
+
+                if (r.issues.empty())
+                {
+                    d->SetValue("health", "正常");
+                    d->SetValue("health_class", "ok");
+                }
+                else
+                {
+                    std::string joined;
+                    for (size_t i = 0; i < r.issues.size(); i++)
+                    {
+                        if (i)
+                            joined += "、";
+                        joined += r.issues[i];
+                    }
+                    d->SetValue("health", HtmlEscape(joined));
+                    d->SetValue("health_class", "bad");
+                    ++issue_count;
+                }
+            }
+
+            root.SetValue("total", std::to_string(rows.size()));
+            root.SetValue("issue_count", std::to_string(issue_count));
+            if (issue_count == 0)
+                root.AddSectionDictionary("all_ok");
+            else
+                root.AddSectionDictionary("has_issue");
+            if (rows.empty())
+                root.AddSectionDictionary("no_problems");
+
+            for (const auto &n : orphan_dirs)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("orphans");
+                d->SetValue("number", HtmlEscape(n));
+            }
+            for (const auto &n : legacy_only)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("legacy_only");
+                d->SetValue("number", HtmlEscape(n));
+            }
+
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+
         bool AdminExpandHtml(const std::string &title, const std::string &hint, std::string *html)
         {
             std::string src_html = template_path + "admin.html";

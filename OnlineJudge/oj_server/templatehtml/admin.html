@@ -82,6 +82,38 @@
             margin-bottom: 12px;
         }
 
+        .links {
+            display: grid;
+            gap: 12px;
+            margin: 20px 0 24px;
+        }
+
+        .entry {
+            display: block;
+            padding: 16px 18px;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            text-decoration: none;
+            color: #1e293b;
+            background: #f8fafc;
+        }
+
+        .entry:hover {
+            border-color: #1d4ed8;
+            background: #eff6ff;
+        }
+
+        .entry strong {
+            display: block;
+            font-size: 15px;
+            margin-bottom: 4px;
+        }
+
+        .entry span {
+            color: #64748b;
+            font-size: 13px;
+        }
+
         .hint {
             color: #64748b;
             font-size: 14px;
@@ -116,6 +148,12 @@
         <div class="card">
             <h1>{{title}}</h1>
             <p class="hint">{{hint}}</p>
+            <div class="links">
+                <a class="entry" href="/admin/problems">
+                    <strong>题目管理</strong>
+                    <span>查看题库列表与磁盘一致性自检</span>
+                </a>
+            </div>
             <a class="back" href="/all_questions">← 返回题库</a>
         </div>
     </div>

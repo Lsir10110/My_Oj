@@ -16,6 +16,7 @@
 #include "user_control.hpp"
 #include "oj_view.hpp"
 #include "oj_model.hpp"
+#include "admin_model.hpp"
 
 namespace ns_admin_control
 {
@@ -55,6 +56,17 @@ namespace ns_admin_control
             return 0;
         }
 
+        // P3：题目列表 + 一致性自检（只读）
+        bool ProblemList(std::string *html)
+        {
+            std::vector<ns_admin_model::AdminProblemRow> rows;
+            std::vector<std::string> orphan_dirs;
+            std::vector<std::string> legacy_only;
+            if (!admin_model_.ListProblems(&rows, &orphan_dirs, &legacy_only))
+                return false;
+            return view_.AdminProblemsExpandHtml(rows, orphan_dirs, legacy_only, html);
+        }
+
         // 渲染管理端的一页（含导航栏，未登录也能打开，只是内容要看鉴权结果）
         bool AdminPage(const std::string &title, const std::string &hint, std::string *html)
         {
@@ -92,5 +104,6 @@ namespace ns_admin_control
     private:
         UserControl *user_ctrl_;
         View view_;
+        ns_admin_model::AdminModel admin_model_;
     };
 }

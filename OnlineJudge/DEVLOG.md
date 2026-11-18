@@ -32,6 +32,7 @@
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
 | S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
 | P1 | 2026-11-18 | 管理端**鉴权地基**：角色现查库、`/admin` 路由守卫（401/403/200）、导航栏"管理"入口、占位页 | `test/admin_regression.sh` 21 项 + 异步 22 项 | 完成 |
+| P3 | 2026-11-18 | 题目管理**只读列表 + 一致性自检**：`admin_model.hpp` 三方核对（problem 表 / questions.list / 目录），`/admin/problems` 真实列表 | admin 31 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P2 | 2026-11-18 | 题目**元数据入库**（`problem` 表 + 迁移脚本 + `problem_model.hpp` + `oj_model` 改查库、正文仍读文件） | 同步 60 项 + 异步 22 项 + 管理 25 项 | 完成 |
 
 ---
@@ -2233,3 +2234,86 @@ same text: True | tokens 53 53
 
 管理端的**题目只读列表 + 一致性自检**：拿 `problem` 表、`questions.list`（已退役但留作对照）、`questions/N/`
 目录三方核对，把"库里有题但目录缺文件"这类问题摆到页面上。这一步只读，风险最低。
+
+## 25. P3：题目管理只读列表 + 一致性自检
+
+### 25.1 为什么需要"自检"
+
+P2 把题目拆成了两半：**元数据在 `problem` 表，正文和用例在 `questions/N/` 目录**。
+两半之间没有外键，所以下面这些状态在技术上完全可能：
+
+- 表里有第 7 题，`questions/7/` 被人误删 → 判题时读不到 `tail.cpp`，报的是判题错误，不是"题库坏了"
+- `questions/9/` 目录还在，表里的第 9 题已经被删 → 前台看不到这道题，但磁盘上留着一份没人用的文件
+- ACM 题的 `cases/` 里 `.in` 有 3 个、`.out` 只有 2 个 → 判到最后会拿空内容比对
+
+这些都不该等到判题失败才暴露。所以 P3 先做**只读的自检页**：把三方（`problem` 表、已退役的
+`questions.list`、`questions/` 目录）摆在一起对，不一致的地方标红。
+
+### 25.2 三方核对
+
+```cpp
+AdminModel::ListProblems(&rows, &orphan_dirs, &legacy_only)
+    rows        := problem 表全部题目（含已下线）+ 每题的磁盘检查结果
+    orphan_dirs := questions/N/ 有目录，但表里没有第 N 题
+    legacy_only := questions.list 里有第 N 题，但表里没有（迁移漏题）
+```
+
+`CheckFiles()` 对每道题：
+
+| 检查 | 判定 | 不通过时的 issue |
+| --- | --- | --- |
+| 目录 | `stat` + `S_ISDIR` | `目录缺失`（后面的检查直接跳过） |
+| 题面 | `desc.txt` 常规文件且 `access(R_OK)` | `缺 desc.txt` |
+| 模板 | `header.cpp` 同上 | `缺 header.cpp` |
+| 测试注入 | **仅 func 模式**要 `tail.cpp` | `缺 tail.cpp` |
+| 用例 | 仅 acm 模式数 `cases/*.in` / `*.out` | `ACM 题没有用例` / `用例 in/out 数量不一致` |
+
+**"ACM 题不需要 tail.cpp" 是第一次跑自检就跑出来的**：当时第 13 题被标红"缺 tail.cpp"。
+第一反应是去补文件——但不对：ACM 模式是"读 stdin、比对 stdout"，服务端**根本不拼 tail**，
+`tail.cpp` 对它是无意义的东西。真正错的是检查规则（拿函数式的标准要求 ACM 题），
+所以改的是 `CheckFiles`：`if (row->p.mode != "acm")` 才要求 `tail.cpp`。
+
+> 这类"检查规则本身写错了"的 bug 很隐蔽：如果当时顺手补了一个空的 `tail.cpp` 把红点消掉，
+> 就等于用错误的数据掩盖了错误的判定，以后所有人都会以为 ACM 题需要 tail。
+
+### 25.3 页面
+
+`/admin/problems` 一张表：题号 / 标题 / 难度 / 限制 / 模式 / 状态（在线·已下线）/ 用例（acm 显示 `3 组`）/ 一致性。
+无问题显示绿色"正常"，有问题显示红色 issue 列表（多个 issue 用"、"拼）；全部正常时顶部一条绿色横幅
+"一致性检查通过"，有孤儿目录或迁移漏题时表格下方追加黄色/红色提示条。
+
+`admin.html`（管理后台首页）加了"题目管理"入口卡片；`oj_view.hpp` 的 `AdminProblemsExpandHtml` 里
+用户可控字段（标题、难度、issues）全部走 `HtmlEscape`——P4 之后标题就由管理员输入了，现在就得转义。
+
+### 25.4 又踩了一次 ctemplate 的坑
+
+写模板时习惯性用了 `{{^problems}}` 做"空列表"分支，立刻报：
+
+```
+ERROR: Illegal name in template '^problems'
+```
+
+S4 已经踩过一模一样的坑（ctemplate 不支持 mustache 的反向 section），这次在写的时候就想起来了，
+改成 C++ 侧 `AddSectionDictionary("no_problems")`。同理"有没有问题"这种二值分支也不能写成
+`{{#issue_count}}`（值不是布尔），得在 C++ 里判断后挂 `has_issue` section。
+
+### 25.5 测试
+
+`test/admin_regression.sh` 新增第 6 节 6 条：13 行统计、13 行都能链回题目页、无缺文件、ACM 显示 3 组、
+无迁移漏题、**孤儿目录能被发现**。
+
+孤儿目录那条是"造一个 `questions/999/` 空目录 → 刷新页面 → 必须出现'孤儿目录' → 删掉"。
+第一次跑失败，查下来是**测试自己写错了路径**：脚本 `cd` 到仓库根（`OnlineJudge/`），
+而题库在 `oj_server/questions/` 下，`mkdir questions/999` 造到了仓库根上一个不存在于任何人视野里的位置。
+改成 `oj_server/questions/999` 后通过。
+
+> 教训：这类"负向用例"（期望某个东西**出现**）失败时，先怀疑用例本身没把条件造对，
+> 再怀疑被测代码。正向用例失败往往是被测代码的问题，负向用例失败常常是测试没搭对场景。
+
+结果：`admin_regression.sh` **31/31**、同步 `judge_regression.sh` **60/60**、异步 `async_regression.sh` **22/22**。
+
+### 25.6 下一步（P4）
+
+真正的**新增题目**：分配题号（在锁内取 `max(number)+1`）、建 `questions/N/` 目录、写 `desc.txt`/`header.cpp`/
+`tail.cpp`、最后一步写库并 `oj_model.Reload()`。顺序很重要——**先落文件、后落库**：中途失败只会留下一个
+孤儿目录（自检能发现、可以再删），反过来会先出现一道"表里有、打开就 500"的题。

@@ -10,6 +10,7 @@
 
 - **题库**：12 道函数式题目（服务端拼 `tail.cpp` 中的测试用例）+ 1 道 ACM 模式试点题（case 逐组比对）
 - **判题**：编译错误、答案错误、超时、内存超限、运行错误、系统错误六类结论；CPU 时间与峰值内存度量
+- **管理端**：管理员（`user.role=1`）可进入 `/admin`，查看题库列表与"库表 ↔ 磁盘"一致性自检
 - **提交记录**：每次提交落库，支持列表页 `/submissions` 与详情页 `/submission/{id}`（代码、输出、耗时内存）
 - **用户系统**：注册 / 登录 / 注销，PBKDF2 密码哈希 + JWT 会话 + 接口限流
 - **异步判题**（默认开启）：提交先入队立刻返回（约 15ms），后台 worker 判完回填，前端轮询进度
@@ -54,10 +55,12 @@ OnlineJudge/
 │   ├── oj_view.hpp             ctemplate 渲染
 │   ├── oj_control.hpp          判题编排 / 负载均衡 / 队列 worker
 │   ├── user_model.hpp          user 表访问
+│   ├── admin_control.hpp       管理端鉴权与页面编排（角色现查库）
+│   ├── admin_model.hpp         题库一致性自检（只读）
 │   ├── submission_model.hpp    submission 表访问（落库、列表、详情、队列）
 │   ├── db_conf.hpp             数据库连接配置
 │   ├── questions/              题库（每题一个目录，ACM 题另有 cases/）
-│   ├── templatehtml/           ctemplate 模板
+│   ├── templatehtml/           ctemplate 模板（含 admin*.html 管理页）
 │   ├── wwwroot/                静态页面（首页 / 登录 / 注册）
 │   └── conf/                   判题机列表、判题机 token
 ├── dp/                         数据库脚本（建库 + 各阶段升级脚本）
