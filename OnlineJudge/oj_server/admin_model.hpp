@@ -423,6 +423,7 @@ namespace ns_admin_model
         std::string header;
         std::string tail;
         std::string cases; // ACM 用例原文，格式见 ParseCases()
+        std::string tags;  // 标签，已归一化成"逗号分隔、无空格"
         int cpu_limit = 1;
         int mem_limit = 30000;
     };
@@ -561,6 +562,7 @@ namespace ns_admin_model
             p.cpu_limit = np.cpu_limit;
             p.mem_limit = np.mem_limit;
             p.mode = np.mode;
+            p.tags = np.tags;
             p.status = 0;
             std::string db_err;
             if (!problem_model_.Insert(p, &db_err))
@@ -590,6 +592,7 @@ namespace ns_admin_model
             np->cpu_limit = p.cpu_limit;
             np->mem_limit = p.mem_limit;
             np->mode = p.mode;
+            np->tags = p.tags;
 
             const std::string dir = kQuestionsDir + number + "/";
             ns_util::FileUtil::ReadFile(dir + "desc.txt", &np->desc, true);
@@ -741,6 +744,7 @@ namespace ns_admin_model
             p.cpu_limit = np.cpu_limit;
             p.mem_limit = np.mem_limit;
             p.mode = np.mode;
+            p.tags = np.tags;
             std::string db_err;
             if (!problem_model_.Update(number, p, &db_err))
             {

@@ -503,21 +503,27 @@ namespace ns_control
         {
             return model_.Reload();
         }
-        bool AllQuestions(std::string *html)
+        // N5：题库页服务端筛选 + 分页。参数都来自查询串，非法值一律当"不过滤"，
+        // 不要让用户随手改 URL 就 500。
+        bool AllQuestions(const std::string &keyword, const std::string &star,
+                          const std::string &tag, int page, std::string *html)
         {
-            bool ret = true;
-            std::vector<Question> all;
-            if (model_.GeyAllQuestions(&all))
-            {
-                sort(all.begin(), all.end(), [](const Question &q1, const Question &q2)
-                     { return std::atoi(q1.number.c_str()) < std::atoi(q2.number.c_str()); });
-                view_.AllExpandHtml(all, html);
-            }
-            else
-            {
-                ret = false;
-            }
-            return ret;
+            std::vector<Question> rows;
+            std::vector<std::string> tags;
+            int total = 0;
+            if (!model_.ListPageQuestions(keyword, star, tag, page, kAllPageSize, &rows, &total))
+                return false;
+            if (!model_.DistinctTags(&tags))
+                tags.clear(); // 标签下拉取不到不影响列表本身
+
+            const int max_page = total == 0 ? 1 : (total + kAllPageSize - 1) / kAllPageSize;
+            int cur = page;
+            if (cur < 1)
+                cur = 1;
+            if (cur > max_page)
+                cur = max_page;
+            view_.AllExpandHtml(rows, keyword, star, tag, cur, max_page, total, tags, html);
+            return true;
         }
         // 首页"练习推荐"：随机挑几道题，尽量覆盖不同难度。
         // 每次请求都重新洗牌，所以首页会"换一批"；难度均衡是为了别一上来全是困难题。
@@ -936,6 +942,7 @@ namespace ns_control
         }
 
         static const int kMaxRetry = 3;
+        static const int kAllPageSize = 20;
         // 与 compile_server 的 kMaxCodeBytes 保持一致
         static const size_t kMaxCodeBytes = 64 * 1024;
 

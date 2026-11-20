@@ -706,6 +706,48 @@ code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$NORMAL_COOKIE" "$OJ/adm
 code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$NORMAL_COOKIE" "$OJ/admin/metrics.json")
 [ "$code" = "403" ] && ok "普通用户访问 metrics.json 403" || bad "普通用户访问 metrics.json 返回 $code"
 
+# ---------- 17. 题目标签（N5） ----------
+echo "== 17. 题目标签（N5）=="
+tags_before=$(sql "select IFNULL(tags,'') from problem where number=12")
+ef=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems/12/edit")
+case "$ef" in
+    *'name="tags"'*"$tags_before"*) ok "编辑页回填了当前标签（$tags_before）";;
+    *) bad "编辑页没有回填标签";;
+esac
+
+# 提交带空格、空项、重复的标签：服务端要归一化成"逗号分隔、无空格、去重"
+code=$(curl -s -m 20 -o /dev/null -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/12/update" \
+    --data-urlencode 'title=LRU缓存' --data-urlencode 'star=困难' \
+    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' --data-urlencode 'mode=func' \
+    --data-urlencode 'tags= 哈希表 , 链表 ,, 设计 ,哈希表 ' \
+    --data-urlencode "desc@oj_server/questions/12/desc.txt" \
+    --data-urlencode "header@oj_server/questions/12/header.cpp" \
+    --data-urlencode "tail@oj_server/questions/12/tail.cpp")
+[ "$code" = "302" ] && ok "带空格/重复的标签能保存（302）" || bad "保存标签返回 $code"
+now=$(sql "select IFNULL(tags,'') from problem where number=12")
+[ "$now" = "哈希表,链表,设计" ] && ok "标签已归一化（space/重复都清掉）" || bad "标签归一化结果不对：$now"
+case "$(curl -s -m 10 "$OJ/all_questions?tag=%E9%93%BE%E8%A1%A8")" in
+    *"LRU缓存"*) ok "归一化后能被题库按标签筛到";;
+    *) bad "归一化后题库筛不到该标签";;
+esac
+
+# 单个标签超过 16 字节要拒绝，并且不能把库里的旧值冲掉
+code=$(curl -s -m 20 -o /tmp/oj_tag_err.html -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/12/update" \
+    --data-urlencode 'title=LRU缓存' --data-urlencode 'star=困难' \
+    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' --data-urlencode 'mode=func' \
+    --data-urlencode 'tags=这个标签明显超过十六个字节了' \
+    --data-urlencode "desc@oj_server/questions/12/desc.txt" \
+    --data-urlencode "header@oj_server/questions/12/header.cpp" \
+    --data-urlencode "tail@oj_server/questions/12/tail.cpp")
+[ "$code" = "400" ] && ok "超长标签被拒绝（400）" || bad "超长标签没有被拒绝，返回 $code"
+if grep -q "过长" /tmp/oj_tag_err.html; then ok "超长标签给出了明确提示"; else bad "超长标签没有提示原因"; fi
+[ "$(sql "select IFNULL(tags,'') from problem where number=12")" = "哈希表,链表,设计" ] \
+    && ok "校验失败不会改动已有标签" || bad "校验失败却改了库里的标签"
+
+# 复原（这个用例本身改过库）
+sql "UPDATE problem SET tags='$tags_before' WHERE number=12" >/dev/null
+rm -f /tmp/oj_tag_err.html
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

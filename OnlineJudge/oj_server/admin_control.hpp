@@ -98,6 +98,7 @@ namespace ns_admin_control
                 loaded["header"] = np.header;
                 loaded["tail"] = np.tail;
                 loaded["cases"] = np.cases;
+                loaded["tags"] = np.tags;
                 return view_.AdminProblemFormExpandHtml(loaded, "", true, number, html);
             }
             return view_.AdminProblemFormExpandHtml(vals, error, true, number, html);
@@ -116,6 +117,41 @@ namespace ns_admin_control
             return true;
         }
 
+        // 标签归一化：split 逗号 → trim → 去空/去重 → 拼回 "a,b,c"
+        static bool NormalizeTags(const std::string &raw, std::string *out, std::string *err)
+        {
+            std::vector<std::string> parts;
+            ns_util::StringUtil::SplitString(raw, &parts, ",");
+            std::vector<std::string> kept;
+            for (size_t i = 0; i < parts.size(); i++)
+            {
+                std::string t = Trim(parts[i]);
+                if (t.empty())
+                    continue;
+                if (t.size() > 16)
+                    return Fail(err, "标签「" + t + "」过长（单个上限 16 字节）");
+                bool dup = false;
+                for (size_t j = 0; j < kept.size(); j++)
+                    if (kept[j] == t)
+                        dup = true;
+                if (!dup)
+                    kept.push_back(t);
+            }
+            if (kept.size() > 8)
+                return Fail(err, "标签最多 8 个");
+            std::string joined;
+            for (size_t i = 0; i < kept.size(); i++)
+            {
+                if (i)
+                    joined += ",";
+                joined += kept[i];
+            }
+            if (joined.size() > 120)
+                return Fail(err, "标签总长度过大（上限 120 字节）");
+            *out = joined;
+            return true;
+        }
+
         // P4/P5 公共：表单 -> NewProblem + 校验
         bool BuildNewProblem(const std::map<std::string, std::string> &form, ns_admin_model::NewProblem *np, std::string *err)
         {
@@ -126,6 +162,10 @@ namespace ns_admin_control
             np->header = Field(form, "header");
             np->tail = Field(form, "tail");
             np->cases = Field(form, "cases");
+            // 标签：逗号分隔，归一化成"无空格、去重、最多 8 个、每个 ≤16 字节"。
+            // 存库形式必须规范，否则题库页的 FIND_IN_SET 筛选会漏掉带空格的写法。
+            if (!NormalizeTags(Field(form, "tags"), &np->tags, err))
+                return false;
 
             if (np->title.empty())
                 return Fail(err, "标题不能为空");

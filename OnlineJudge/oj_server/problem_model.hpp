@@ -11,7 +11,9 @@
 #include <cstdlib>
 #include <mutex>
 #include <mysql/mysql.h>
+#include <algorithm>
 #include "../comm/Log.hpp"
+#include "../comm/Util.hpp"
 #include "db_conf.hpp"
 
 namespace ns_problem_model
@@ -68,6 +70,99 @@ namespace ns_problem_model
         }
 
         // 按题号取一道题（只取在线的；已下线的题对判题/前台来说等于不存在）
+        // N5：题库页的服务端筛选 + 分页。
+        // 关键词同时匹配题名和题号（题号要求整体相等，避免 "1" 命中 "10"）；
+        // 标签用 FIND_IN_SET，所以 tags 必须存成"逗号分隔、无空格"的规范形式（由管理端写入时归一化）。
+        bool ListPage(const std::string &keyword, const std::string &star, const std::string &tag,
+                      int page, int page_size, std::vector<Problem> *out, int *total)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+
+            std::string where = "WHERE status = 0";
+            if (!keyword.empty())
+            {
+                std::string kw = Escape(keyword);
+                where += " AND (title LIKE '%" + kw + "%'";
+                // 纯数字才按题号精确匹配；LIKE '1%' 会让搜 1 出现 10、11、12、13
+                bool digits = !keyword.empty() &&
+                              keyword.find_first_not_of("0123456789") == std::string::npos;
+                if (digits)
+                    where += " OR number = " + keyword;
+                where += ")";
+            }
+            if (!star.empty())
+                where += " AND star = '" + Escape(star) + "'";
+            if (!tag.empty())
+                where += " AND FIND_IN_SET('" + Escape(tag) + "', REPLACE(tags,' ',''))";
+
+            std::string count_sql = "SELECT COUNT(*) FROM problem " + where;
+            if (mysql_query(&mysql_, count_sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "统计题目数量失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *cres = mysql_store_result(&mysql_);
+            if (!cres)
+                return false;
+            MYSQL_ROW crow = mysql_fetch_row(cres);
+            int n = (crow && crow[0]) ? std::atoi(crow[0]) : 0;
+            mysql_free_result(cres);
+            if (total)
+                *total = n;
+
+            if (page_size < 1)
+                page_size = 20;
+            if (page_size > 100)
+                page_size = 100;
+            int max_page = n == 0 ? 1 : (n + page_size - 1) / page_size;
+            if (page < 1)
+                page = 1;
+            if (page > max_page)
+                page = max_page;
+
+            std::string sql =
+                "SELECT id, number, title, star, cpu_limit, mem_limit, mode, status, "
+                "IFNULL(tags,'') FROM problem " + where +
+                " ORDER BY number LIMIT " + std::to_string(page_size) +
+                " OFFSET " + std::to_string((page - 1) * page_size);
+            return QueryLocked(sql, out);
+        }
+
+        // 题库页的标签下拉：只收在线题目的标签，去重后按字典序
+        bool DistinctTags(std::vector<std::string> *out)
+        {
+            std::vector<Problem> all;
+            {
+                std::lock_guard<std::mutex> lock(mtx_);
+                if (!QueryLocked("SELECT id, number, title, star, cpu_limit, mem_limit, mode, status, "
+                                 "IFNULL(tags,'') FROM problem WHERE status = 0 AND tags <> ''",
+                                 &all))
+                    return false;
+            }
+            std::vector<std::string> tags;
+            for (size_t i = 0; i < all.size(); i++)
+            {
+                std::vector<std::string> parts;
+                StringUtil::SplitString(all[i].tags, &parts, ",");
+                for (size_t j = 0; j < parts.size(); j++)
+                {
+                    std::string t = parts[j];
+                    // 兼容手工写库留下的空格
+                    while (!t.empty() && (t[0] == ' ' || t[0] == '\t'))
+                        t.erase(t.begin());
+                    while (!t.empty() && (t[t.size() - 1] == ' ' || t[t.size() - 1] == '\t'))
+                        t.erase(t.size() - 1);
+                    if (!t.empty())
+                        tags.push_back(t);
+                }
+            }
+            std::sort(tags.begin(), tags.end());
+            tags.erase(std::unique(tags.begin(), tags.end()), tags.end());
+            if (out)
+                *out = tags;
+            return true;
+        }
+
         bool GetByNumber(const std::string &number, Problem *out)
         {
             for (char c : number)
@@ -149,7 +244,7 @@ namespace ns_problem_model
                 "UPDATE problem SET title='" + Escape(p.title) + "',star='" + Escape(p.star) +
                 "',cpu_limit=" + std::to_string(p.cpu_limit) +
                 ",mem_limit=" + std::to_string(p.mem_limit) +
-                ",mode='" + Escape(p.mode) + "',update_time=NOW() WHERE number=" + number;
+                ",mode='" + Escape(p.mode) + "',tags='" + Escape(p.tags) + "',update_time=NOW() WHERE number=" + number;
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 if (err)

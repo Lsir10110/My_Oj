@@ -75,6 +75,7 @@
                 <div class="meta">
                     <span class="pill level" data-level="{{star}}">{{star}}</span>
                     <span>{{mode_text}}</span>
+                    {{#tags}}<a class="tag" href="{{href}}">{{name}}</a>{{/tags}}
                 </div>
             </div>
             <span class="limits">时间 {{cpu_limit}}s · 内存 {{mem_limit}}KB</span>

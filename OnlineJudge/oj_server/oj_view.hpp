@@ -67,18 +67,68 @@ namespace ns_view
         ~View()
         {
         }
-        void AllExpandHtml(const std::vector<Question> &all, std::string *html)
+        // N5：题库页改成服务端筛选 + 分页，所以这里要把"当前筛选条件"回填到表单，
+        // 并且翻页链接必须带上同样的条件（query_suffix），否则翻到第 2 页就变回全量了。
+        void AllExpandHtml(const std::vector<Question> &rows,
+                           const std::string &keyword, const std::string &star, const std::string &tag,
+                           int page, int max_page, int total,
+                           const std::vector<std::string> &all_tags, std::string *html)
         {
             std::string src_html = template_path + "all_questions.html";
             ctemplate::TemplateDictionary root("all_questions");
-            root.SetValue("total", std::to_string(all.size()));
-            for (auto &q : all)
+            root.SetValue("total", std::to_string(total));
+            root.SetValue("page", std::to_string(page));
+            root.SetValue("max_page", std::to_string(max_page));
+            root.SetValue("keyword", HtmlEscape(keyword));
+
+            std::string suffix;
+            if (!keyword.empty())
+                suffix += "&q=" + UrlEncode(keyword);
+            if (!star.empty())
+                suffix += "&star=" + UrlEncode(star);
+            if (!tag.empty())
+                suffix += "&tag=" + UrlEncode(tag);
+            root.SetValue("query_suffix", suffix);
+            if (page > 1)
+                root.AddSectionDictionary("has_prev")->SetValue("prev_page", std::to_string(page - 1));
+            if (page < max_page)
+                root.AddSectionDictionary("has_next")->SetValue("next_page", std::to_string(page + 1));
+
+            // 难度下拉的选中项：ctemplate 没法定向设置 <option selected>，只能每种状态一个正向 section
+            root.AddSectionDictionary(star == "简单" ? "sel_easy"
+                                      : star == "中等" ? "sel_medium"
+                                      : star == "困难" ? "sel_hard"
+                                                       : "sel_all");
+            for (size_t i = 0; i < all_tags.size(); i++)
+            {
+                ctemplate::TemplateDictionary *t = root.AddSectionDictionary("tag_list");
+                t->SetValue("name", HtmlEscape(all_tags[i]));
+                t->SetValue("selected", all_tags[i] == tag ? " selected" : "");
+            }
+            root.AddSectionDictionary(tag.empty() ? "tag_all_sel" : "tag_has_sel");
+
+            for (auto &q : rows)
             {
                 ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("question_list");
                 sub->SetValue("number", q.number);
                 sub->SetValue("title", q.title);
                 sub->SetValue("star", q.star);
+                std::vector<std::string> ts;
+                StringUtil::SplitString(q.tags, &ts, ",");
+                for (size_t i = 0; i < ts.size(); i++)
+                {
+                    std::string t = ts[i];
+                    while (!t.empty() && (t[0] == ' ' || t[0] == '\t'))
+                        t.erase(t.begin());
+                    while (!t.empty() && (t[t.size() - 1] == ' ' || t[t.size() - 1] == '\t'))
+                        t.erase(t.size() - 1);
+                    if (t.empty())
+                        continue;
+                    sub->AddSectionDictionary("tags")->SetValue("name", HtmlEscape(t));
+                }
             }
+            if (rows.empty())
+                root.AddSectionDictionary("no_result");
             // 获取渲染的html
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             // 模板里有语法错误时 GetTemplate 返回 nullptr，直接 Expand 会让整个进程段错误。
@@ -190,6 +240,7 @@ namespace ns_view
             root.SetValue("f_header", HtmlEscape(get("header", "#include <iostream>\nusing namespace std;\n\nclass Solution {\npublic:\n    // 在这里写你的代码\n};\n")));
             root.SetValue("f_tail", HtmlEscape(get("tail", "")));
             root.SetValue("f_cases", HtmlEscape(get("cases", "")));
+            root.SetValue("f_tags", HtmlEscape(get("tags", "")));
 
             const std::string mode = get("mode", "func");
             if (mode == "acm")
@@ -614,6 +665,23 @@ namespace ns_view
             root.SetValue("cpu_limit", std::to_string(q.cpu_limit));
             root.SetValue("mem_limit", std::to_string(q.mem_limit));
             root.SetValue("mode_text", q.mode == "acm" ? "ACM 模式" : "函数式");
+            // N5：标签（库内是逗号分隔的规范形式），页面上渲染成一排胶囊；
+            // 顺便给出标签筛选链接，点一下回题库只看这个标签的题。
+            std::vector<std::string> tags;
+            StringUtil::SplitString(q.tags, &tags, ",");
+            for (size_t i = 0; i < tags.size(); i++)
+            {
+                std::string t = tags[i];
+                while (!t.empty() && (t[0] == ' ' || t[0] == '\t'))
+                    t.erase(t.begin());
+                while (!t.empty() && (t[t.size() - 1] == ' ' || t[t.size() - 1] == '\t'))
+                    t.erase(t.size() - 1);
+                if (t.empty())
+                    continue;
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("tags");
+                d->SetValue("name", HtmlEscape(t));
+                d->SetValue("href", "/all_questions?tag=" + UrlEncode(t));
+            }
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             if (tpl == nullptr)
             {

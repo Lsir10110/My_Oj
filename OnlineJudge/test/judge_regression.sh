@@ -745,6 +745,39 @@ case "$(printf '%s' "$j" | pick stdout)" in
     *) bad "判题用户能读到 oj_server 源码：$(printf '%s' "$j" | pick stdout)" ;;
 esac
 
+# ---------- 15. 题库筛选与分页（N5） ----------
+echo "== 15. 题库筛选与分页（N5） =="
+# 标签筛选：初始化数据里"动态规划"只有第 5、10 题
+t=$(curl -s -m 10 "$OJ/all_questions?tag=%E5%8A%A8%E6%80%81%E8%A7%84%E5%88%92")
+case "$t" in *"共 2 道"*) ok "按标签筛选：动态规划 2 道";; *) bad "按标签筛选结果不对（期望 共 2 道）";; esac
+case "$t" in *"斐波那契数"*) ok "标签筛选结果包含第 5 题";; *) bad "标签筛选漏掉了第 5 题";; esac
+case "$t" in *"A+B问题"*) bad "标签筛选把不相关的题也带出来了";; *) ok "标签筛选不会带出无关题目";; esac
+
+# 题号搜索是精确匹配：搜 1 不能把 10/11/12/13 全搜出来
+n=$(curl -s -m 10 "$OJ/all_questions?q=1" | grep -o 'class="qlink"' | wc -l)
+[ "$n" = "1" ] && ok "题号搜索按整号匹配（搜 1 只出 1 道）" || bad "题号搜索命中 $n 道（期望 1）"
+
+# 关键词搜不到时给空态，而不是空白表格
+e=$(curl -s -m 10 "$OJ/all_questions?q=zzz_not_exist_7c1")
+case "$e" in *"没有找到匹配的题目"*) ok "搜不到时显示空态";; *) bad "搜不到时没有空态提示";; esac
+
+# 难度筛选
+d=$(curl -s -m 10 "$OJ/all_questions?star=%E5%9B%B0%E9%9A%BE")
+case "$d" in *"共 1 道"*"LRU缓存"*) ok "按难度筛选：困难只有 LRU 缓存";; *) bad "按难度筛选结果不对";; esac
+
+# 题目页把标签渲染成可点的筛选链接
+if curl -s -m 10 "$OJ/question/12" | grep -q 'href="/all_questions?tag='; then
+    ok "题目页的标签可点回题库筛选"
+else
+    bad "题目页没有标签筛选链接"
+fi
+# 题库页的筛选表单是 GET，刷新/分享能复现同一屏
+if curl -s -m 10 "$OJ/all_questions" | grep -q 'name="tag"'; then
+    ok "题库页提供标签下拉（服务端筛选）"
+else
+    bad "题库页没有标签筛选控件"
+fi
+
 # ---------- 15. 汇总 ----------
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"

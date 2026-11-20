@@ -25,6 +25,8 @@ namespace ns_model
         std::string tail;
         // 判题模式：func（函数式，默认，尾部拼 tail.cpp 里的测试）/ acm（程序式，读 stdin、比标准输出）
         std::string mode;
+        // 标签，逗号分隔（存库是同样的规范形式），空串表示没有标签
+        std::string tags;
     };
     // P2 起：题目"有哪些、什么参数"来自 problem 表；正文与用例仍然在文件里
     const std::string questions_path = "./questions/";
@@ -60,6 +62,7 @@ namespace ns_model
                 q.cpu_limit = p.cpu_limit;
                 q.mem_limit = p.mem_limit;
                 q.mode = p.mode;
+                q.tags = p.tags;
                 std::string path = questions_path + q.number + "/";
                 // 库里有题、目录却没文件：不让启动失败（否则一个坏目录拖垮整个站点），
                 // 但要把日志打出来，管理端 P3 的一致性自检也会标红。
@@ -99,6 +102,36 @@ namespace ns_model
                       });
             return true;
         }
+        // N5：题库列表走数据库分页（不读文件），返回的 Question 只有列表需要的字段
+        bool ListPageQuestions(const std::string &keyword, const std::string &star,
+                               const std::string &tag, int page, int page_size,
+                               std::vector<Question> *out, int *total)
+        {
+            std::vector<ns_problem_model::Problem> ps;
+            if (!problem_model_.ListPage(keyword, star, tag, page, page_size, &ps, total))
+                return false;
+            out->clear();
+            out->reserve(ps.size());
+            for (size_t i = 0; i < ps.size(); i++)
+            {
+                Question q;
+                q.number = ps[i].number;
+                q.title = ps[i].title;
+                q.star = ps[i].star;
+                q.mode = ps[i].mode;
+                q.tags = ps[i].tags;
+                q.cpu_limit = ps[i].cpu_limit;
+                q.mem_limit = ps[i].mem_limit;
+                out->push_back(q);
+            }
+            return true;
+        }
+
+        bool DistinctTags(std::vector<std::string> *out)
+        {
+            return problem_model_.DistinctTags(out);
+        }
+
         bool GetOneQuestion(const std::string &number, Question *q)
         {
             std::lock_guard<std::mutex> lock(mtx_);

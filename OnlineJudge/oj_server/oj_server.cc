@@ -52,9 +52,21 @@ int main()
     // 获取全部题目
 
     svr.Get("/all_questions", [&ctrl](const Request &req, Response &res)
-            { std::string html;
-                ctrl.AllQuestions(&html);
-                res.set_content(html, "text/html;charset=utf-8"); });
+            {
+        // 筛选与分页全部走查询串，刷新/分享 URL 都能复现同一屏
+        std::string keyword = req.has_param("q") ? req.get_param_value("q") : "";
+        std::string star = req.has_param("star") ? req.get_param_value("star") : "";
+        std::string tag = req.has_param("tag") ? req.get_param_value("tag") : "";
+        int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+        if (page < 1) page = 1;
+        std::string html;
+        if (!ctrl.AllQuestions(keyword, star, tag, page, &html))
+        {
+            res.status = 500;
+            res.set_content("题库加载失败，请稍后重试。", "text/plain; charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
 
     // 获取指定题目
     svr.Get(R"(/question/(\d+))", [&ctrl](const Request &req, Response &res)
@@ -524,7 +536,7 @@ int main()
         std::string number = req.matches[1];
         std::map<std::string, std::string> form;
         const char *keys[] = {"title", "star", "mode", "cpu_limit", "mem_limit",
-                              "desc", "header", "tail", "cases"};
+                              "desc", "header", "tail", "cases", "tags"};
         for (const char *k : keys)
             form[k] = req.get_param_value(k);
         std::string err;
@@ -565,7 +577,7 @@ int main()
 
         std::map<std::string, std::string> form;
         const char *keys[] = {"title", "star", "mode", "cpu_limit", "mem_limit",
-                              "desc", "header", "tail", "cases"};
+                              "desc", "header", "tail", "cases", "tags"};
         for (const char *k : keys)
             form[k] = req.get_param_value(k);
 
