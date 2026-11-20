@@ -79,6 +79,16 @@ if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:8081/hello"; then
 fi
 ok "compile_server 8081 可达"
 
+# 0) 单实例检查：httplib 在 Linux 给监听 socket 设了 SO_REUSEPORT，两个 oj_server 能同时绑 8080，
+#    内核把请求分给任意一个。若一个是同步、一个是异步，就会出现"探测说同步、判题却拿到 PENDING"的怪象。
+OJ_COUNT=$(pgrep -x oj_server 2>/dev/null | wc -l)
+if [ "$OJ_COUNT" -gt 1 ]; then
+    echo "[STOP] 发现 $OJ_COUNT 个 oj_server 进程（SO_REUSEPORT 允许同时绑 8080），结果会随机分到不同实例。"
+    echo "       请先 kill 到只剩一个再跑："
+    pgrep -ax oj_server | sed 's/^/       /'
+    exit 1
+fi
+
 # ---------- 1. 准备测试账号 ----------
 echo "== 1. 准备测试账号 =="
 curl -s -m 5 -o /dev/null -X POST "$OJ/register" -H 'Content-Type: application/json' \

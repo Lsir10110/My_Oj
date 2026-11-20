@@ -35,6 +35,15 @@ bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
 pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
 
+# 单实例检查：httplib 用 SO_REUSEPORT，两个 oj_server 能同时绑 8080，请求会随机分到不同实例，
+# 一个同步一个异步时会出现"入队了却等不到结果"之类无法解释的现象。
+OJ_COUNT=$(pgrep -x oj_server 2>/dev/null | wc -l)
+if [ "$OJ_COUNT" -gt 1 ]; then
+    echo "[STOP] 发现 $OJ_COUNT 个 oj_server 进程（SO_REUSEPORT 允许同时绑 8080），请先 kill 到只剩一个："
+    pgrep -ax oj_server | sed 's/^/       /'
+    exit 1
+fi
+
 echo "== 0. 连通性与模式探测 =="
 if ! curl -s -m 3 -o /dev/null "$OJ/all_questions"; then
     echo "  oj_server 8080 不可达"
