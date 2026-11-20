@@ -70,7 +70,8 @@ namespace ns_model
                     LOG(WARNING) << "题面缺失: " << path << "desc.txt\n";
                 if (!FileUtil::ReadFile(path + "header.cpp", &(q.hander), true))
                     LOG(WARNING) << "模板 header 缺失: " << path << "header.cpp\n";
-                if (!FileUtil::ReadFile(path + "tail.cpp", &(q.tail), true))
+                // 只有函数式判题才拼 tail；ACM 题没有 tail.cpp 是正常的，不该刷警告
+                if (q.mode != "acm" && !FileUtil::ReadFile(path + "tail.cpp", &(q.tail), true))
                     LOG(WARNING) << "模板 tail 缺失: " << path << "tail.cpp\n";
                 fresh.insert({q.number, q});
             }

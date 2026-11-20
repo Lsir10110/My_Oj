@@ -3827,3 +3827,98 @@ bool DistinctTags(std::vector<std::string> *out);
    如果以后把"全部标签"从第一位挪走，这里要补一个 `sel_all_tag` section。
 2. 首页推荐卡片与题库列表用的是两套渲染（前者 JS、后者服务端），短期没问题，
    但"练习推荐"点进去以后没有"再换一批"的入口，只能回首页。
+
+## 45. 第 45 轮：题库扩充到 140 题 + N6 离线判题回归
+
+### 45.1 为什么做
+
+题库原来只有 13 道题（1–12 函数式、13 一道 ACM），做练习/演示都撑不起来；而判题链路的回归
+又必须依赖真实判题机（systemd、ojrun、g++），换台机器就没法验。这一轮同时解决这两件事：
+
+1. 扩充题库到 140 题，覆盖多种题型与难度；
+2. N6：用"假判题机"把 oj_server 的判题链路做成完全可离线回归。
+
+### 45.2 题库扩充
+
+**为什么新题全部用 ACM 模式**：函数式题要为每题写 `header.cpp` + `tail.cpp` 测试骨架，
+题库一多就是成倍的模板劳动；ACM 只要"读 stdin、写 stdout"，判题侧已有逐组比对（S7/S8），
+用例可以由参考答案直接跑出来。现有 12 道函数式题保持不动，新题一律 `mode=acm`。
+
+新增工具都在 `tools/gen_bank/`：
+
+| 文件 | 作用 |
+|---|---|
+| `SPEC.md` | 批次文件规范：字段、标签表、题面三段式、用例 3~6 组且首组等于样例、ref 必须完整可编译 |
+| `check_batch.py` | 单批自检：字段/重名/题面段落/用例组数/首组等于样例；编译 ref、跑全部用例并比对；超时/超长输出报警 |
+| `build_bank.py` | 合并批次、跨批查重、从 `MAX(number)+1` 编号、写 `questions/N/`、生成幂等 SQL、直接灌库、写 `manifest.json` |
+| `bank_verify.py` | 端到端校验：按 manifest 把每题参考答案提交给真实判题链路，轮询到 `done` 后断言 AC |
+
+出题方式是 5 个 subagent 并行，各写一个批次文件、各 26 题，主题按"数组/字符串/二分/DP/图树"分工，
+每个 agent 自己跑 `check_batch.py` 修到全绿才交。
+
+合并时发现 3 道跨批重名题（`合并所有重叠区间`、`滑动窗口最大值`、`最小覆盖子串`），
+保留 batch_01 的版本、删掉另外两批里的重复项（批次文件里是 `dict(...)` 调用而不是字面量，
+删除脚本用 `ast.Call` + `keywords` 定位，不能用 `ast.Dict`）。最终 **127 道新题，编号 #14–#140**。
+
+结果：
+
+```
+题库现有最大题号 13 -> 编号 14..140
+难度分布：简单 44  中等 47  困难 36
+端到端判题校验：合计 127 题，AC 127 题，失败 0 题，用时 210.4s
+```
+
+第一次跑端到端校验时，脚本的轮询判断写成"verdict 不是 PENDING 就返回"，而排队中的状态
+`state=judging, verdict=""` 也会满足条件，于是所有题被误判成失败；改成"只有 `state == done` 才取结果"。
+
+### 45.3 N6：假判题机 + 离线回归
+
+`test/fake_compile_server.py`：一个不编译、不跑的假判题机，按提交代码里的注释指令返回预设结果：
+
+```
+// @status: 0         单次接口的状态码
+// @statuses: 0,1,152  批量接口每组的状态码
+// @reason/@stdout/@stderr/@delay
+// @http: 503          直接返回这个 HTTP 状态
+```
+
+它实现 `/hello`、`/compile_and_run`、`/compile_and_run_batch`，同样校验 `X-Judge-Token`。
+`test/offline_regression.sh` 用它把 `conf/service_machine.conf` 临时指过去、以同步模式重启
+`oj_server`，跑完成结论映射（AC/WA/CE/TLE/MLE/RE/SE）、后端 503 摘除、落库、判题机不可用快速失败，
+退出时 `trap` 还原配置并重启回异步模式。**不依赖 g++、root、systemd。**
+
+### 45.4 这一轮踩的坑
+
+1. **假判题机只能监听 127.0.0.1 导致全判 SE**：`service_machine.conf` 里写的是局域网 IP
+   （`192.168.175.129: 8099`），假服务器只 bind `127.0.0.1`，连接直接被拒；改成 `0.0.0.0` 才通。
+2. **`rename` 又被环境挡成 EXDEV**：N2 的 `apply()` 直接调 `std::rename`，在 Landlock 沙箱里
+   跨目录 rename 返回 `Invalid cross-device link`，编辑题目全 400。补了 `ProblemLifecycle::MoveFile`：
+   `rename` 失败且 `errno == EXDEV` 时退化成"复制 + 删源"，其他错误照旧上报（否则会把回滚掩盖掉）。
+3. **ACM 题没有 `tail.cpp` 刷 127 条警告**：`Reload()` 无条件读 `tail.cpp`；改成只有 `mode != "acm"` 才读，
+   启动日志终于干净。
+4. **断言写死了 13 题**：`admin_regression.sh` 里"题库页渲染 13 道""列表 13 行"、`judge_regression.sh`
+   的"动态规划 2 道""困难 1 道"全部失效。统一改成**从库里数**（`select count(*) ... where ...`），
+   题库再扩也不用改脚本。
+5. **搜索框会回显关键字**：想断言"删掉的题搜不到"，不能判断页面里有没有标题（搜索框的 `value` 也有），
+   要看"没有找到匹配的题目"这个空态。
+6. **分页后新题不在第 1 页**：新题编号最大、排在最后；断言得用 `-G --data-urlencode "q=标题"` 搜索，
+   不能只看 `/all_questions` 首页。
+7. `pkill -f "fake_compile_server.py"` 会匹配到自己的命令行把自己杀掉（老毛病），杀测试服务用
+   `pgrep -x python3` + `/proc/<pid>/cmdline` 过滤。
+
+### 45.5 回归
+
+| 套件 | 结果 |
+|---|---|
+| `tools/gen_bank/bank_verify.py` | 127/127 AC |
+| `test/admin_regression.sh` | 138/138 |
+| `test/async_regression.sh` | 22/22 |
+| `test/judge_regression.sh`（同步） | 75/75 |
+| `test/offline_regression.sh`（N6） | 12/12 |
+
+### 45.6 遗留
+
+- 题库每页固定 20 题、筛选每次两次查库（上千题时需要缓存或标签表）；
+- 标签没有字典，管理员手输错别字会产生新标签；
+- 只搜题号/题名，不搜题面正文；
+- 假判题机覆盖的是"结论映射"，不覆盖编译/运行本身（那部分仍由真机回归保证）。

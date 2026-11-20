@@ -1,0 +1,32 @@
+请设计一个容量为 k 的循环双端队列，队列中的元素个数不能超过 k。需要支持六种操作：pushFront x 在队首插入 x；pushBack x 在队尾插入 x；popFront 删除并返回队首元素；popBack 删除并返回队尾元素；getFront 返回队首元素；getRear 返回队尾元素。若插入时队列已满，输出 FULL 且不插入；若删除或查询时队列为空，输出 EMPTY 且不做任何改动。
+
+输入格式:
+第一行一个整数 k（1 <= k <= 1000），表示队列容量。
+第二行一个整数 q（1 <= q <= 2000），表示操作个数。
+接下来 q 行，每行一个操作，格式为 pushFront x、pushBack x、popFront、popBack、getFront 或 getRear 之一，其中 x 为 32 位整数。
+
+输出格式:
+按操作顺序输出：插入失败时输出 FULL；popFront、popBack 成功时输出被删除的元素；getFront、getRear 成功时输出对应元素；队列为空时输出 EMPTY。插入成功不输出任何内容。
+
+示例:
+输入:
+3
+8
+pushBack 1
+pushBack 2
+pushFront 3
+getFront
+getRear
+popBack
+getRear
+popFront
+输出:
+3
+2
+2
+1
+3
+
+提示:
+- 本题是 ACM 模式：提交完整程序（含 main），从标准输入读、向标准输出写。
+- 容量固定为 k，出队后的空位可以继续使用。

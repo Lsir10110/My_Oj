@@ -13,6 +13,8 @@
 #include <set>
 #include <cstdio>
 #include <dirent.h>
+#include <cstring>
+#include <cerrno>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -289,6 +291,19 @@ namespace ns_admin_model
             if (!CopyTree(src, dst))
                 return false;
             return RemoveTree(src);
+        }
+
+        // 单文件移动：rename 遇到 EXDEV（跨挂载点，或被 Landlock 这类 LSM 挡下）时退化成复制+删源。
+        // 只处理 EXDEV，其他错误（权限、目标不可写）必须原样报错，否则回滚逻辑会被掩盖。
+        static bool MoveFile(const std::string &src, const std::string &dst)
+        {
+            if (rename(src.c_str(), dst.c_str()) == 0)
+                return true;
+            if (errno != EXDEV)
+                return false;
+            if (!CopyFile(src, dst))
+                return false;
+            return unlink(src.c_str()) == 0;
         }
 
         static bool CopyTree(const std::string &src, const std::string &dst)
@@ -679,9 +694,9 @@ namespace ns_admin_model
                 }
                 std::string from = staging + "/" + rel;
                 std::string to = dir + rel;
-                if (std::rename(from.c_str(), to.c_str()) != 0)
+                if (!ProblemLifecycle::MoveFile(from, to))
                 {
-                    *err = "替换文件失败：" + to;
+                    *err = "替换文件失败：" + to + "（" + from + "：" + std::strerror(errno) + "）";
                     return false;
                 }
                 applied.push_back(rel);

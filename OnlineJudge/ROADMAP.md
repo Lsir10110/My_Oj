@@ -18,9 +18,13 @@
 > 编辑题目走「快照 → 逐个原子替换 → 落库，失败按清单回滚」，孤儿目录可一键归档到 `_deleted/orphan-*/`。
 > 第 41 轮完成 **N3 判题机 Landlock 沙箱**（读 `/proc`、写 `/tmp`、读题库与 `oj_server` 源码一律 EACCES）；
 > 第 42 轮完成 **N4 观测性**（`/admin/metrics` + 全量周期探活 + 负载并列轮转）；
-> 第 43 轮完成 **N5 题库服务端筛选/分页 + 标签体系**（`?q=&star=&tag=&p=`，标签写入归一化）。
+> 第 43 轮完成 **N5 题库服务端筛选/分页 + 标签体系**（`?q=&star=&tag=&p=`，标签写入归一化）；
+> 第 44 轮做了一轮文档回归（把 ROADMAP/README/FRONTEND_STYLE/PLAN 与实际状态对齐），并修掉 N5 带出的两处 UI 回归。
+> 第 45 轮把题库从 13 题扩到 **140 题**（127 道 ACM 题、`tools/gen_bank/` 批量生成、端到端 127/127 AC），
+> 并完成 **N6 离线判题回归**（`test/fake_compile_server.py` + `test/offline_regression.sh`，不需要真机）。
 > 当前断言数：`test/judge_regression.sh` **75** 项 · `test/admin_regression.sh` **138** 项 ·
-> `test/async_regression.sh` **22** 项 · `test/queue_model_test` **8** 项 · `test/scale_check.sh` **12** 项。
+> `test/async_regression.sh` **22** 项 · `test/queue_model_test` **8** 项 · `test/scale_check.sh` **12** 项 ·
+> `test/offline_regression.sh` **12** 项 · `tools/gen_bank/bank_verify.py` **127** 题。
 > 阶段总结（已完成能力 / 遗留问题 / 后续 N1–N7 方向）见本文第八节。
 
 ---
@@ -420,7 +424,7 @@ CREATE TABLE IF NOT EXISTS submission (
 | N3 ✅ | 判题机隔离加固（Landlock 白名单，按需上 seccomp） | 用户代码是最大的不可信输入，越早收口越好 |
 | N4 ✅ | 观测性（`/admin/metrics`：队列长度、平均耗时、判题机状态） | 有数据才谈得上调优，也为 N1 的扩容效果提供证据 |
 | N5 ✅ | 题库服务端筛选/分页 + 标签体系（`problem.tags` 已预留） | 题目数量上来后的自然需求 |
-| N6 | 离线可跑的判题回归（假 compile_server + 固定时钟） | 让测试不再依赖真实机器，方便 CI |
+| N6 ✅ | 离线可跑的判题回归（假 compile_server 指令集） | 让测试不再依赖真实机器，方便 CI |
 | N7 | 时区改造（统一存 UTC，展示层换算） | 现阶段单地区够用，属于"正确但不必急" |
 
 **N1 已完成**（见 `DEVLOG.md` 第 39 节）：两台分担、故障摘除、恢复回池、容量 4→8。
@@ -441,4 +445,12 @@ CREATE TABLE IF NOT EXISTS submission (
 （`?q=&star=&tag=&p=`，翻页保留条件）；标签落地到 `problem.tags`
 （写入归一化成"逗号分隔、无空格、去重、≤8 个"，题库页可按标签筛、题目页标签可点回题库）；
 `dp/008_seed_tags.sql` 给已有 13 题补了初始标签。
-下一轮做 **N6 离线判题回归**（不依赖真机的判题回归）。
+**N6 已完成**（见 `DEVLOG.md` 第 45 节）：新增 `test/fake_compile_server.py`（按代码注释指令返回预设的
+status/stdout/reason/HTTP 码）与 `test/offline_regression.sh`（12 项：结论映射、503 摘除、落库、快速失败），
+跑完自动还原 `service_machine.conf` 并切回异步模式；不需要 g++、root 或真实判题机。
+
+**题库扩充**（同一轮）：题库从 13 题扩到 **140 题**，新增 127 道 ACM 题（#14–#140），
+由 `tools/gen_bank/`（`SPEC.md` + `check_batch.py` + `build_bank.py` + `bank_verify.py`）批量生成与校验，
+端到端提交参考答案 **127/127 AC**。
+
+下一轮做 **N7 时区改造**（统一存 UTC、展示层换算）。

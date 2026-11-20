@@ -8,7 +8,7 @@
 
 ## 功能特性
 
-- **题库**：12 道函数式题目（服务端拼 `tail.cpp` 中的测试用例）+ 1 道 ACM 模式试点题（case 逐组比对）
+- **题库**：共 140 道题 —— 12 道函数式题（服务端拼 `tail.cpp` 中的测试用例）+ 128 道 ACM 题（读 stdin、out 逐组比对）；覆盖数组/字符串/二分/DP/图树等题型，支持按题号、题名、难度、标签筛选与分页
 - **判题**：编译错误、答案错误、超时、内存超限、运行错误、系统错误六类结论；CPU 时间与峰值内存度量
 - **管理端**：管理员（`user.role=1`）可进入 `/admin`，查看题库列表与"库表 ↔ 磁盘"一致性自检，并新增、编辑、下线/恢复题目（函数式 / ACM），ACM 用例可逐组增改删，所有管理操作写审计日志（可按动作/管理员/对象/日期筛选并分页）；判题机掉线后自动探活恢复；后台可管理用户角色与封禁，用户列表支持搜索、状态筛选与分页；题目写入走"暂存区 + 快照回滚"（新增/编辑中途失败不会留下半道题），孤儿目录可一键归档
 - **提交记录**：每次提交落库，支持列表页 `/submissions` 与详情页 `/submission/{id}`（代码、输出、耗时内存）
@@ -196,6 +196,18 @@ cd oj_server && g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test \
 
 # 管理端回归（角色/题目 CRUD/用例/审计/指标/用户/标签，共 138 项）
 ./test/admin_regression.sh            # 需要 admin01 管理员账号，脚本会自己创建
+
+# 离线判题回归（N6）：假判题机，不需要 g++ / root / 真实判题机
+./test/offline_regression.sh          # 12 项，跑完自动还原 service_machine.conf 并重启
+```
+
+题库扩充工具（新增题目时用）：
+
+```bash
+python3 tools/gen_bank/check_batch.py tools/gen_bank/batch_XX.py   # 单批自检
+python3 tools/gen_bank/build_bank.py                               # 预览（不写文件）
+python3 tools/gen_bank/build_bank.py --write --sql --insert        # 落盘 + 生成 SQL + 灌库
+python3 tools/gen_bank/bank_verify.py                              # 提交参考答案，要求全部 AC
 ```
 
 ## 部署（systemd + 专用用户）
@@ -245,8 +257,9 @@ OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regres
   异步判题（数据层 + worker + 前端轮询，默认开启）；用户角色与题目管理（P1–P7，含用例管理、
   下线归档、操作日志）、判题机自动恢复、统一前端设计系统（含练习推荐动态取题）。
 - 已完成（N 系列）：N1 横向扩容演练、N2 题目一致性事务化、N3 Landlock 文件系统沙箱、
-  N4 `/admin/metrics` 观测性与全量探活、N5 题库服务端筛选/分页 + 标签体系。
-- 待做：N6 离线可跑的判题回归（假 `compile_server`）、N7 时区改造（统一存 UTC、展示层换算）。
+  N4 `/admin/metrics` 观测性与全量探活、N5 题库服务端筛选/分页 + 标签体系、N6 离线判题回归。
+- 题库扩充：新增 127 道 ACM 题（#14–#140），端到端判题校验 127/127 AC。
+- 待做：N7 时区改造（统一存 UTC、展示层换算）；详见 [`ROADMAP.md`](ROADMAP.md) 第八节。
   详见 [`ROADMAP.md`](ROADMAP.md) 第八节。
 
 ## 已知限制
@@ -254,7 +267,7 @@ OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regres
 - 题库查询每次请求两次查库（COUNT + 列表）+ 一次标签查询，题目上千后需要缓存或 tag 表。
 - 标签是自由文本，没有字典，打错字会产生新标签；`dp/008_seed_tags.sql` 只补初始值。
 - 指标是即时查询，没有历史曲线，也没有 Prometheus 格式。
-- 判题回归依赖真实判题机（N6 之前无法离线跑）。
+- 离线回归只覆盖"结论映射/落库/调度"这一段，编译与运行仍靠真机回归。
 
 ## 文档
 

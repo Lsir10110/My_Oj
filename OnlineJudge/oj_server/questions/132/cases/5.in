@@ -1,0 +1,7 @@
+6
+push 2
+push 1
+pop
+push 5
+getMin
+top

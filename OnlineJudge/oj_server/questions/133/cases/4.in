@@ -1,0 +1,7 @@
+2
+5
+pushBack 1
+pushBack 2
+pushFront 0
+popBack
+getRear

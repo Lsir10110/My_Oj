@@ -1,0 +1,10 @@
+3
+8
+pushBack 1
+pushBack 2
+pushFront 3
+getFront
+getRear
+popBack
+getRear
+popFront

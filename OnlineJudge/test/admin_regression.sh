@@ -136,11 +136,12 @@ role_normal=$(curl -s -m 5 -b "$NORMAL_COOKIE" "$OJ/me" | python3 -c 'import jso
 
 echo "== 5. 题目元数据入库（P2）=="
 db_count=$(sql "select count(*) from problem where status=0")
-[ "$db_count" = "13" ] && ok "problem 表在线题目 13 条" || bad "problem 表在线题目 $db_count 条（期望 13）"
+[ "$db_count" -ge 13 ] && ok "problem 表在线题目 $db_count 条" || bad "problem 表只有 $db_count 条（至少应有 13）"
 
 page=$(curl -s -m 10 "$OJ/all_questions")
 links=$(printf '%s' "$page" | grep -o '/question/[0-9]\+' | sort -u | wc -l | tr -d ' ')
-[ "$links" = "13" ] && ok "题库页渲染出 13 道题（元数据来自库、正文来自文件）" || bad "题库页只有 $links 道题"
+EXPECT_LINKS=$(( db_count < 20 ? db_count : 20 ))
+[ "$links" = "$EXPECT_LINKS" ] && ok "题库页渲染出 $links 道题（每页 20，元数据来自库）" || bad "题库页渲染出 $links 道题（期望 $EXPECT_LINKS）"
 
 acm_mode=$(sql "select mode from problem where number=13")
 [ "$acm_mode" = "acm" ] && ok "第 13 题 mode=acm 已入库" || bad "第 13 题 mode=$acm_mode（期望 acm）"
@@ -150,10 +151,10 @@ case "$body" in *"判断回文数"*) ok "题目详情页仍能读到题目与题
 
 echo "== 6. 题目管理列表 + 一致性自检（P3）=="
 page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
-case "$page" in *"共 13 道"*) ok "列表页统计到 13 道题";; *) bad "列表页统计异常";; esac
+case "$page" in *"共 $db_count 道"*) ok "列表页统计到 $db_count 道题";; *) bad "列表页统计异常（期望 共 $db_count 道）";; esac
 
 rows=$(printf '%s' "$page" | grep -o '/question/[0-9]\+' | sort -u | wc -l | tr -d ' ')
-[ "$rows" = "13" ] && ok "13 行都能链回题目页" || bad "列表只渲染了 $rows 行"
+[ "$rows" = "$db_count" ] && ok "$rows 行都能链回题目页" || bad "列表只渲染了 $rows 行（期望 $db_count）"
 
 case "$page" in *"一致性检查通过"*) ok "磁盘与数据库一致（无缺文件）";; *) bad "一致性自检报了问题";; esac
 case "$page" in *"3 组"*) ok "ACM 题显示用例组数";; *) bad "ACM 题用例列异常";; esac
@@ -224,9 +225,9 @@ fi
 if [ -n "$NEW_NUM" ]; then
     [ -f "oj_server/questions/$NEW_NUM/desc.txt" ] && [ -f "oj_server/questions/$NEW_NUM/tail.cpp" ] \
         && ok "题目文件已落盘（questions/${NEW_NUM}/）" || bad "题目文件缺失"
-    case "$(curl -s -m 10 "$OJ/all_questions")" in
-        *"$NEW_TITLE"*) ok "题库页立刻能看到新题（无需重启）";;
-        *) bad "题库页看不到新题（缓存没刷新？）";;
+    case "$(curl -s -m 10 -G --data-urlencode "q=$NEW_TITLE" "$OJ/all_questions")" in
+        *"$NEW_TITLE"*) ok "题库页立刻能搜到新题（无需重启）";;
+        *) bad "题库页搜不到新题（缓存没刷新？）";;
     esac
 
     # 7.3 新题能正常判题（AC）
@@ -249,9 +250,10 @@ if [ -n "$NEW_NUM" ]; then
     sql "DELETE FROM problem WHERE number=$NEW_NUM" >/dev/null 2>&1
     sql "DELETE FROM submission WHERE question_number='$NEW_NUM'" >/dev/null 2>&1
     curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/reload" -d ''
-    case "$(curl -s -m 10 "$OJ/all_questions")" in
-        *"$NEW_TITLE"*) bad "删掉的题还在题库页上";;
-        *) ok "删除后重新加载，题库页不再出现";;
+    # 注意：搜索框会回显关键字，所以不能拿标题判断；看的是"没有找到匹配的题目"这个空态
+    case "$(curl -s -m 10 -G --data-urlencode "q=$NEW_TITLE" "$OJ/all_questions")" in
+        *"没有找到匹配的题目"*) ok "删除后重新加载，题库页不再出现";;
+        *) bad "删掉的题还能搜到";;
     esac
 fi
 
@@ -420,7 +422,7 @@ if [ -n "$OFF_NUM" ]; then
     [ -f "oj_server/questions/$OFF_NUM/tail.cpp" ] && ok "题库目录已搬回" || bad "题库目录没搬回来"
     [ -z "$(ls -d oj_server/questions/_deleted/"$OFF_NUM"-* 2>/dev/null)" ] \
         && ok "归档目录已清空" || bad "归档目录还留着"
-    case "$(curl -s -m 10 "$OJ/all_questions")" in
+    case "$(curl -s -m 10 -G --data-urlencode "q=$OFF_TITLE" "$OJ/all_questions")" in
         *"$OFF_TITLE"*) ok "恢复后题库页重新出现";;
         *) bad "恢复后题库页还是看不到";;
     esac
@@ -645,22 +647,48 @@ else
     ok "暂存区没有残留"
 fi
 
-# 编辑失败必须不落盘：把题目目录改成只读，提交一次改动，文件内容必须不变
-TARGET="oj_server/questions/13"
-sum_before=$(md5sum "$TARGET/desc.txt" "$TARGET/header.cpp" 2>/dev/null | md5sum)
-chmod 555 "$TARGET"
-curl -s -m 20 -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/13/update" \
+# 编辑失败必须不落盘：拿一道临时题，把 header.cpp 换成一个同名目录，让第二个文件替换必然失败，
+# 再看第一个文件（desc.txt）有没有被回滚。
+# （以前这里直接拿 #13 做实验 —— 一旦 chmod 没生效，回归脚本就会把真题目改脏，已改成临时题）
+TMP_TITLE="N2回归临时题_$$"
+curl -s -m 10 -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/create" \
+    --data-urlencode "title=$TMP_TITLE" --data-urlencode 'star=简单' \
+    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' \
+    --data-urlencode 'mode=acm' --data-urlencode 'desc=临时题，用于验证写失败回滚' \
+    --data-urlencode 'header=int main(){return 0;}' \
+    --data-urlencode 'cases=1 2
+---
+3'
+TMP_NUM=$(sql "SELECT number FROM problem WHERE title='$TMP_TITLE'")
+if [ -z "$TMP_NUM" ]; then
+    bad "临时题没创建成功，跳过写失败回滚用例"
+    TARGET="oj_server/questions/$TMP_NUM"
+else
+    ok "临时题创建成功（#${TMP_NUM}）"
+fi
+TARGET="oj_server/questions/$TMP_NUM"
+sum_before=$(md5sum "$TARGET/desc.txt" 2>/dev/null | md5sum)
+# 用一个同名目录占住 header.cpp 的位置：rename/复制过去都会失败（EISDIR/ENOTDIR），
+# 这样 apply 的第二步必失败，正好验证"已经替换的 desc.txt 会被清单回滚"。
+[ -n "$TMP_NUM" ] && mv "$TARGET/header.cpp" "$TARGET/header.cpp.orig" && mkdir "$TARGET/header.cpp"
+[ -n "$TMP_NUM" ] && curl -s -m 20 -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/$TMP_NUM/update" \
     --data-urlencode 'title=A+B问题' --data-urlencode 'star=简单' \
     --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' \
     --data-urlencode 'mode=acm' --data-urlencode 'desc=回归脚本不该写进去的题面' \
-    --data-urlencode "header@$TARGET/header.cpp" \
+    --data-urlencode "header@$TARGET/header.cpp.orig" \
     --data-urlencode 'cases=1 2
 ---
-3' >/dev/null
-sum_after=$(md5sum "$TARGET/desc.txt" "$TARGET/header.cpp" 2>/dev/null | md5sum)
-chmod 755 "$TARGET"
-[ "$sum_before" = "$sum_after" ] && ok "只读目录下编辑失败，文件保持原样" || bad "编辑失败却改动了文件"
+3'
+sum_after=$(md5sum "$TARGET/desc.txt" 2>/dev/null | md5sum)
+[ "$sum_before" = "$sum_after" ] && ok "中途失败后 desc.txt 被回滚，文件保持原样" || bad "编辑失败却改动了文件"
 rm -rf oj_server/questions/.staging/* 2>/dev/null
+if [ -n "$TMP_NUM" ]; then
+    rmdir "$TARGET/header.cpp" 2>/dev/null
+    rm -rf "$TARGET"
+    sql "DELETE FROM problem WHERE number=$TMP_NUM" >/dev/null 2>&1
+    sql "DELETE FROM submission WHERE question_number='$TMP_NUM'" >/dev/null 2>&1
+    ok "临时题已清理（#${TMP_NUM}）"
+fi
 
 # ---------- 16. 运行指标（N4） ----------
 echo "== 16. 运行指标（N4）=="

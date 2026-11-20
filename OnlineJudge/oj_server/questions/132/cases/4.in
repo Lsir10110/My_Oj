@@ -1,0 +1,6 @@
+5
+push -1
+push -1
+push 0
+getMin
+pop

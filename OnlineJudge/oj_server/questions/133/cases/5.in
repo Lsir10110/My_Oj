@@ -1,0 +1,8 @@
+5
+6
+pushBack 1
+pushBack 2
+pushFront 3
+popFront
+popFront
+popFront

@@ -1,0 +1,7 @@
+6
+push 1
+push 2
+front
+pop
+size
+pop

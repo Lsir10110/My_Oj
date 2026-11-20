@@ -1,0 +1,5 @@
+1
+3
+pushFront 5
+pushBack 6
+getFront

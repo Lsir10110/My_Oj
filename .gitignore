@@ -26,3 +26,6 @@ bin-release/
 # 题目归档区与写盘暂存区（运行期数据，不进版本库）
 OnlineJudge/oj_server/questions/_deleted/
 OnlineJudge/oj_server/questions/.staging/
+
+# Python 缓存
+**/__pycache__/
