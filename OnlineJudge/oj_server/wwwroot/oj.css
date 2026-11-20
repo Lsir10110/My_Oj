@@ -513,6 +513,7 @@ pre.stderr { background: #fdf4f6; color: #7f1d2d; }
 .admin-tabs a:hover { color: var(--oj-accent); }
 .admin-tabs a.current { color: var(--oj-accent); }
 
+.page-head .head-ops { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .page-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .page-head h1 { margin: 0; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.15; letter-spacing: -.045em; }
 .page-head .sub { margin: 8px 0 0; color: var(--oj-muted); }

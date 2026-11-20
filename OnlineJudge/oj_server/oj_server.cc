@@ -220,13 +220,25 @@ int main()
         if (!require_admin(req, res, &admin))
             return;
         std::string html;
-        if (!admin_ctrl.ProblemList(&html))
+        if (!admin_ctrl.ProblemList(req.get_param_value("cleaned"), &html))
         {
             res.status = 500;
             res.set_content("页面渲染失败", "text/plain;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
+
+    // N2：把磁盘上存在、题库表里没有的题目目录归档到 questions/_deleted/orphan-<时间戳>/
+    svr.Post("/admin/problems/clean-orphans", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string msg;
+        admin_ctrl.CleanOrphans(admin, req.remote_addr, &msg);
+        // 结果放在 query 里带回列表页：即使这里失败也只是提示不准，不影响归档本身
+        std::string location = "/admin/problems?cleaned=" + ns_admin_control::AdminControl::EncodeQuery(msg);
+        res.set_redirect(location.c_str()); });
 
     // 重新加载题库缓存（手工改库/清理测试数据后不想重启服务时用）
     svr.Post("/admin/reload", [&](const Request &req, Response &res)

@@ -46,8 +46,20 @@
                 <h1>题目管理</h1>
                 <p class="sub">查看题目的判题配置、用例数量，以及题库与磁盘文件的一致性。</p>
             </div>
-            <a class="btn primary" href="/admin/problems/new">＋ 新建题目</a>
+            <div class="head-ops">
+                {{#has_orphans}}
+                <form method="post" action="/admin/problems/clean-orphans"
+                      onsubmit="return confirm('把磁盘上存在、题库里没有的题目目录整体归档到 questions/_deleted/ 下？归档后可以手工找回来。');">
+                    <button class="btn" type="submit">清理孤儿目录</button>
+                </form>
+                {{/has_orphans}}
+                <a class="btn primary" href="/admin/problems/new">＋ 新建题目</a>
+            </div>
         </div>
+
+        {{#has_notice}}
+        <p class="notice"><span>✓ {{notice}}</span></p>
+        {{/has_notice}}
 
         {{#has_issue}}
         <p class="err" style="margin-bottom:14px">一致性自检发现 {{issue_count}} 处异常，具体问题见下表"一致性"列。</p>
@@ -185,9 +197,9 @@
         </section>
         {{/has_offline}}
 
-        {{#orphans}}
-        <p class="err" style="margin-top:14px">孤儿目录：{{#orphans}}{{number}} 存在于磁盘、但题库里没有这道题；{{/orphans}}</p>
-        {{/orphans}}
+        {{#has_orphans}}
+        <p class="err" style="margin-top:14px">孤儿目录：{{#orphans}}questions/{{number}}/{{/orphans}} —— 磁盘上有目录，题库里没有这道题。可点右上角「清理孤儿目录」归档，或手工删掉。</p>
+        {{/has_orphans}}
         {{#legacy_only}}
         <p class="err" style="margin-top:14px">{{#legacy_only}}questions.list 里有、数据库里没有：{{number}}　{{/legacy_only}}</p>
         {{/legacy_only}}

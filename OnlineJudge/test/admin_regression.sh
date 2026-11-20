@@ -620,6 +620,47 @@ case "$up" in *"共 0 个用户"*) ok "按状态筛选生效（无封禁账号�
 up=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/users?p=999")
 case "$up" in *"第 1 / "*" 页"*) ok "用户页码越界被夹回";; *) bad "用户页码越界没有被夹住";; esac
 
+echo "== 15. 题目一致性事务化（N2）=="
+# 造一个孤儿目录：磁盘上有、problem 表里没有
+mkdir -p oj_server/questions/998 && echo "1 1" > oj_server/questions/998/1.in
+pf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
+case "$pf" in *"清理孤儿目录"*) ok "有孤儿目录时出现「清理孤儿目录」按钮";; *) bad "有孤儿目录却没有清理按钮";; esac
+case "$pf" in *"questions/998/"*) ok "孤儿目录在页面上被点名";; *) bad "页面没有点名孤儿目录";; esac
+case "$pf" in *"questions/999/"*) bad "已归档的 999 不该再出现在提示里";; *) ok "已归档的旧孤儿不再提示";; esac
+
+code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/clean-orphans" -d '')
+[ "$code" = "302" ] && ok "清理孤儿目录返回 302" || bad "清理孤儿目录返回 $code"
+[ -d oj_server/questions/998 ] && bad "孤儿目录仍在 questions/ 下" || ok "孤儿目录已从 questions/ 移走"
+arch=$(ls -d oj_server/questions/_deleted/orphan-*/998 2>/dev/null | tail -1)
+[ -n "$arch" ] && ok "孤儿目录已归档（$arch）" || bad "没有在 _deleted/orphan-* 下找到归档"
+
+pf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
+case "$pf" in *"questions/998/"*) bad "清理后页面仍在提示孤儿目录";; *) ok "清理后页面不再提示孤儿目录";; esac
+
+# 暂存区不能留垃圾
+if [ -d oj_server/questions/.staging ] && [ -n "$(ls -A oj_server/questions/.staging 2>/dev/null)" ]; then
+    bad "暂存区残留：$(ls -A oj_server/questions/.staging 2>/dev/null | head -3 | tr '\n' ' ')"
+else
+    ok "暂存区没有残留"
+fi
+
+# 编辑失败必须不落盘：把题目目录改成只读，提交一次改动，文件内容必须不变
+TARGET="oj_server/questions/13"
+sum_before=$(md5sum "$TARGET/desc.txt" "$TARGET/header.cpp" 2>/dev/null | md5sum)
+chmod 555 "$TARGET"
+curl -s -m 20 -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/13/update" \
+    --data-urlencode 'title=A+B问题' --data-urlencode 'star=简单' \
+    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' \
+    --data-urlencode 'mode=acm' --data-urlencode 'desc=回归脚本不该写进去的题面' \
+    --data-urlencode "header@$TARGET/header.cpp" \
+    --data-urlencode 'cases=1 2
+---
+3' >/dev/null
+sum_after=$(md5sum "$TARGET/desc.txt" "$TARGET/header.cpp" 2>/dev/null | md5sum)
+chmod 755 "$TARGET"
+[ "$sum_before" = "$sum_after" ] && ok "只读目录下编辑失败，文件保持原样" || bad "编辑失败却改动了文件"
+rm -rf oj_server/questions/.staging/* 2>/dev/null
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

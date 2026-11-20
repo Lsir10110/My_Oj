@@ -3406,3 +3406,70 @@ LOG(INFO) << "判题请求 -> " << m->ip << ":" << m->port << "（当前负载 "
 ### 39.6 回归
 
 同步 **64/64**、异步 **22/22**、管理端 **114/114**、扩容自检 **11/11**。
+
+## 40. 第 40 轮：N2 题目一致性事务化（暂存区 + 快照回滚 + 孤儿清理）
+
+### 40.1 之前的问题
+
+题目是"表 + 目录"两份数据，但写入没有任何事务边界：
+
+| 操作 | 旧实现 | 中途失败的后果 |
+|---|---|---|
+| 新增题目 | `mkdir questions/N` → 逐个 WriteFile → Insert | 目录建了一半，用户在题表里看不到、磁盘上却有个残废目录 |
+| 编辑题目 | 逐个 `write_atomic`（`.tmp` + rename） | 部分文件已经换成新内容、部分还是旧的；表更新失败也不回滚文件 |
+| 孤儿目录 | 只能"看见"（P3 自检列出来） | 没有清理入口，只能手工 `rm -rf` |
+
+关键点：**rename 是原子的，但"换一批文件"不是**。所以问题不在单个文件，而在"多文件 + 表"这个组合。
+
+### 40.2 设计：暂存区（staging）+ 快照（backup）
+
+新增 `const std::string kStagingDir = "./questions/.staging/"`（和题库同盘，才能 rename；`.` 开头，
+`ListQuestionDirs()` 只认纯数字目录名，不会被当成题目）。
+
+**新增题目**：语法检查 → 在 `.staging/new-N-pid/` 里把整道题写完整 → `MoveTree` 整体搬进
+`questions/N/` → 最后 `Insert` 表。落库失败就把目录挪到 `.staging/failed-N-pid/`（留现场，不污染题库）。
+
+**编辑题目**：
+
+1. `CopyTree(questions/N, .staging/bak-N-时间戳-pid)` 先做完整快照；
+2. 新内容写进 `.staging/upd-N-.../`（此时正式目录一个字节都没动）；
+3. 逐个 `rename` 覆盖正式文件，**同时记到 `applied` 清单里**；
+4. 表更新成功 → 收尾（acm 删 tail、func 删 cases、清理过期用例）；
+5. 任何一步失败 → 按 `applied` 回滚：快照里有这个文件就复制回去，没有（本次新增的用例）就 `unlink`。
+
+为什么回滚要"清单"而不是"整目录覆盖回去"：整目录覆盖会把"这次没动、但用户手工改过"的文件也冲掉；
+按清单只还原自己动过的。
+
+为什么先建 backup 目录（`EnsureDir(backup)`）再 CopyTree：`CopyTree` 会沿用源目录权限，
+如果源目录恰好是只读的（回归脚本就是这么模拟失败的），建出来的快照目录也写不进去，回滚就没得用了。
+
+### 40.3 孤儿清理
+
+`AdminModel::CleanOrphans()`：复用 `ListProblems()` 的 `orphan_dirs`（磁盘有、表里没有），
+整体 `MoveTree` 到 `questions/_deleted/orphan-<时间戳>/`（P6 的归档区），**不直接删**。
+
+- 路由：`POST /admin/problems/clean-orphans` → 302 回列表页，结果放在 `?cleaned=` 里回显；
+- 中文提示要 `EncodeQuery()` 编成 `%XX` 再拼进 `Location`，否则 httplib 会按原字节发出去；
+- 只有真的搬了目录（或清了暂存残留）才写一条 `clean_orphans` 审计，避免刷日志；
+- 页面按钮只在 `has_orphans` 时出现（`{{#has_orphans}}`），确认框写明"归档后可以手工找回来"。
+
+`AdminModel::CleanStaging(older_than_sec)`：清 `.staging/` 里超龄（>1 天）的残留，
+比如进程被 kill 时留下的 `upd-*`。手动清理孤儿时顺带跑一次。
+
+### 40.4 踩的坑
+
+1. **`WriteAll(dir, ...)` 期望 `dir` 以 `/` 结尾**（内部是 `dir + name` 直接拼接）。传 `staging` 而不是
+   `staging + "/"` 时，文件被写成 `.staging/upd-13-...-piddesc.txt` 这种"前缀当目录名"的怪路径，
+   而且因为父目录存在，写文件居然是成功的——错误要等到后面 rename 才发现。
+2. **`UpdateProblem` 忘了 `EnsureDir(staging)`**：`RemoveTree(staging)` 之后没重建，`WriteAll` 直接失败，
+   表现为"换了 staging 之后所有编辑都 400"。
+3. 回归里模拟"写失败"不能只靠语法检查失败（那是最前面一步，测不到 rename/回滚）。要 `chmod 555` 题目目录，
+   让 rename 在**第 3 步**失败，才真正验证到"回滚清单"。
+4. 用 `curl --data-urlencode 'header@文件'` 传多行代码时，第一次手写多行字符串把 `};` 和 `int main()`
+   接串了，报 `error: redefinition of 'int main()'`——测管理端表单时优先用 `@文件`，别手拼。
+
+### 40.5 回归
+
+`test/admin_regression.sh` 新增第 15 节 9 项（清理按钮出现/页面点名孤儿/旧孤儿不再提示/302/目录移走/
+归档落位/清理后不再提示/暂存区无残留/只读目录下编辑不落盘）：**123/123**。
+异步 **22/22**、同步 **64/64**。

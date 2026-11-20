@@ -313,21 +313,72 @@ namespace ns_admin_control
             return true;
         }
 
-        // P3：题目列表 + 一致性自检（只读）
-        bool ProblemList(std::string *html)
+        // P3：题目列表 + 一致性自检（只读）；notice 用来回显"清理孤儿目录"的结果
+        bool ProblemList(const std::string &notice, std::string *html)
         {
             std::vector<ns_admin_model::AdminProblemRow> rows;
             std::vector<std::string> orphan_dirs;
             std::vector<std::string> legacy_only;
             if (!admin_model_.ListProblems(&rows, &orphan_dirs, &legacy_only))
                 return false;
-            return view_.AdminProblemsExpandHtml(rows, orphan_dirs, legacy_only, html);
+            return view_.AdminProblemsExpandHtml(rows, orphan_dirs, legacy_only, notice, html);
+        }
+
+        // N2：把孤儿目录归档到 questions/_deleted/orphan-<时间戳>/，顺手清一次超龄暂存残留。
+        // 只有真的动了盘才写审计，避免"点一下按钮一条日志"把日志刷满。
+        bool CleanOrphans(const ns_user_model::User &admin, const std::string &ip, std::string *msg)
+        {
+            std::vector<std::string> moved;
+            std::string err;
+            if (!admin_model_.CleanOrphans(&moved, &err))
+            {
+                *msg = "清理失败：" + err;
+                return false;
+            }
+            int staged = admin_model_.CleanStaging(24 * 60 * 60); // 1 天前的残留才清
+
+            std::string detail;
+            if (moved.empty())
+                detail = "没有孤儿目录";
+            else
+            {
+                detail = "归档 " + std::to_string(moved.size()) + " 个孤儿目录：";
+                for (size_t i = 0; i < moved.size(); i++)
+                    detail += (i ? "、" : "") + moved[i];
+            }
+            if (staged > 0)
+                detail += "；清理暂存残留 " + std::to_string(staged) + " 项";
+            *msg = detail;
+            if (!moved.empty() || staged > 0)
+                Audit(admin, "clean_orphans", "-", detail, ip);
+            return true;
         }
 
         // 渲染管理端的一页（含导航栏，未登录也能打开，只是内容要看鉴权结果）
         bool AdminPage(const std::string &title, const std::string &hint, std::string *html)
         {
             return view_.AdminExpandHtml(title, hint, html);
+        }
+
+        // 把任意文本编成 query 值（只保留 RFC 3986 的 unreserved，其余 %XX）。
+        // 用于"清理结果"这种可能含中文的提示：直接拼进 Location 头会被浏览器/httplib 编坏。
+        static std::string EncodeQuery(const std::string &in)
+        {
+            static const char *hex = "0123456789ABCDEF";
+            std::string out;
+            for (unsigned char c : in)
+            {
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                    (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~')
+                    out.push_back(static_cast<char>(c));
+                else
+                {
+                    out.push_back('%');
+                    out.push_back(hex[c >> 4]);
+                    out.push_back(hex[c & 0x0F]);
+                }
+            }
+            return out;
         }
 
         // 401 / 403 的错误页。不套 ctemplate：这两页要在"模板文件本身坏了"时也能渲染出来。

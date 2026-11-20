@@ -365,6 +365,7 @@ namespace ns_view
         bool AdminProblemsExpandHtml(const std::vector<ns_admin_model::AdminProblemRow> &rows,
                                      const std::vector<std::string> &orphan_dirs,
                                      const std::vector<std::string> &legacy_only,
+                                     const std::string &notice,
                                      std::string *html)
         {
             std::string src_html = template_path + "admin_problems.html";
@@ -442,6 +443,8 @@ namespace ns_view
             if (rows.empty())
                 root.AddSectionDictionary("no_problems");
 
+            if (!orphan_dirs.empty())
+                root.AddSectionDictionary("has_orphans");
             for (const auto &n : orphan_dirs)
             {
                 ctemplate::TemplateDictionary *d = root.AddSectionDictionary("orphans");
@@ -451,6 +454,12 @@ namespace ns_view
             {
                 ctemplate::TemplateDictionary *d = root.AddSectionDictionary("legacy_only");
                 d->SetValue("number", HtmlEscape(n));
+            }
+
+            // N2：清理孤儿目录的结果回显（清空前先把结果带到页面，refresh 后不再重复）
+            if (!notice.empty())
+            {
+                root.AddSectionDictionary("has_notice")->SetValue("notice", HtmlEscape(notice));
             }
 
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);

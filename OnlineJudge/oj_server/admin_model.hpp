@@ -34,6 +34,7 @@ namespace ns_admin_model
 
     const std::string kQuestionsDir = "./questions/";
     const std::string kLegacyList = "./questions/questions.list";
+    const std::string kStagingDir = "./questions/.staging/"; // N2：写盘暂存区，成功后再整体搬入题库
 
     const size_t kMaxCases = 200;           // 单题用例组数上限
     const size_t kMaxCaseBytes = 64 * 1024; // 单组输入/输出上限
@@ -497,8 +498,9 @@ namespace ns_admin_model
         }
 
         // 新增题目（P4）。
-        // 顺序刻意是「先落文件、后落库」：中途失败最多留下一个孤儿目录（P3 的自检能发现、能删），
-        // 反过来会先出现一道"表里有、一打开就报错"的题，比孤儿目录更难收拾。
+        // 顺序：语法检查 -> 在暂存区把整道题写完整 -> 整体搬进 questions/N -> 落库。
+        // 相比"直接往 questions/N 里写"，中途崩溃只会在暂存区留下垃圾（CleanStaging 会清），
+        // 不会留下"建了一半的题"；落库失败则把目录挪进暂存区的 failed-*，保留现场但不污染题库。
         bool CreateProblem(const NewProblem &np, std::string *err, std::string *new_number)
         {
             std::lock_guard<std::mutex> lock(create_mtx_); // 题号分配必须串行
@@ -527,21 +529,31 @@ namespace ns_admin_model
                 return false;
             }
 
-            // 2) 建目录、写正文
-            if (mkdir(dir.c_str(), 0755) != 0)
+            // 2) 在暂存区写完整
+            const std::string staging = StagingDir("new-" + number + "-" + std::to_string(getpid()));
+            ProblemLifecycle::RemoveTree(staging);
+            if (!EnsureDir(kStagingDir) || !EnsureDir(staging))
             {
-                *err = "创建目录失败：questions/" + number + "/";
+                *err = "创建暂存目录失败：" + staging;
                 return false;
             }
 
             std::vector<std::string> written;
-            if (!WriteAll(dir, np, &written, err))
+            if (!WriteAll(staging + "/", np, &written, err))
             {
-                RemoveCreated(dir, written);
+                ProblemLifecycle::RemoveTree(staging);
                 return false;
             }
 
-            // 3) 最后写库
+            // 3) 整体搬进题库（同盘 rename；跨盘时 MoveTree 内部会退化成复制 + 删除）
+            if (!ProblemLifecycle::MoveTree(staging, dir))
+            {
+                ProblemLifecycle::RemoveTree(staging);
+                *err = "把题目目录搬进题库失败：questions/" + number + "/";
+                return false;
+            }
+
+            // 4) 最后写库
             Problem p;
             p.number = number;
             p.title = np.title;
@@ -553,7 +565,8 @@ namespace ns_admin_model
             std::string db_err;
             if (!problem_model_.Insert(p, &db_err))
             {
-                RemoveCreated(dir, written);
+                // 表里没有这道题：把目录挪到暂存区（不直接删，方便排查），题库里看不到它
+                ProblemLifecycle::MoveTree(dir, StagingDir("failed-" + number + "-" + std::to_string(getpid())));
                 *err = "写入 problem 表失败：" + db_err;
                 return false;
             }
@@ -588,8 +601,10 @@ namespace ns_admin_model
             return true;
         }
 
-        // 编辑题目（P5）。题号不可变；文件用"写临时文件 + rename"逐个原子替换，
-        // 中途失败最多是"部分文件已更新"，不会出现写了一半的文件。
+        // 编辑题目（P5）。题号不可变。
+        // 事务化：先复制旧目录做快照，再把新内容完整写进暂存区，然后逐个 rename 覆盖正式文件
+        //（读侧要么看到旧文件、要么看到新文件，不会读到半个文件），最后更新表；
+        // 任何一步失败都用快照把"已经覆盖过的文件"还原回去。
         bool UpdateProblem(const std::string &number, const NewProblem &np, std::string *err)
         {
             std::lock_guard<std::mutex> lock(create_mtx_); // 与新增共用一把锁：文件与表的一致性
@@ -609,68 +624,116 @@ namespace ns_admin_model
             }
 
             const std::string dir = kQuestionsDir + number + "/";
-            struct stat st;
-            if (stat(dir.c_str(), &st) != 0 && mkdir(dir.c_str(), 0755) != 0)
+            if (!EnsureDir(dir))
             {
                 *err = "题目目录不存在且无法创建：questions/" + number + "/";
                 return false;
             }
 
-            auto write_atomic = [&](const std::string &name, const std::string &content) -> bool
+            const std::string stamp = ProblemLifecycle::TimeStamp() + "-" + std::to_string(getpid());
+            const std::string staging = StagingDir("upd-" + number + "-" + stamp);
+            const std::string backup = StagingDir("bak-" + number + "-" + stamp);
+            ProblemLifecycle::RemoveTree(staging);
+            ProblemLifecycle::RemoveTree(backup);
+            if (!EnsureDir(kStagingDir) || !EnsureDir(staging))
             {
-                std::string final_path = dir + name;
-                std::string tmp = final_path + ".tmp";
-                if (!ns_util::FileUtil::WriteFile(tmp, content))
+                *err = "创建暂存目录失败：" + staging;
+                return false;
+            }
+
+            // 1) 旧目录完整快照：这是回滚的唯一依据，做不成就不往下走。
+            //    先自己建一级目录（0755）：CopyTree 会沿用源目录权限，源目录若恰好是只读的，
+            //    建出来的快照目录也写不进去，回滚就没得用了。
+            if (!EnsureDir(backup) || !ProblemLifecycle::CopyTree(dir, backup))
+            {
+                ProblemLifecycle::RemoveTree(backup);
+                *err = "备份题目目录失败（无法保证可回滚，已中止）";
+                return false;
+            }
+
+            // 2) 新内容先写进暂存区
+            std::vector<std::string> written;
+            if (!WriteAll(staging + "/", np, &written, err))
+            {
+                ProblemLifecycle::RemoveTree(staging);
+                ProblemLifecycle::RemoveTree(backup);
+                return false;
+            }
+
+            // 3) 逐个原子覆盖，并记录"已经覆盖了哪些"（回滚只认这个清单）
+            std::vector<std::string> applied;
+            auto apply = [&](const std::string &rel) -> bool
+            {
+                size_t pos = rel.rfind('/');
+                if (pos != std::string::npos)
                 {
-                    *err = "写入文件失败：" + tmp;
+                    std::string sub = dir + rel.substr(0, pos);
+                    if (!EnsureDir(sub))
+                    {
+                        *err = "创建目录失败：" + sub;
+                        return false;
+                    }
+                }
+                std::string from = staging + "/" + rel;
+                std::string to = dir + rel;
+                if (std::rename(from.c_str(), to.c_str()) != 0)
+                {
+                    *err = "替换文件失败：" + to;
                     return false;
                 }
-                if (std::rename(tmp.c_str(), final_path.c_str()) != 0)
-                {
-                    unlink(tmp.c_str());
-                    *err = "替换文件失败：" + final_path;
-                    return false;
-                }
+                applied.push_back(rel);
                 return true;
             };
 
-            if (!write_atomic("desc.txt", np.desc))
-                return false;
-            if (!write_atomic("header.cpp", np.header))
-                return false;
+            auto rollback = [&]()
+            {
+                for (const auto &rel : applied)
+                {
+                    std::string src = backup + "/" + rel;
+                    std::string dst = dir + rel;
+                    struct stat bst;
+                    if (stat(src.c_str(), &bst) == 0)
+                        ProblemLifecycle::CopyFile(src, dst); // 原来有 -> 用快照覆盖回去
+                    else
+                        unlink(dst.c_str());                  // 原来没有（新增的用例）-> 删掉
+                }
+                LOG(ERROR) << "题目 #" << number << " 更新失败，已回滚 " << applied.size() << " 个文件\n";
+            };
 
-            if (np.mode == "acm")
+            size_t case_count = 0;
+            bool ok = apply("desc.txt") && apply("header.cpp");
+            if (ok && np.mode == "acm")
             {
                 auto cases = ParseCases(np.cases);
                 if (cases.empty())
                 {
+                    rollback();
+                    ProblemLifecycle::RemoveTree(staging);
+                    ProblemLifecycle::RemoveTree(backup);
                     *err = "ACM 题至少需要一组用例";
                     return false;
                 }
-                std::string cases_dir = dir + "cases/";
-                struct stat cst;
-                if (stat(cases_dir.c_str(), &cst) != 0 && mkdir(cases_dir.c_str(), 0755) != 0)
-                {
-                    *err = "创建用例目录失败";
-                    return false;
-                }
-                for (size_t i = 0; i < cases.size(); i++)
+                case_count = cases.size();
+                for (size_t i = 0; ok && i < cases.size(); i++)
                 {
                     std::string idx = std::to_string(i + 1);
-                    if (!write_atomic("cases/" + idx + ".in", cases[i].first) ||
-                        !write_atomic("cases/" + idx + ".out", cases[i].second))
-                        return false;
+                    ok = apply("cases/" + idx + ".in") && apply("cases/" + idx + ".out");
                 }
-                RemoveStaleCases(cases_dir, cases.size());
-                unlink((dir + "tail.cpp").c_str()); // acm 不再需要 tail
             }
-            else
+            else if (ok)
             {
-                if (!write_atomic("tail.cpp", np.tail))
-                    return false;
-                RemoveCasesDir(dir + "cases/"); // func 不再需要用例
+                ok = apply("tail.cpp");
             }
 
+            if (!ok)
+            {
+                rollback();
+                ProblemLifecycle::RemoveTree(staging);
+                ProblemLifecycle::RemoveTree(backup);
+                return false;
+            }
+
+            // 4) 文件都替换成功后再更新表；表失败则回滚文件
             Problem p;
             p.number = number;
             p.title = np.title;
@@ -681,12 +744,116 @@ namespace ns_admin_model
             std::string db_err;
             if (!problem_model_.Update(number, p, &db_err))
             {
+                rollback();
+                ProblemLifecycle::RemoveTree(staging);
+                ProblemLifecycle::RemoveTree(backup);
                 *err = "更新 problem 表失败：" + db_err;
                 return false;
             }
 
+            // 5) 表与文件都新了，再清掉本模式下用不到的东西（只是收尾，失败不影响正确性）
+            if (np.mode == "acm")
+            {
+                unlink((dir + "tail.cpp").c_str());
+                RemoveStaleCases(dir + "cases/", case_count);
+            }
+            else
+            {
+                RemoveCasesDir(dir + "cases/");
+            }
+
+            ProblemLifecycle::RemoveTree(staging);
+            ProblemLifecycle::RemoveTree(backup);
             LOG(INFO) << "编辑题目 #" << number << " " << np.title << "\n";
             return true;
+        }
+
+        // 把"磁盘上有目录、problem 表里没有"的孤儿目录整体挪到 questions/_deleted/orphan-<时间戳>/。
+        // 不直接删：万一是表里的数据被误删，还能从归档里翻回来。
+        bool CleanOrphans(std::vector<std::string> *moved, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(create_mtx_);
+
+            std::vector<AdminProblemRow> rows;
+            std::vector<std::string> orphans;
+            std::vector<std::string> legacy;
+            if (!ListProblems(&rows, &orphans, &legacy))
+            {
+                *err = "读取题库清单失败";
+                return false;
+            }
+            if (orphans.empty())
+                return true;
+
+            const std::string root = kQuestionsDir + "_deleted/";
+            const std::string archive = root + "orphan-" + ProblemLifecycle::TimeStamp();
+            if (!EnsureDir(kQuestionsDir + "_deleted") || !EnsureDir(archive))
+            {
+                *err = "创建归档目录失败：" + archive;
+                return false;
+            }
+
+            for (const auto &n : orphans)
+            {
+                const std::string from = kQuestionsDir + n;
+                const std::string to = archive + "/" + n;
+                if (!ProblemLifecycle::MoveTree(from, to))
+                {
+                    *err = "归档孤儿目录失败：questions/" + n + "/";
+                    return false;
+                }
+                moved->push_back(n);
+                LOG(INFO) << "孤儿目录已归档：questions/" << n << " -> " << to << "\n";
+            }
+            return true;
+        }
+
+        // 清理暂存区里超过 older_than_sec 秒的残留（进程被 kill、磁盘写失败等留下的）
+        int CleanStaging(int older_than_sec)
+        {
+            std::lock_guard<std::mutex> lock(create_mtx_);
+
+            DIR *d = opendir(kStagingDir.c_str());
+            if (d == nullptr)
+                return 0;
+            const time_t now = time(nullptr);
+            std::vector<std::string> stale;
+            struct dirent *entry = nullptr;
+            while ((entry = readdir(d)) != nullptr)
+            {
+                std::string name = entry->d_name;
+                if (name == "." || name == "..")
+                    continue;
+                std::string full = kStagingDir + name;
+                struct stat st;
+                if (stat(full.c_str(), &st) != 0)
+                    continue;
+                if (now - st.st_mtime < older_than_sec)
+                    continue;
+                stale.push_back(full);
+            }
+            closedir(d);
+
+            int removed = 0;
+            for (const auto &p : stale)
+            {
+                if (ProblemLifecycle::RemoveTree(p))
+                {
+                    ++removed;
+                    LOG(INFO) << "清理暂存残留：" << p << "\n";
+                }
+            }
+            return removed;
+        }
+
+        static std::string StagingDir(const std::string &name) { return name.empty() ? kStagingDir : kStagingDir + name; }
+
+        static bool EnsureDir(const std::string &path)
+        {
+            struct stat st;
+            if (stat(path.c_str(), &st) == 0)
+                return S_ISDIR(st.st_mode);
+            return mkdir(path.c_str(), 0755) == 0;
         }
 
         // 题库里的一道题在磁盘上是否齐全（P4 新增题目时也用同一套判定）
