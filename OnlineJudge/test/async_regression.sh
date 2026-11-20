@@ -51,6 +51,42 @@ else
     exit 1
 fi
 
+# ---------- payload：自己生成，不依赖 judge_regression.sh 先跑过 ----------
+# 两套脚本是互斥的运行形态（同步/异步），以前共用 /tmp/oj_regress_payload，
+# 结果 /tmp 被清理后单独跑异步脚本会拿着空 body 提交，服务端报"缺少 code 字段"。
+mkdir -p "$TMPD"
+python3 - "$TMPD" <<'PY'
+import json, sys
+out = sys.argv[1]
+head = """#include <bits/stdc++.h>
+using namespace std;
+class Solution
+{
+public:
+    bool isPalindrome(int x)
+    {
+%s
+    }
+};
+"""
+def w(name, code, **extra):
+    d = {"code": code, "input": ""}
+    d.update(extra)
+    json.dump(d, open(out + "/" + name, "w"))
+
+w("ac.json", head % """        if (x < 0) return false;
+        string s = to_string(x), r = s;
+        reverse(r.begin(), r.end());
+        return s == r;""")
+w("wa.json", head % """        if (x == 121) return false;
+        return true;""")
+w("ce.json", "#include <bits/stdc++.h>\nint main(){ this_is_not_cpp }\n")
+w("acm_ac.json", "#include <iostream>\nusing namespace std;\n"
+                 "int main(){long long a,b;if(!(cin>>a>>b))return 0;cout<<a+b<<endl;return 0;}\n")
+w("slow.json", "#include <unistd.h>\nint main(){usleep(1500000);return 0;}\n",
+  cpu_limit=5, mem_limit=30000)
+PY
+
 submit() { # submit <题号> <payload 文件>
     curl -s -m 30 -X POST "$OJ/judge/$1" -b "$COOKIE" \
          -H 'Content-Type: application/json' --data-binary "@$TMPD/$2"

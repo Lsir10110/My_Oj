@@ -55,7 +55,6 @@ namespace ns_admin_log_model
                 LOG(FATAL) << "连接MySQL失败(admin_log): " << mysql_error(&mysql_) << "\n";
                 exit(1);
             }
-            ns_db::ApplySessionTz(&mysql_);
             mysql_set_character_set(&mysql_, "utf8mb4");
             LOG(INFO) << "连接MySQL成功(admin_log)\n";
         }

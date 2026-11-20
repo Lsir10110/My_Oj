@@ -44,7 +44,6 @@ namespace ns_problem_model
                 LOG(FATAL) << "连接MySQL失败(problem): " << mysql_error(&mysql_) << "\n";
                 exit(1);
             }
-            ns_db::ApplySessionTz(&mysql_);
             // 中文标题/难度要正确往返，连接字符集必须明确设成 utf8mb4
             mysql_set_character_set(&mysql_, "utf8mb4");
             LOG(INFO) << "连接MySQL成功(problem)\n";

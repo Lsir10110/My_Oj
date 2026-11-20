@@ -54,7 +54,6 @@ namespace ns_user_model
                 LOG(FATAL) << "连接MySQL失败: " << mysql_error(&mysql_) << "\n";
                 exit(1);
             }
-            ns_db::ApplySessionTz(&mysql_);
             LOG(INFO) << "连接MySQL成功\n";
         }
         ~UserModel()

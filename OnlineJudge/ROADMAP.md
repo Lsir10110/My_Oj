@@ -11,7 +11,7 @@
 > 第 36 轮修好作答页「提交/恢复」按钮（ACE 的 SRI 校验失败导致脚本整段不执行）、提交记录改为服务端分页与筛选；
 > 第 37 轮把编辑器改为宽高固定、ACE 升级到 1.43.2（本地托管）、修正时间戳慢 8 小时的时区问题。
 > `test/judge_regression.sh` 64 项、`test/admin_regression.sh` 114 项、`test/async_regression.sh` 22 项、
-> `test/queue_model_test` 8 项全绿；改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)，前端风格见 [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)。
+> `test/queue_model_test` 8 项全绿（第 38 轮撤掉硬编码时区后重跑）；改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)，前端风格见 [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)。
 > 阶段总结（已完成能力 / 遗留问题 / 后续 N1–N7 方向）见本文第八节。
 
 ---
@@ -388,7 +388,8 @@ CREATE TABLE IF NOT EXISTS submission (
 3. **判题机内部仍无文件级隔离**：只有独立用户 + `NoNewPrivileges` + 关 fd + `chdir`，
    没有 Landlock/seccomp 白名单，理论上用户代码可以读 `oj_server` 目录下别的文件（权限已收紧到 750）。
 4. **前端筛选与分页不统一**：提交记录/日志/用户是服务端分页，题库仍是前端筛选（13 题，暂可接受）。
-5. **时区是硬编码 +08:00**：多时区访问或数据库会话被外部工具改成 UTC 时会出现混用。
+5. **时区**：代码里已无硬编码（第 38 轮撤掉了 `SET time_zone`，完全依赖主机时区 Asia/Shanghai）；
+   历史数据是一次性 +8 小时换算过的，若将来要做"存 UTC、展示层换算"，得按 N7 整批迁移，不能只改一半。
 6. **测试依赖真实判题机**：`judge_regression.sh` 需要 8081 在线，没有离线可跑的假后端。
 7. **没有监控/指标**：队列积压、判题机健康、平均判题耗时都只能翻日志。
 

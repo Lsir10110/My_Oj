@@ -3237,3 +3237,89 @@ SYSTEM（UTC），和应用的 +08 差了 8 小时，"10 分钟前"会变成"8 �
   真正做到多时区要存 UTC、在展示层按用户时区换算；
 - 数据库里历史 `admin_log`/`problem` 的时间已 +8，但若有外部工具直连 MySQL（会话为 UTC）
   写入数据，仍会出现时区混用，后续可考虑把服务器 `time_zone` 在 my.cnf 里统一掉。
+
+---
+
+## 38. 第 38 轮：机器时区修复后，撤掉代码里硬编码的 +08:00
+
+### 38.1 先核对现在的系统时间
+
+上一轮之所以在数据库里"硬加 8 小时"，是因为主机和 MySQL 都在 UTC：
+
+```
+（第 37 轮时的现场）
+$ date                      -> 2026-11-18 16:25:08 UTC
+$ mysql -e "select now()"   -> 16:25:08   @@session.time_zone = SYSTEM
+```
+
+本轮开头的实测：
+
+```
+$ date                 -> 2026-11-20 21:16:23 CST +0800
+$ timedatectl          -> Time zone: Asia/Shanghai (CST, +0800)，System clock synchronized: yes
+$ mysql -e "select now(), @@system_time_zone, @@session.time_zone"
+                       -> 2026-11-20 21:16:23 | CST | SYSTEM
+```
+
+主机、RTC、MySQL 现在都已经是东八区，**系统时间正确**，所以代码里那句
+`SET time_zone = '+08:00'` 已经和系统默认值一模一样，属于冗余。
+
+### 38.2 撤掉代码里的硬编码
+
+- `oj_server/db_conf.hpp`：删掉 `ApplySessionTz()`，连带删掉只为它引入的 `#include <mysql/mysql.h>`；
+- `user_model.hpp` / `submission_model.hpp` / `problem_model.hpp` / `admin_log_model.hpp`：删掉
+  `mysql_real_connect` 成功后的那一行 `ns_db::ApplySessionTz(&mysql_);`。
+
+改完重编译、重启，验证新写入：
+
+```
+submission 1446 -> create_time = 2026-11-20 21:17:45
+$ TZ=Asia/Shanghai date       -> 2026-11-20 21:17:45
+```
+
+时间对得上，说明现在完全靠系统时区就对了，不需要代码兜。
+
+### 38.3 为什么历史数据没跟着减回去
+
+需求里说"硬加的应该可以改回来"。代码那部分已经撤了，但**库里历史上那 8 小时不能减**，
+否则会重新变成"慢 8 小时"。证据是同一行记录：
+
+| 阶段 | `submission id=1406` 存的值 | 当时真实时间（东八区） |
+|---|---|---|
+| 迁移前（主机 UTC） | `2026-11-18 16:27:29` | `2026-11-19 00:27:29` |
+| 迁移后（+8 小时） | `2026-11-19 00:27:29` | `2026-11-19 00:27:29` |
+
+也就是说 `dp/007_fix_timezone.sql` 做的是"把存成 UTC 的值换算成东八区墙钟"，
+和现在系统时区是东八区这件事是一致的；再减 8 小时就等于把正确的数据改回错的。
+
+顺便澄清一个数字：当时偏移是 **8 小时**（UTC 与东八区整时差），不是 30 分钟——
+如果观察到的是半小时级别的偏差，那是机器时钟本身没同步，和这里的数据无关
+（现在 `timedatectl` 显示 `System clock synchronized: yes`、`NTP service: active`）。
+
+如果哪天真要回到"库里存 UTC"，正确做法不是减 8 小时，而是
+`dp/008_store_utc.sql` + 展示层按用户时区换算（ROADMAP 的 N7），要一次性改干净，不能只改一半。
+
+### 38.4 回归与提交
+
+- `queue_model_test` 里那条 `SET time_zone='+08:00'` 保留：测试不该依赖主机时区，
+  显式指定更稳定（当前主机也是 +08，两边一致）。
+- 全量：`queue_model_test` 8/8、同步 64/64、异步 22/22、管理端 114/114。
+- `ROADMAP.md` 第八节遗留第 5 条改写：代码里已无硬编码时区，剩下的是"历史数据是一次性换算"这件事。
+
+### 38.5 顺手修：异步回归脚本不再依赖别人先生成 payload
+
+撤时区那轮跑 `async_regression.sh` 直接在第一条断言就挂了：
+
+```
+[FAIL] 响应不是入队形态：{"reason":"请求格式错误：缺少 code 字段","status":-1,"verdict":"SE"}
+```
+
+原因不是服务坏了，而是脚本一直用 `/tmp/oj_regress_payload/*.json` 当请求体，这些文件平时是
+`judge_regression.sh` 先跑时生成的；隔了一天 `/tmp` 被系统清理，单独跑异步脚本就变成
+`curl --data-binary @不存在` —— curl 不报错、直接发空 body，服务端于是回"缺少 code 字段"。
+
+改成异步脚本开头自建 payload（`ac/wa/ce/acm_ac/slow` 五个），并用
+`rm -rf /tmp/oj_regress_payload && ./test/async_regression.sh` 验证过：删掉目录后仍然 **22/22**。
+
+教训记这里：**回归脚本不要依赖"另一次运行留下的副作用"**，要么自己造数据，要么在开头显式检查并给出
+"请先跑 xxx"的报错——静默发空 body 是最难排查的那种失败。
