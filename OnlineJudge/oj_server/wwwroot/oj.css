@@ -604,3 +604,25 @@ pre.stderr { background: #fdf4f6; color: #7f1d2d; }
 .link-danger:hover { text-decoration: underline; text-underline-offset: 3px; }
 .status-ok { color: var(--oj-good); font-weight: 650; }
 .status-banned { color: var(--oj-bad); font-weight: 650; }
+
+/* ---------- 标签胶囊（题库页/题目页共用） ---------- */
+/* 用 inline-flex + 固定高度 + line-height:1 让文字落在椭圆的几何中心；
+   早先用 inline-block + padding，中文的字形上下留白不对称，看着会"偏上"。 */
+.tag {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: #f0ecff;
+    color: #4b3a9e;
+    font-size: 12px;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+}
+a.tag:hover { background: #e4dcff; color: #3f2f8f; }
+
+/* 工具栏里的"筛选/重置"是一组按钮，靠右对齐；早先是裸 .filter 文本样式，
+   换到表单里以后既没有按钮外观、<a> 又因为是 inline 元素而不吃 min-height，看着就"散"了 */
+.toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }

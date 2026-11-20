@@ -183,7 +183,7 @@ URL 直接分享就能复现同一屏。标签存在 `problem.tags`（逗号分�
 ```bash
 # 同步模式回归：判题矩阵、落库、列表页、详情页、XSS、stdin、批量接口、ACM、耗时内存、上限、沙箱
 # 同步链路回归（需要 OJ_ASYNC_JUDGE=0 重启 oj_server，脚本会自己探测并提示）
-./test/judge_regression.sh            # 60 项
+./test/judge_regression.sh            # 75 项
 ./test/judge_regression.sh --offline  # 额外测「判题机全部下线」（需要能重启判题机）
 
 # 异步模式回归（默认形态，直接跑）
@@ -193,6 +193,9 @@ URL 直接分享就能复现同一屏。标签存在 `problem.tags`（逗号分�
 cd oj_server && g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test \
     ../test/queue_model_test.cc -lmysqlclient -lpthread && cd ..
 ./test/queue_model_test               # 8 项
+
+# 管理端回归（角色/题目 CRUD/用例/审计/指标/用户/标签，共 138 项）
+./test/admin_regression.sh            # 需要 admin01 管理员账号，脚本会自己创建
 ```
 
 ## 部署（systemd + 专用用户）
@@ -239,9 +242,19 @@ OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regres
 
 - 已完成：判题链路清障、结果规范化、提交落库、列表/详情页、stdin 通路、ACM 模式、一次编译多组运行、
   时间内存度量、请求/代码/输出/并发四道上限、判题机 token、子进程沙箱与专用用户部署、
-  异步判题（数据层 + worker + 前端轮询），并已**默认开启**。
-- 待做：用户角色与题目管理（计划见 [`PLAN_USER_ADMIN.md`](PLAN_USER_ADMIN.md)）、
-  管理接口（判题机健康/恢复）、Landlock/seccomp 文件级白名单。详见 [`ROADMAP.md`](ROADMAP.md)。
+  异步判题（数据层 + worker + 前端轮询，默认开启）；用户角色与题目管理（P1–P7，含用例管理、
+  下线归档、操作日志）、判题机自动恢复、统一前端设计系统（含练习推荐动态取题）。
+- 已完成（N 系列）：N1 横向扩容演练、N2 题目一致性事务化、N3 Landlock 文件系统沙箱、
+  N4 `/admin/metrics` 观测性与全量探活、N5 题库服务端筛选/分页 + 标签体系。
+- 待做：N6 离线可跑的判题回归（假 `compile_server`）、N7 时区改造（统一存 UTC、展示层换算）。
+  详见 [`ROADMAP.md`](ROADMAP.md) 第八节。
+
+## 已知限制
+
+- 题库查询每次请求两次查库（COUNT + 列表）+ 一次标签查询，题目上千后需要缓存或 tag 表。
+- 标签是自由文本，没有字典，打错字会产生新标签；`dp/008_seed_tags.sql` 只补初始值。
+- 指标是即时查询，没有历史曲线，也没有 Prometheus 格式。
+- 判题回归依赖真实判题机（N6 之前无法离线跑）。
 
 ## 文档
 

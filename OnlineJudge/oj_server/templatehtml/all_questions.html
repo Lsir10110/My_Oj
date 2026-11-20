@@ -12,15 +12,13 @@
         .levelcol { width: 120px; }
         .morecol { width: 50px; }
         .tagcol { width: 220px; }
-        .tags { display: flex; flex-wrap: wrap; gap: 4px; }
-        .tag { display: inline-block; padding: 2px 8px; border-radius: 999px;
-               background: #f0ecff; color: #4b3a9e; font-size: 12px; }
+        .tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
         .pager { display: inline-flex; gap: 12px; }
         .pager a { color: var(--oj-accent); }
         .qlink { font-weight: 650; }
         .qlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
         .go { color: #8b8ea6; text-align: center; }
-        .sort-control { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+        .sort-control { display: inline-flex; align-items: center; gap: 8px; }
         @media (max-width: 640px) {
             .idcol { width: 56px; }
             .levelcol { width: 76px; }
@@ -63,7 +61,7 @@
                 <form class="toolbar" method="GET" action="/all_questions">
                     <label class="search">
                         <span aria-hidden="true">⌕</span>
-                        <span class="sr">搜索题号、题名或标签</span>
+                        <span class="sr">搜索题号或题名</span>
                         <input id="search" name="q" type="search" autocomplete="off"
                                value="{{keyword}}" placeholder="搜索题号或题名">
                         <kbd class="shortcut" aria-hidden="true">Ctrl / ⌘ K</kbd>
@@ -86,8 +84,10 @@
                             {{/tag_list}}
                         </select>
                     </label>
-                    <button class="filter" type="submit">筛选</button>
-                    <a class="filter" href="/all_questions">重置</a>
+                    <div class="toolbar-actions">
+                        <button class="btn primary" type="submit">筛选</button>
+                        <a class="btn" href="/all_questions">重置</a>
+                    </div>
                 </form>
 
                 <div class="table-wrap" role="region" aria-label="题目列表" tabindex="0">

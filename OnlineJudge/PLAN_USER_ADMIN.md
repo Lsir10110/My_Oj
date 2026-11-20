@@ -1,6 +1,10 @@
 # 用户权限与题目管理：阶段计划
 
-> 状态：**P1（鉴权地基）、P2（元数据入库）、P3（只读列表 + 自检）、P4（新增题目）、P5（编辑题目）、P6（下线/归档）已完成**，P7（用例管理 + 审计）、P9（用户管理页）也已完成，管理员侧闭环到此结束。决策已拍板，见下文「决策记录」。
+> 状态：**全部阶段已完成**——P0 造管理员、P1 鉴权地基、P2 元数据入库、P3 只读列表 + 自检、
+> P4 新增题目、P5 编辑题目、P6 下线/归档、P7 用例管理 + 审计，以及计划外的 P9 用户管理页（角色/封禁）、
+> P10 审计筛选分页、P11 用户列表分页 + 状态筛选。管理员侧闭环到此结束。
+> 每步的"为什么改、改了哪些函数、怎么测的、踩了什么坑"见 [`DEVLOG.md`](DEVLOG.md) 第 23–33 节。
+> 决策记录（D1–D6）保留在本文末尾，作为"当时为什么这么选"的依据。
 > 相关文档：[`ROADMAP.md`](ROADMAP.md)（总路线）、[`DEVLOG.md`](DEVLOG.md)（已落地改动）。
 
 ---
@@ -201,7 +205,7 @@ UPDATE l_oj.user SET role = 1 WHERE username = 'lsir';
   ACM 第 13 题仍走批量比对；`select count(*) from problem` = 13
 - 风险点：这是**第一次动判题链路的输入**，必须先在 `plan` 里跑一遍全量回归再合并
 
-### P3 题目管理只读页
+### P3 题目管理只读页 ✅ 已完成
 
 - 改动：`admin_model.hpp`（`ListProblems()` + `CheckConsistency()`：库 / `questions.list` / 目录三方核对）、
   `admin_control.hpp`、`templatehtml/admin_problems.html`、`oj_server.cc` 一条路由
@@ -231,7 +235,7 @@ UPDATE l_oj.user SET role = 1 WHERE username = 'lsir';
   普通用户 403
 - 风险点：判题线程正在读文件 → 依赖原子写；编辑期间有人提交，可能拿到旧内容（可接受，记录在案）
 
-### P6 删除 / 下线题目
+### P6 删除 / 下线题目 ✅ 已完成
 
 - 改动：`admin_model.hpp`（`DisableProblem()`）、管理列表页按钮、路由
 - 语义（D3）：**软删除**。`questions.list` 里加一个隐藏标记（第 7 列 `hidden`）或移到一个 `hidden.list`，
@@ -240,7 +244,7 @@ UPDATE l_oj.user SET role = 1 WHERE username = 'lsir';
   恢复操作能把题放回来
 - 风险点：硬删除会让历史提交的 `question_number` 悬空 → 详情页 500；这是必须避开的
 
-### P7 用例管理 + 管理操作审计（收尾）
+### P7 用例管理 + 管理操作审计（收尾）✅ 已完成
 
 - 用例：ACM 题单独一个页签，逐组增删改；保存时重写 `cases/` 下的文件（同样原子写）
 - 审计：每次管理操作写一行 `admin_log(id, user_id, action, target, detail, create_time)`，

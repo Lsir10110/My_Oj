@@ -88,7 +88,8 @@
 | 文本链接 | `.text-link` `.link` `.link.danger` | 链接用主色，不加下划线，hover 才加 |
 | 卡片 | `.card` `.card-head` `.card-top` `.card-body` | 表格型页面用 `.board` |
 | 区块标题 | `.section-head` / `.sectionhead` + `.count` | 标题在左，计数胶囊在右 |
-| 工具条 | `.toolbar` `.search` `.filters` `.filter` `.shortcut` | 搜索框 + 分段筛选 + 排序 |
+| 工具条 | `.toolbar` `.search` `.filters` `.filter` `.shortcut` `.toolbar-actions` | 搜索框 + 分段筛选 + 排序；表单里"筛选/重置"用 `.toolbar-actions` 包一组 `.btn`，不要用 `.filter` |
+| 标签 | `.tag` `.tags` | 椭圆标签，`inline-flex` + 固定高度 + `line-height:1`，保证文字落在几何中心 |
 | 表格 | `.table-wrap table` `.mono` | 行高 49px，hover 变 `#faf9ff` |
 | 空状态 | `.empty` | `<strong>` 一句结论 + `<p>` 一句建议 + 可选清除按钮 |
 | 底栏 | `.board-foot` `.pager` `.reset` | 左侧统计，右侧翻页/重置 |
@@ -135,9 +136,11 @@
 
 **列表页**（题库、提交记录、日志、用户）
 `hero（标题 + 一句话说明）` → `section-head（标题 + 计数）` → `board（toolbar + table + empty + board-foot）`。
-**会持续增长的数据（提交记录、日志、用户）一律服务端分页 + 服务端筛选**：筛选控件写成
-`<form method="GET">`，翻页链接必须带上 `q`/`verdict`/`status` 等过滤参数（`query_suffix`），
-空态按"有筛选条件"和"一条都没有"分开写。只有题库这类小体量列表才允许前端筛选。
+**所有列表一律服务端分页 + 服务端筛选**（提交记录、日志、用户，以及 N5 之后的题库）：
+筛选控件写成 `<form method="GET">`，翻页链接必须带上 `q`/`star`/`tag`/`verdict`/`status` 等
+过滤参数（`query_suffix`），空态按"有筛选条件"和"一条都没有"分开写。
+前端筛选只允许用于**数据已经全部在页面上、且不会增长**的小区块（例如首页推荐三张卡），
+不要再用在题库这种会变长的列表上。
 
 **作答页编辑器**
 宽高都固定（480px，窄屏 380px、手机 320px），**不提供拖动改尺寸**；主题统一
@@ -152,6 +155,12 @@
 **管理页**
 `.admin-tabs` → `.page-head（标题 + 主操作）` → `.card`/`.board` 列表 → 分区（如"已下线"）。
 操作列统一 `.ops`，危险操作用 `.link.danger` 并带 `confirm()`。
+
+**工具条里的按钮**
+搜索框左侧、筛选下拉居中、动作按钮靠右（`.toolbar-actions { margin-left: auto; }`）。
+"筛选"是 `.btn.primary`，"重置"是 `<a class="btn" href="...">`——**不要用 `.filter`**：
+`.filter` 是为无边框的分段筛选（全部/简单/中等/困难）设计的，用在提交按钮上会没有按钮外观，
+而 `<a>` 是行内元素、不吃 `min-height`，和旁边的 `select` 对不齐。
 
 **表单页**
 `.page-head` → `.card` 内 `.fields`（每项 `.field-row`），底部 `.btn.primary` 提交 + `.btn` 返回；
