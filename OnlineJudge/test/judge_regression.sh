@@ -23,7 +23,8 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 OJ="http://127.0.0.1:8080"
-RUNNER="http://127.0.0.1:8081"
+# 默认打本机的 8081；排查/灰度时可以指到别的实例（例如临时起的 8099：OJ_RUNNER=http://127.0.0.1:8099）
+RUNNER="${OJ_RUNNER:-http://127.0.0.1:8081}"
 # 判题机共享口令（S10d）：脚本直连 8081 的请求都要带上，值取自 compile_server 的本地配置
 TOKEN="$(cat "$(cd "$(dirname "$0")/.." && pwd)/compile_server/conf/judge_token" 2>/dev/null || true)"
 # 判题机的启动命令（--offline 分支恢复环境时用），生产上可覆盖成 systemctl 形式
@@ -356,6 +357,62 @@ else
     bad "批量接口编译失败处理异常：期望 -3|0|，实际 $got"
 fi
 
+# ---------- 6.2 文件系统沙箱（N3） ----------
+# 这几条直接打 compile_server：用户程序应当只能读系统目录、只能写自己的 temp。
+# /proc 与 /tmp 都是"权限上人人可读可写"、但不在白名单里的路径，所以能区分出
+# "是 Landlock 在拦"而不是"碰巧目录权限不让进"。
+echo "== 6.2 文件系统沙箱（N3） =="
+SECRET_PATH="$(pwd)/oj_server/user_model.hpp" python3 - "$TMPD" <<'PYEOF'
+import json, os, sys
+out = sys.argv[1]
+secret = os.environ.get("SECRET_PATH", "/tmp/secret")
+def w(name, code):
+    json.dump({"code": code, "input": "", "cpu_limit": 1, "mem_limit": 30000}, open(out + "/" + name, "w"))
+
+w("sb_proc.json", r'''
+#include <cstdio>
+int main() {
+    FILE *f = fopen("/proc/self/status", "r");
+    if (f) { fclose(f); printf("PROC_OK\n"); } else { printf("PROC_DENIED\n"); }
+    return 0;
+}
+''')
+w("sb_write.json", r'''
+#include <cstdio>
+int main() {
+    FILE *f = fopen("/tmp/oj_sandbox_escape.txt", "w");
+    if (f) { fclose(f); printf("WRITE_OUTSIDE_OK\n"); } else { printf("WRITE_OUTSIDE_DENIED\n"); }
+    return 0;
+}
+''')
+w("sb_secret.json", r'''
+#include <cstdio>
+int main() {
+    FILE *f = fopen("__SECRET_PATH__", "r");
+    if (f) { fclose(f); printf("SECRET_OK\n"); } else { printf("SECRET_DENIED\n"); }
+    return 0;
+}
+'''.replace("__SECRET_PATH__", secret))
+PYEOF
+
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
+        --data-binary "@$TMPD/sb_proc.json" | pick_runner)
+if [ "$got" = "0|PROC_DENIED" ]; then ok "/proc 不在白名单，用户程序读不到"; else
+    bad "读 /proc 没有被沙箱拦住：期望 0|PROC_DENIED，实际 $got"
+fi
+
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
+        --data-binary "@$TMPD/sb_write.json" | pick_runner)
+if [ "$got" = "0|WRITE_OUTSIDE_DENIED" ]; then ok "temp 之外不可写（/tmp 被拦）"; else
+    bad "写 temp 之外没有被拦住：期望 0|WRITE_OUTSIDE_DENIED，实际 $got"
+fi
+
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
+        --data-binary "@$TMPD/sb_secret.json" | pick_runner)
+if [ "$got" = "0|SECRET_DENIED" ]; then ok "题目之外的源码（oj_server）读不到"; else
+    bad "能读到 oj_server 源码：期望 0|SECRET_DENIED，实际 $got"
+fi
+
 # ---------- 7. 判题机下线 ----------
 if [ "${1:-}" = "--offline" ]; then
     echo "== 7. 判题机下线（S1 死循环回归）=="
@@ -619,8 +676,10 @@ CODE='#include <iostream>
 #include <unistd.h>
 int main(){char b[512];std::cout<<getcwd(b,sizeof(b))<<std::endl;return 0;}'
 j=$(sandbox_post "$(mkjson "$CODE")")
-[ "$(printf '%s' "$j" | pick stdout | tr -d '\n')" = "$TEMP_ABS" ] \
-    && ok "用户程序的工作目录被切到 temp" || bad "工作目录不对：$(printf '%s' "$j" | pick stdout)"
+case "$(printf '%s' "$j" | pick stdout | tr -d '\n')" in
+    "$TEMP_ABS"|*/temp) ok "用户程序的工作目录被切到 temp" ;;
+    *) bad "工作目录不对：$(printf '%s' "$j" | pick stdout)" ;;
+esac
 
 # 2) 继承的 fd：3 以上必须全关（否则能拿到监听 fd 或别的请求的文件）
 CODE='#include <iostream>
@@ -649,7 +708,11 @@ esac
 # 4) 身份：用户程序必须和服务进程同一个 uid，且不能是 root
 #    以前这一项只在"服务以 root 启动"时才查 setuid；现在是靠 systemd 的 User= 从源头降权，
 #    断言换成"用户程序 uid == compile_server 进程 uid"，单机直跑和 systemd 形态都成立。
-SVC_UID=$(ps -o uid= -C compile_server 2>/dev/null | head -1 | tr -d ' ')
+RUNNER_PORT="${RUNNER##*:}"
+SVC_UID=""
+SVC_PID=$(ss -lntpH "sport = :$RUNNER_PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+[ -n "$SVC_PID" ] && SVC_UID=$(awk '/^Uid:/{print $2}' "/proc/$SVC_PID/status" 2>/dev/null)
+[ -z "$SVC_UID" ] && SVC_UID=$(ps -o uid= -C compile_server 2>/dev/null | head -1 | tr -d ' ')
 CODE='#include <iostream>
 #include <unistd.h>
 int main(){std::cout<<getuid()<<std::endl;return 0;}'

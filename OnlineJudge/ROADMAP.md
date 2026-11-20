@@ -403,7 +403,7 @@ CREATE TABLE IF NOT EXISTS submission (
 |---|---|---|
 | N1 ✅ | 判题机横向扩容演练（起 8082，验证摘除/恢复/负载分摊） | 现成代码，最小代价验证"服务化"是否真的成立 |
 | N2 ✅ | 题目一致性事务化（暂存区 + 快照回滚、孤儿目录一键清理） | 管理端已经在写生产数据，先把数据安全补上 |
-| N3 | 判题机隔离加固（Landlock 白名单，按需上 seccomp） | 用户代码是最大的不可信输入，越早收口越好 |
+| N3 ✅ | 判题机隔离加固（Landlock 白名单，按需上 seccomp） | 用户代码是最大的不可信输入，越早收口越好 |
 | N4 | 观测性（`/admin/metrics`：队列长度、平均耗时、判题机状态） | 有数据才谈得上调优，也为 N1 的扩容效果提供证据 |
 | N5 | 题库服务端筛选/分页 + 标签体系（`problem.tags` 已预留） | 题目数量上来后的自然需求 |
 | N6 | 离线可跑的判题回归（假 compile_server + 固定时钟） | 让测试不再依赖真实机器，方便 CI |
@@ -413,4 +413,10 @@ CREATE TABLE IF NOT EXISTS submission (
 
 **N2 已完成**（见 `DEVLOG.md` 第 40 节）：新增/编辑题目改为"暂存区 + 快照 + 清单回滚"，
 管理端「清理孤儿目录」把孤儿目录归档到 `questions/_deleted/orphan-<时间戳>/`，暂存区残留 1 天后自动清。
-下一轮做 **N3 判题机隔离加固（Landlock 白名单）**。
+
+**N3 已完成**（见 `DEVLOG.md` 第 41 节）：运行与编译两个子进程都上了 Landlock 文件系统白名单
+（只读系统目录、只写本次 temp），`/proc`、`/tmp`、题库、`oj_server` 源码与 token 一律 `EACCES`；
+内核不支持时打 `[WARN]` 并退化到 uid/目录权限隔离，`OJ_LANDLOCK=0` 可显式关闭。
+**部署注意**：需 `sudo systemctl restart compile_server` 让新二进制生效，启动日志应出现
+`[INFO] 文件系统沙箱: landlock(abi=1)`。
+下一轮做 **N4 观测性（`/admin/metrics`）**。

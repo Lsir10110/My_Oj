@@ -131,6 +131,14 @@ cd oj_server && ./oj_server        # 监听 8080
 127.0.0.1: 8082
 ```
 
+### 运行沙箱（Landlock）
+
+判题机的运行/编译子进程默认启用 Landlock 文件系统白名单（Linux 5.13+）：
+只读 `/usr /bin /sbin /lib /lib64 /etc`，只写本次运行的 `temp/`，其余路径（含 `/proc`、`/tmp`、
+题库与 `oj_server` 源码、`conf/judge_token`）一律拒绝。启动日志会打印
+`[INFO] 文件系统沙箱: landlock(abi=1)`；内核不支持时打 `[WARN]` 并退化为 uid/目录权限隔离。
+排查问题时可用 `OJ_LANDLOCK=0` 启动判题机临时关闭。
+
 ## 配置项
 
 | 配置 | 位置 | 作用 |

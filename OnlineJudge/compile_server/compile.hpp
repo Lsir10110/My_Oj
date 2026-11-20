@@ -5,8 +5,11 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <climits>
+#include <cstring>
 #include "../comm/Util.hpp"
 #include "../comm/Log.hpp"
+#include "sandbox.hpp"
 namespace ns_compiler
 {
     using namespace ns_log;
@@ -33,6 +36,23 @@ namespace ns_compiler
                     exit(1);
                 }
                 dup2(_stderr, 2);
+
+                // 编译器同样跑不可信输入：恶意 #include 会把任意文件内容塞进报错信息，
+                // 再原样回传给用户（等于一个"读文件"原语）。所以 g++ 也上同一套文件系统沙箱，
+                // 只放开系统目录和 temp；TMPDIR 指到 temp，编译中间产物也落在里面。
+                char temp_abs[PATH_MAX];
+                if (realpath(temp_path.c_str(), temp_abs) == nullptr)
+                    strncpy(temp_abs, ".", sizeof(temp_abs) - 1);
+                setenv("TMPDIR", temp_abs, 1);
+                if (ns_sandbox::Enabled())
+                {
+                    std::string sb_err;
+                    if (!ns_sandbox::Restrict(temp_abs, &sb_err))
+                    {
+                        LOG(ERROR) << "编译沙箱初始化失败：" << sb_err << "\n";
+                        exit(125);
+                    }
+                }
 
                 execlp("g++", "g++", "-o", PathUtil::Exe(file_name).c_str(),
                        PathUtil::Src(file_name).c_str(), "-D", "COMPILER_ONLINE", "-std=c++11", nullptr);

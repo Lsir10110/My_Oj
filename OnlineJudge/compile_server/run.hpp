@@ -11,6 +11,7 @@
 #include <sys/prctl.h>
 #include <limits.h>
 #include "../comm/Log.hpp"
+#include "sandbox.hpp"
 #include "../comm/Util.hpp"
 namespace ns_runner
 {
@@ -69,6 +70,19 @@ namespace ns_runner
             // 4) 就算 temp 里被人塞了个 setuid 二进制，也不让用户程序借它提权
             prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
 
+            // 5) 文件系统沙箱（N3）：只放开运行时必需的系统目录和本次 temp，
+            //    其余路径（题库源码、oj_server、token、/proc…）一律 EACCES。
+            //    沙箱没上成功就直接拒绝执行——这类"看起来跑起来了其实没锁"的状态比直接失败更危险。
+            if (ns_sandbox::Enabled())
+            {
+                std::string sb_err;
+                if (!ns_sandbox::Restrict(temp_abs, &sb_err))
+                {
+                    LOG(ERROR) << "运行沙箱初始化失败：" << sb_err << "\n";
+                    return false;
+                }
+            }
+
             return true;
         }
 
@@ -124,7 +138,7 @@ namespace ns_runner
 
                 SetProclimit(cpu_limit, mem_limit);
                 if (!SandboxChild(temp_abs))
-                    _exit(126);
+                    _exit(125); // 125 专门表示"沙箱没准备好，没敢执行"，与用户自己的退出码区分开
                 execl(exe_abs, exe_abs, nullptr);
                 // exec 都失败了（多半是权限/文件被删），127 比 1 更准确：
                 // 1 是"答案错误"的约定，别让 exec 失败伪装成 WA

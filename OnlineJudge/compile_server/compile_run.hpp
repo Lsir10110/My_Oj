@@ -131,6 +131,10 @@ namespace compile_run
             case -4:
                 mes = "提交的代码过长（上限 65536 字节）";
                 break;
+            case 125:
+                // Runner/compiler 的"沙箱没准备好"专用退出码（用户代码自己 exit(125) 也会落这里，极少见）
+                mes = "运行环境初始化失败（沙箱未能启用），请联系管理员";
+                break;
             // Runner 用 shell 约定：128+n 表示被信号 n 杀死
             case 128 + SIGABRT:
                 mes = "超出内存限制";

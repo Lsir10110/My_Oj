@@ -32,6 +32,7 @@
 | S11c | 2026-11-14 | 前端轮询"判题中"：轻量状态接口 + 题目页/详情页/列表页三处展示；重写 README | `test/async_regression.sh` 22 项 + 同步回归 59 项 | 完成 |
 | 前端 | 2026-11-18 | 统一导航栏 + 首页/题库页按设计稿重做 + 管理子导航下移 | 异步 22 / 管理端 114 / 同步 60 | 完成 |
 | S12 | 2026-11-18 | 异步判题改为**默认开启**（`OJ_ASYNC_JUDGE=0` 退回同步）；抽出同步/异步共用的请求校验 | 异步 22 项 + 同步 60 项 | 完成 |
+| 41 | 2026-11-20 | N3 判题机隔离加固（Landlock 文件系统白名单） | 临时实例 67/67 + 异步 22/22 | 完成 |
 | P1 | 2026-11-18 | 管理端**鉴权地基**：角色现查库、`/admin` 路由守卫（401/403/200）、导航栏"管理"入口、占位页 | `test/admin_regression.sh` 21 项 + 异步 22 项 | 完成 |
 | P11 | 2026-11-18 | 用户列表分页（每页 50）+ 按状态筛选（全部/正常/已封禁） | admin 114 项 + 同步 60 项 + 异步 22 项 | 完成 |
 | P10 | 2026-11-18 | 审计日志筛选（动作/管理员/对象/日期区间）+ 分页（每页 50，页码越界夹回） | admin 111 项 + 同步 60 项 + 异步 22 项 | 完成 |
@@ -3473,3 +3474,92 @@ LOG(INFO) << "判题请求 -> " << m->ip << ":" << m->port << "（当前负载 "
 `test/admin_regression.sh` 新增第 15 节 9 项（清理按钮出现/页面点名孤儿/旧孤儿不再提示/302/目录移走/
 归档落位/清理后不再提示/暂存区无残留/只读目录下编辑不落盘）：**123/123**。
 异步 **22/22**、同步 **64/64**。
+
+## 41. 第 41 轮：N3 判题机隔离加固（Landlock 文件系统白名单）
+
+### 41.1 为什么还要加一层
+
+`ojrun` 降权解决了"用户代码和服务同用户"的问题，但它只回答"能不能碰到这个文件"，不回答
+"这个文件本来就不该出现在用户程序的可见范围里"。典型缺口：`/proc/self/*`、`/etc/*`、
+世界可读的源码/配置副本、以及**任何一个权限配错**的目录。用户代码是系统里最不可信的输入，
+所以再加一层"进程自己给自己上锁"的内核沙箱。
+
+选 **Landlock** 而不是容器/seccomp 的原因：非特权即可用（配合 `PR_SET_NO_NEW_PRIVS`）、
+不需要镜像、不需要 root、不需要改部署形态，一次 syscall 就能把一个白名单套在子进程上。
+
+### 41.2 白名单
+
+| 路径 | 权限 | 为什么需要 |
+|---|---|---|
+| `/usr` `/bin` `/sbin` `/lib` `/lib64` | 读 + 目录遍历 + 执行 | 动态链接器、libstdc++、g++ 与 `as`/`ld` |
+| `/etc` | 只读 | `ld.so.cache`、`nsswitch.conf`、locale/时区 |
+| 本次运行的 `temp/` | 全部 | stdin/stdout/stderr、相对路径写文件、可执行文件本身 |
+| `/dev/null` `/dev/zero` `/dev/urandom` `/dev/random` | 读 + 写 | 常规程序习惯；不放开会在 `fopen("/dev/urandom")` 上莫名失败 |
+
+其余一律 `EACCES`，包括 `/proc`、`/tmp`、题库目录、`oj_server/`、`conf/judge_token`。
+
+### 41.3 实现
+
+新增 `compile_server/sandbox.hpp`（header-only，`ns_sandbox`）：
+
+- `Abi()`：`syscall(444, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION)` 探测，结果静态缓存。
+  Ubuntu 5.15 返回 **abi=1**；系统头文件里还没有这些常量，所以 syscall 号与权限位在本文件里自定义。
+- `Restrict(rw_dir, err)`：建 ruleset（`handled_access_fs` = ABI1 全部 13 位）→ 逐条
+  `landlock_add_rule(PATH_BENEATH)` → `prctl(PR_SET_NO_NEW_PRIVS)` → `landlock_restrict_self`。
+- 运行侧：`run.hpp` 的 `SandboxChild()` 里新增第 5 步，在 `chdir`/`no_new_privs` 之后、`exec` 之前调用；
+  失败直接 `_exit(125)`（**不跑**没上锁的程序），`CodeToDesc` 里 125 翻译成
+  "运行环境初始化失败（沙箱未能启用）"。
+- 编译侧：`compile.hpp` 的子进程同样上锁（g++ 也会被 `#include "/path/secret"` 当读文件原语用，
+  报错信息会原样回传给提交者），并把 `TMPDIR` 指向 `temp/`，否则 g++ 的中间文件落在 `/tmp` 被拦住。
+
+开关：`OJ_LANDLOCK=0`（或 `off`）关闭；默认"内核支持就开"。启动日志会打印
+`[INFO] 文件系统沙箱: landlock(abi=1)`，不支持的核打 `[WARN]`（此时仍只剩 uid/目录权限隔离）。
+
+### 41.4 验证
+
+**直连判题机**（临时实例 8099，同一份二进制、自己的 temp）：
+
+| 用例 | 期望 | 实测 |
+|---|---|---|
+| 读 `/proc/self/status` | 拒绝 | `PROC_DENIED` |
+| 写 `/tmp/oj_sandbox_escape.txt` | 拒绝 | `WRITE_OUTSIDE_DENIED` |
+| 读 `oj_server/user_model.hpp` | 拒绝 | `SECRET_DENIED` |
+| 在 temp 内写 `local.txt` 再读回 | 允许 | `TEMP_RW_OK` |
+| 普通 a+b（`3 4` → `7`） | 正常 | `0` + `7` |
+
+**走完整链路**：把 `oj_server/conf/service_machine.conf` 临时指向 8099、`OJ_ASYNC_JUDGE=0` 起 oj_server，
+`OJ_RUNNER=http://127.0.0.1:8099 ./test/judge_regression.sh` → **67/67**（新增 6.2 节 3 条）。
+验证完把 conf 改回 8081/8082，异步回归 **22/22**。
+
+> 注意：生产 8081 仍跑旧二进制，要 `sudo systemctl restart compile_server` 之后 `judge_regression.sh`
+> 才是 67 项；没重启时新加的三条会失败，这是"代码已改、进程未换"的正常现象。
+
+### 41.5 踩坑
+
+1. **脚本里 `RUNNER` 写死 `http://127.0.0.1:8081`**：新加的 6.2 节绕过 oj_server 直连判题机，
+   于是它打到了没重启的旧进程，三条断言全"通过不了"（`PROC_OK`）——但同一个 payload 手工打 8099
+   是 `PROC_DENIED`。改成 `RUNNER="${OJ_RUNNER:-...8081}"` 才能对着临时实例验证。
+2. **占位符替换把结果字符串也替换了**：用 `.replace("SECRET", path)` 生成本地路径，
+   连 `printf("SECRET_DENIED\n")` 里的 `SECRET` 一起换掉，断言文本变成 `<path>_DENIED`。
+   改成唯一占位符 `__SECRET_PATH__`。
+3. **第 14 节身份断言取错了进程**：`ps -o uid= -C compile_server | head -1` 取的是"第一个"判题机，
+   指向 8099 时拿到的是生产 998、用户程序是 1000，误报不一致。改成按 `$RUNNER` 的端口
+   `ss -lntpH "sport = :$PORT"` 找 listener 的 pid，再读 `/proc/<pid>/status` 的 `Uid:`。
+   顺带把"工作目录等于 repo temp"放宽成"等于 `$TEMP_ABS` 或以 `/temp` 结尾"，临时实例也能用。
+4. 内核 5.15 只有 ABI 1：`REFER`（ABI 2）、`TRUNCATE`（ABI 3）都不支持。也就是说
+   "把已有文件改名为白名单外路径"和"截断已有文件"这两类操作目前仍受普通权限约束，
+   升级内核后才谈得上。这一点写进遗留，不假装覆盖。
+
+### 41.6 回归
+
+- 完整链路（临时实例）：**67/67**
+- 异步（生产）：**22/22**
+- 管理端：**114/114**（本轮未触碰管理端代码，跑一遍确认没有连带影响）
+
+### 41.7 遗留
+
+1. 只有文件系统白名单，没有 seccomp（网络、`fork` 炸弹、`ptrace` 等仍靠 rlimit 和 uid 兜着）——
+   N3 的"按需上 seccomp"留作后续。
+2. ABI 1 不覆盖 `REFER`/`TRUNCATE`，见 41.5-4。
+3. `/etc` 整目录只读，是可用性与最小权限的折中；真要收窄得逐个文件放行（`ld.so.cache`、`localtime`、`nsswitch.conf`）。
+4. 编译侧同样上锁后，**题库的 `header.cpp` 里不能再用绝对路径 include 仓库内的文件**（本来就该自包含）。
