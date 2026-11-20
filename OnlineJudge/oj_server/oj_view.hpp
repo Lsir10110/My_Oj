@@ -13,6 +13,28 @@
 namespace ns_view
 {
     const std::string template_path = "./templatehtml/";
+    // N4：指标页的数据结构。视图层不直接依赖 Control，数据由控制层填好再传进来。
+    struct MetricsMachine
+    {
+        std::string addr;
+        bool online;
+        uint64_t load;
+        int fail_streak;
+    };
+    struct MetricsData
+    {
+        int pending;
+        int judging;
+        int done;
+        int total;
+        int recent_count;   // 近 1 小时判完的条数
+        int avg_ms;         // 平均 CPU 时间
+        int avg_mem_kb;     // 平均峰值内存
+        int max_ms;         // 近 1 小时最大耗时
+        std::string server_time;
+        std::vector<MetricsMachine> machines;
+    };
+
     using namespace ns_model;
 
     // ctemplate 的 {{VAR}} 默认不做 HTML 转义（题目描述恰恰要保留原始 HTML 标签），
@@ -461,6 +483,54 @@ namespace ns_view
             {
                 root.AddSectionDictionary("has_notice")->SetValue("notice", HtmlEscape(notice));
             }
+
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+
+        // N4：观测性页面（队列长度、近 1 小时判题耗时、判题机在线状态）
+        bool AdminMetricsExpandHtml(const MetricsData &d, std::string *html)
+        {
+            std::string src_html = template_path + "admin_metrics.html";
+            ctemplate::TemplateDictionary root("admin_metrics");
+            root.SetValue("title", "运行指标");
+            root.SetValue("server_time", HtmlEscape(d.server_time));
+            // 统计失败时控制层填 -1，页面上显示 "—"，别把"没查到"渲染成 0
+            auto num = [](int v) { return v < 0 ? std::string("\u2014") : std::to_string(v); };
+            root.SetValue("pending", num(d.pending));
+            root.SetValue("judging", num(d.judging));
+            root.SetValue("done", num(d.done));
+            root.SetValue("total", num(d.total));
+            root.SetValue("recent_count", num(d.recent_count));
+            root.SetValue("avg_ms", num(d.avg_ms));
+            root.SetValue("avg_mem_kb", num(d.avg_mem_kb));
+            root.SetValue("max_ms", num(d.max_ms));
+            if (d.pending > 0)
+                root.ShowSection("has_backlog");
+
+            int online = 0;
+            for (size_t i = 0; i < d.machines.size(); i++)
+            {
+                ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("machines");
+                const MetricsMachine &m = d.machines[i];
+                sub->SetValue("addr", HtmlEscape(m.addr));
+                sub->SetValue("load", std::to_string(m.load));
+                sub->SetValue("fail_streak", std::to_string(m.fail_streak));
+                sub->SetValue("state_text", m.online ? "在线" : "离线");
+                sub->SetValue("state_class", m.online ? "good" : "bad");
+                if (m.online)
+                    online++;
+            }
+            if (d.machines.empty())
+                root.ShowSection("no_machines");
+            root.SetValue("online_count", std::to_string(online));
+            root.SetValue("machine_count", std::to_string(d.machines.size()));
 
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             if (tpl == nullptr)

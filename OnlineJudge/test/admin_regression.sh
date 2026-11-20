@@ -10,6 +10,7 @@
 #   5. /me 返回真实 role（导航栏靠它决定要不要显示"管理"入口）
 #   6. 题目管理列表 + 一致性自检（P3）：13 行、ACM 用例数、孤儿目录能被发现
 #   7. 新增题目（P4）：语法检查拦错误代码、成功创建后能判 AC、清理后恢复原状
+#   8. 运行指标（N4）：页面/JSON 结构、台数与 conf 一致、匿名 401 / 普通 403
 #
 # 用法：
 #   ./test/admin_regression.sh
@@ -660,6 +661,50 @@ sum_after=$(md5sum "$TARGET/desc.txt" "$TARGET/header.cpp" 2>/dev/null | md5sum)
 chmod 755 "$TARGET"
 [ "$sum_before" = "$sum_after" ] && ok "只读目录下编辑失败，文件保持原样" || bad "编辑失败却改动了文件"
 rm -rf oj_server/questions/.staging/* 2>/dev/null
+
+# ---------- 16. 运行指标（N4） ----------
+echo "== 16. 运行指标（N4）=="
+mp=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/metrics")
+case "$mp" in
+    *"运行指标"*) ok "指标页渲染成功";;
+    *) bad "指标页没有渲染出内容";;
+esac
+case "$mp" in
+    *"判题机"*"待判题"*) ok "指标页包含队列与判题机两块";;
+    *) bad "指标页缺少队列/判题机区块";;
+esac
+case "$mp" in
+    *"采集时间"*"连续探活失败"*) ok "指标页带采集时间与探活说明";;
+    *) bad "指标页缺少采集时间/探活说明";;
+esac
+
+mj=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/metrics.json")
+if printf '%s' "$mj" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert isinstance(d["queue"]["pending"], int)
+assert isinstance(d["queue"]["judging"], int)
+assert d["recent"]["window_sec"] == 3600
+assert isinstance(d["machines"], list) and len(d["machines"]) >= 1
+for m in d["machines"]:
+    assert isinstance(m["online"], bool) and ":" in m["addr"]
+    assert isinstance(m["fail_streak"], int)
+' 2>/dev/null; then
+    ok "metrics.json 结构正确（队列/统计/判题机字段齐全）"
+else
+    bad "metrics.json 结构不对：$(printf '%s' "$mj" | head -c 120)"
+fi
+
+conf_n=$(grep -c ':' oj_server/conf/service_machine.conf)
+mach_n=$(printf '%s' "$mj" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["machines"]))' 2>/dev/null)
+[ "$conf_n" = "$mach_n" ] && ok "判题机台数与 conf 一致（$mach_n 台）" || bad "判题机台数不一致：conf=$conf_n json=${mach_n:-?}"
+
+code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" "$OJ/admin/metrics")
+[ "$code" = "401" ] && ok "匿名访问指标页 401" || bad "匿名访问指标页返回 $code"
+code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$NORMAL_COOKIE" "$OJ/admin/metrics")
+[ "$code" = "403" ] && ok "普通用户访问指标页 403" || bad "普通用户访问指标页返回 $code"
+code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$NORMAL_COOKIE" "$OJ/admin/metrics.json")
+[ "$code" = "403" ] && ok "普通用户访问 metrics.json 403" || bad "普通用户访问 metrics.json 返回 $code"
 
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"

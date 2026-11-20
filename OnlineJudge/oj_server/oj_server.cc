@@ -25,7 +25,9 @@ int main()
     Control ctrl;
     ctrl_ptr = &ctrl;
     // 管理端：共用同一个 user_ctrl（注销黑名单/限流状态都在里面），不能自己 new 一个
-    ns_admin_control::AdminControl admin_ctrl(&user_ctrl, [&ctrl]() { return ctrl.ReloadQuestions(); });
+    ns_admin_control::AdminControl admin_ctrl(&user_ctrl,
+                                              [&ctrl]() { return ctrl.ReloadQuestions(); },
+                                              [&ctrl]() { return ctrl.MetricsJson(); });
 
     // 异步判题默认开启（S12）：提交入队立刻返回，后台 worker 判完回填。
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
@@ -415,6 +417,31 @@ int main()
         res.set_redirect("/admin/users"); });
 
     // P7：审计日志页面
+    // N4：运行指标。HTML 给页面看，JSON 给脚本/监控看（都是只读，不走审计）
+    svr.Get("/admin/metrics", [&](const Request &req, Response &res)
+    {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.MetricsPage(&html))
+        {
+            res.status = 500;
+            res.set_content("指标页渲染失败，请查看服务日志。", "text/plain; charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html; charset=utf-8");
+    });
+
+    svr.Get("/admin/metrics.json", [&](const Request &req, Response &res)
+    {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        res.set_content(ctrl.MetricsJson(), "application/json; charset=utf-8");
+        res.set_header("Cache-Control", "no-store");
+    });
+
     svr.Get("/admin/logs", [&](const Request &req, Response &res)
             {
         ns_user_model::User admin;

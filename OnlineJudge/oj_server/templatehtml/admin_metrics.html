@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>运行指标 · OnlineJudge</title>
+    <style>
+        .board table { min-width: 720px; }
+        .cmaddr { width: 210px; } .cmstate { width: 100px; } .cmload { width: 100px; } .cmfail { width: 110px; }
+        .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .num { font: 600 26px/1.2 var(--oj-mono); color: var(--oj-ink); }
+        .board h3 { margin: 0 0 6px; font-size: 13px; color: var(--oj-muted); font-weight: 600; }
+        .board p { margin: 6px 0 0; font-size: 12px; color: var(--oj-muted); }
+        .banner { margin: 0 0 16px; }
+    </style>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <div class="admin-tabs">
+        <nav class="admin-tabs-inner" aria-label="管理导航">
+            <a href="/admin">管理后台</a>
+            <a href="/admin/problems">题目管理</a>
+            <a href="/admin/users">用户管理</a>
+            <a href="/admin/logs">操作日志</a>
+            <a class="current" href="/admin/metrics">运行指标</a>
+        </nav>
+    </div>
+
+    <main class="wrap">
+        <div class="page-head">
+            <div>
+                <p class="kicker">ADMIN / METRICS</p>
+                <h1>运行指标</h1>
+                <p class="sub">队列积压、判题耗时和判题机健康状态。数据每次刷新时现查，最近的耗时统计窗口是 1 小时。</p>
+            </div>
+            <div class="head-ops">
+                <span class="count">采集时间 {{server_time}}</span>
+            </div>
+        </div>
+
+        {{#has_backlog}}
+        <div class="notice warn banner">当前有待判题的提交（{{pending}} 条），如果长时间不下降，先看下面的判题机是否在线。</div>
+        {{/has_backlog}}
+
+        <section class="boards">
+            <div class="board">
+                <h3>待判题</h3>
+                <div class="num">{{pending}}</div>
+                <p>已入队、还没被 worker 认领</p>
+            </div>
+            <div class="board">
+                <h3>判题中</h3>
+                <div class="num">{{judging}}</div>
+                <p>已被认领、正在跑用例</p>
+            </div>
+            <div class="board">
+                <h3>近 1 小时判完</h3>
+                <div class="num">{{recent_count}}</div>
+                <p>平均 {{avg_ms}} ms · 峰值 {{max_ms}} ms</p>
+            </div>
+            <div class="board">
+                <h3>近 1 小时平均内存</h3>
+                <div class="num">{{avg_mem_kb}}</div>
+                <p>单位 KB（峰值内存 ru_maxrss）</p>
+            </div>
+            <div class="board">
+                <h3>累计判完</h3>
+                <div class="num">{{done}}</div>
+                <p>历史总提交 {{total}} 条</p>
+            </div>
+        </section>
+
+        <section class="board">
+            <div class="card-head">
+                <h2>判题机</h2>
+                <span class="count">在线 {{online_count}} / {{machine_count}} 台 · 每 5 秒探活一次</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="cmaddr">地址</th>
+                            <th class="cmstate">状态</th>
+                            <th class="cmload">当前负载</th>
+                            <th class="cmfail">连续探活失败</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{#machines}}
+                        <tr>
+                            <td class="mono">{{addr}}</td>
+                            <td><span class="pill {{state_class}}">{{state_text}}</span></td>
+                            <td class="mono">{{load}}</td>
+                            <td class="mono">{{fail_streak}}</td>
+                        </tr>
+                        {{/machines}}
+                    </tbody>
+                </table>
+            </div>
+            {{#no_machines}}
+            <div class="empty">服务配置里没有任何判题机，检查 oj_server/conf/service_machine.conf。</div>
+            {{/no_machines}}
+            <div class="board-foot">
+                <span>连续失败 2 次才摘除，避免网络抖动导致误判；离线的机器探活成功后自动回到池子里。</span>
+            </div>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 运行指标</span>
+        <span>仅管理员可见</span>
+    </footer>
+
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+</body>
+
+</html>

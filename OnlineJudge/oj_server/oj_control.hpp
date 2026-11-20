@@ -32,7 +32,7 @@ namespace ns_control
     class Machine
     {
     public:
-        Machine() : ip(""), port(0), load(0), mtx(nullptr) {}
+        Machine() : ip(""), port(0), load(0), mtx(nullptr), fail_streak(0) {}
         ~Machine() {}
 
     public:
@@ -71,11 +71,33 @@ namespace ns_control
             return _load;
         }
 
+        // 连续探活失败次数：一台活着的机器偶尔丢一次 /hello 不该立刻摘除，
+        // 连续 kFailThreshold 次失败才认为它真死了（N4：把"被动摘除"变成"主动发现"）。
+        void NoteProbe(bool ok)
+        {
+            if (mtx)
+                mtx->lock();
+            fail_streak = ok ? 0 : (fail_streak + 1);
+            if (mtx)
+                mtx->unlock();
+        }
+        int FailStreak()
+        {
+            int n = 0;
+            if (mtx)
+                mtx->lock();
+            n = fail_streak;
+            if (mtx)
+                mtx->unlock();
+            return n;
+        }
+
     public:
         std::string ip;
         int port;
         uint64_t load;
         std::mutex *mtx;
+        int fail_streak;
     };
     const std::string service_machine = "./conf/service_machine.conf";
     class LoadBlance
@@ -107,6 +129,7 @@ namespace ns_control
                 m.ip = tokens[0];
                 m.port = std::atoi(tokens[1].c_str());
                 m.load = 0;
+                m.fail_streak = 0;
                 m.mtx = new std::mutex();
 
                 online_machines.push_back(machines.size());
@@ -131,19 +154,24 @@ namespace ns_control
                     LOG(ERROR) << "后端主机已经全部离线，等待自动恢复\n";
                 return false;
             }
-            *id = online_machines[0];
-            *m = &machines[online_machines[0]];
-            uint64_t min_load = machines[online_machines[0]].Load();
-            for (int i = 0; i < online_machines.size(); i++)
+            // 先找最小负载，再在"同样最小"的机器里轮转。
+            // 以前总是取列表第一台，空闲时所有请求都压到 8081，8082 只是后备：
+            // 一台机器死掉而没人选中它时，状态页还会一直显示它在线。
+            size_t start = rr_.fetch_add(1) % online_machines.size();
+            int best = online_machines[start];
+            uint64_t min_load = machines[best].Load();
+            for (size_t k = 1; k < online_machines.size(); k++)
             {
-                uint64_t tem_load = machines[online_machines[i]].Load();
+                int idx = online_machines[(start + k) % online_machines.size()];
+                uint64_t tem_load = machines[idx].Load();
                 if (tem_load < min_load)
                 {
                     min_load = tem_load;
-                    *id = online_machines[i];
-                    *m = &machines[online_machines[i]];
+                    best = idx;
                 }
             }
+            *id = best;
+            *m = &machines[best];
             mtx.unlock();
             return true;
         }
@@ -219,6 +247,88 @@ namespace ns_control
             return recovered;
         }
 
+        // 周期健康检查（N4）：在线机器也探，而不是等"被选中且失败"才被动摘除。
+        //   - 在线 + 连续 kFailThreshold 次失败 -> 摘除（避免单次抖动就下线）
+        //   - 离线 + 探测成功            -> 立即恢复
+        // 返回状态发生变化的台数；newly_offline 回填本次被摘除的机器 id。
+        int ProbeAll(std::vector<int> *newly_offline = nullptr)
+        {
+            std::lock_guard<std::mutex> probe_lock(probe_mtx);
+
+            struct Item
+            {
+                int id;
+                std::string ip;
+                int port;
+                bool online;
+            };
+            std::vector<Item> items;
+            {
+                std::lock_guard<std::mutex> lock(mtx);
+                for (size_t i = 0; i < machines.size(); i++)
+                {
+                    const bool on = std::find(online_machines.begin(), online_machines.end(), (int)i) != online_machines.end();
+                    Item it;
+                    it.id = (int)i;
+                    it.ip = machines[i].ip;
+                    it.port = machines[i].port;
+                    it.online = on;
+                    items.push_back(it);
+                }
+            }
+
+            // 探测阶段不持 mtx：这里可能要卡 2 秒，不能让 SmartChoice 陪着等
+            std::vector<std::pair<int, bool>> results;
+            for (size_t i = 0; i < items.size(); i++)
+            {
+                Machine probe;
+                probe.ip = items[i].ip;
+                probe.port = items[i].port;
+                results.push_back(std::make_pair(items[i].id, ProbeOne(probe)));
+            }
+
+            int changed = 0;
+            std::lock_guard<std::mutex> lock(mtx);
+            for (size_t i = 0; i < items.size(); i++)
+            {
+                const int id = items[i].id;
+                const bool ok = results[i].second;
+                machines[id].NoteProbe(ok);
+
+                if (items[i].online && !ok)
+                {
+                    if (machines[id].FailStreak() >= kFailThreshold)
+                    {
+                        auto iter = std::find(online_machines.begin(), online_machines.end(), id);
+                        if (iter != online_machines.end())
+                        {
+                            machines[id].ResetLoad();
+                            online_machines.erase(iter);
+                            offline_machines.push_back(id);
+                            changed++;
+                            if (newly_offline)
+                                newly_offline->push_back(id);
+                            LOG(ERROR) << "判题机 " << machines[id].ip << ":" << machines[id].port
+                                       << " 连续 " << machines[id].FailStreak() << " 次探活失败，已摘除\n";
+                        }
+                    }
+                }
+                else if (!items[i].online && ok)
+                {
+                    auto iter = std::find(offline_machines.begin(), offline_machines.end(), id);
+                    if (iter != offline_machines.end())
+                    {
+                        offline_machines.erase(iter);
+                        machines[id].ResetLoad();
+                        online_machines.push_back(id);
+                        changed++;
+                        LOG(INFO) << "判题机 " << machines[id].ip << ":" << machines[id].port << " 探测存活，已重新上线\n";
+                    }
+                }
+            }
+            return changed;
+        }
+
         // 给管理端看的状态快照
         Json::Value Snapshot()
         {
@@ -231,6 +341,7 @@ namespace ns_control
                 m["addr"] = machines[i].ip + ":" + std::to_string(machines[i].port);
                 m["online"] = std::find(online_machines.begin(), online_machines.end(), (int)i) != online_machines.end();
                 m["load"] = (Json::UInt64)machines[i].Load();
+                m["fail_streak"] = machines[i].FailStreak();
                 arr.append(m);
             }
             return arr;
@@ -265,6 +376,10 @@ namespace ns_control
         std::mutex mtx;
 
         std::mutex probe_mtx; // 串行化探活，避免多个恢复入口同时敲同一台机器
+
+        std::atomic<size_t> rr_{0}; // 负载并列时的轮转游标
+
+        static const int kFailThreshold = 2; // 连续失败几次才摘除
     };
     class Control
     {
@@ -288,6 +403,76 @@ namespace ns_control
             return loadblance_.RecoverOffline();
         }
 
+        // N4：观测性数据（队列长度 / 近 1 小时耗时 / 判题机状态）。
+        // 只读快照：不写库、不改调度状态，所以随便刷也不会影响判题。
+        ns_view::MetricsData Metrics()
+        {
+            ns_view::MetricsData d;
+            d.pending = submission_model_.CountByState("pending");
+            d.judging = submission_model_.CountByState("judging");
+            d.done = submission_model_.CountByState("done");
+            d.total = submission_model_.Total();
+
+            int cnt = 0, avg_ms = 0, avg_mem = 0, max_ms = 0;
+            if (!submission_model_.Stats(3600, &cnt, &avg_ms, &avg_mem, &max_ms))
+                cnt = -1;
+            d.recent_count = cnt;
+            d.avg_ms = avg_ms;
+            d.avg_mem_kb = avg_mem;
+            d.max_ms = max_ms;
+
+            char buf[32];
+            time_t now = time(nullptr);
+            struct tm tm_now;
+            localtime_r(&now, &tm_now);
+            strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm_now);
+            d.server_time = buf;
+
+            Json::Value arr = loadblance_.Snapshot();
+            for (Json::ArrayIndex i = 0; i < arr.size(); i++)
+            {
+                ns_view::MetricsMachine m;
+                m.addr = arr[i]["addr"].asString();
+                m.online = arr[i]["online"].asBool();
+                m.load = arr[i]["load"].asUInt64();
+                m.fail_streak = arr[i]["fail_streak"].asInt();
+                d.machines.push_back(m);
+            }
+            return d;
+        }
+
+        // 给脚本/监控用的 JSON 版本（页面用 Metrics()）
+        std::string MetricsJson()
+        {
+            ns_view::MetricsData d = Metrics();
+            Json::Value root;
+            root["queue"]["pending"] = d.pending;
+            root["queue"]["judging"] = d.judging;
+            root["queue"]["done"] = d.done;
+            root["queue"]["total"] = d.total;
+            root["recent"]["window_sec"] = 3600;
+            root["recent"]["count"] = d.recent_count;
+            root["recent"]["avg_time_ms"] = d.avg_ms;
+            root["recent"]["avg_memory_kb"] = d.avg_mem_kb;
+            root["recent"]["max_time_ms"] = d.max_ms;
+            root["server_time"] = d.server_time;
+            Json::Value ms(Json::arrayValue);
+            for (size_t i = 0; i < d.machines.size(); i++)
+            {
+                Json::Value m;
+                m["addr"] = d.machines[i].addr;
+                m["online"] = d.machines[i].online;
+                m["load"] = (Json::UInt64)d.machines[i].load;
+                m["fail_streak"] = d.machines[i].fail_streak;
+                ms.append(m);
+            }
+            root["machines"] = ms;
+            Json::StreamWriterBuilder wb;
+            wb["emitUTF8"] = true;
+            wb["indentation"] = "";
+            return Json::writeString(wb, root);
+        }
+
         std::string JudgeMachineSnapshot()
         {
             Json::StreamWriterBuilder wb;
@@ -304,9 +489,11 @@ namespace ns_control
                 std::this_thread::sleep_for(std::chrono::seconds(5)); // 启动时先让判题机就位
                 while (true)
                 {
-                    int n = loadblance_.RecoverOffline();
-                    if (n > 0)
-                        LOG(INFO) << "自动恢复：" << n << " 台判题机重新上线\n";
+                    // 在线机器也一起探：一台机器悄悄死了、又恰好没被调度选中，
+                    // 以前的"只探离线"永远发现不了它（N1 遗留的"死机仍显示 online"）。
+                    int changed = loadblance_.ProbeAll();
+                    if (changed > 0)
+                        LOG(INFO) << "健康检查：判题机在线状态变化 " << changed << " 台\n";
                     std::this_thread::sleep_for(std::chrono::seconds(5));
                 }
             }).detach();

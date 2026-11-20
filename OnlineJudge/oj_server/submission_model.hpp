@@ -1,6 +1,7 @@
 #pragma once
 // 提交记录的 MySQL 访问层（S3 只做写入，列表/详情页在 S4/S5 再加读取）
 #include <string>
+#include <sstream>
 #include <cstdlib>
 #include <vector>
 #include <mutex>
@@ -372,6 +373,76 @@ namespace ns_submission_model
                 r.mem_limit = row[5] ? std::atoi(row[5]) : 0;
                 r.create_time = row[6] ? row[6] : "";
                 out->push_back(r);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        // === N4 指标页用的只读统计 ===
+        // 某个队列状态有多少条（pending/judging/done）；出错返回 -1，
+        // 页面据此显示"—"而不是把 0 当成"队列空了"。
+        int CountByState(const std::string &state)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "SELECT COUNT(*) FROM submission WHERE state = '" + Escape(state) + "'";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "统计提交状态失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return -1;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            int n = (row && row[0]) ? std::atoi(row[0]) : -1;
+            mysql_free_result(res);
+            return n;
+        }
+
+        int Total()
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (mysql_query(&mysql_, "SELECT COUNT(*) FROM submission") != 0)
+                return -1;
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return -1;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            int n = (row && row[0]) ? std::atoi(row[0]) : -1;
+            mysql_free_result(res);
+            return n;
+        }
+
+        // 最近 window_sec 秒内"判完"的提交：条数、平均 CPU 时间、平均内存、最大耗时。
+        // 时间口径与 S9 一致：time_ms 是 CPU 时间（ru_utime+ru_stime），不是墙钟。
+        bool Stats(int window_sec, int *count, int *avg_ms, int *avg_mem_kb, int *max_ms)
+        {
+            if (window_sec <= 0)
+                window_sec = 3600;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::ostringstream sql;
+            sql << "SELECT COUNT(*), IFNULL(AVG(time_ms),0), IFNULL(AVG(memory_kb),0), IFNULL(MAX(time_ms),0)"
+                << " FROM submission WHERE state='done'"
+                << " AND create_time >= NOW() - INTERVAL " << window_sec << " SECOND";
+            if (mysql_query(&mysql_, sql.str().c_str()) != 0)
+            {
+                LOG(ERROR) << "统计判题耗时失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row != nullptr)
+            {
+                if (count)
+                    *count = std::atoi(row[0]);
+                if (avg_ms)
+                    *avg_ms = static_cast<int>(std::atof(row[1]));
+                if (avg_mem_kb)
+                    *avg_mem_kb = static_cast<int>(std::atof(row[2]));
+                if (max_ms)
+                    *max_ms = std::atoi(row[3]);
             }
             mysql_free_result(res);
             return true;

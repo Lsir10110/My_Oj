@@ -36,8 +36,11 @@ namespace ns_admin_control
         // user_ctrl 必须是进程里那一个全局实例：它带着注销黑名单和登录限流状态，
         // 自己 new 一个的话，用户在管理端就能用一个"已经注销"的 token。
         // reload：创建/修改题目后让 Control 里的题目缓存重新加载（走回调，避免 admin 层反向依赖 oj_control）
-        explicit AdminControl(UserControl *user_ctrl, std::function<bool()> reload)
-            : user_ctrl_(user_ctrl), reload_(std::move(reload)) {}
+        // metrics_json：取一份运行指标（由 Control 提供）。同样走回调，
+        // 管理端不需要知道队列/调度是怎么实现的，只负责把 JSON 渲染成页面。
+        explicit AdminControl(UserControl *user_ctrl, std::function<bool()> reload,
+                              std::function<std::string()> metrics_json)
+            : user_ctrl_(user_ctrl), reload_(std::move(reload)), metrics_json_(std::move(metrics_json)) {}
         // 返回值约定（配合 RequireAdmin 使用）：
         //    0  通过，out 填好当前管理员的用户信息
         //   -1  未登录 / token 失效 / token 指向的用户已不存在  → 401
@@ -355,6 +358,42 @@ namespace ns_admin_control
         }
 
         // 渲染管理端的一页（含导航栏，未登录也能打开，只是内容要看鉴权结果）
+        // N4：运行指标页。数据由 Control 以 JSON 提供，这里只做解析 + 渲染，
+        // 解析失败就返回 false（页面 500），不要渲染出一堆 0 让人误以为"队列空了"。
+        bool MetricsPage(std::string *html)
+        {
+            const std::string raw = metrics_json_ ? metrics_json_() : std::string();
+            Json::Value root;
+            Json::Reader reader;
+            if (raw.empty() || !reader.parse(raw, root))
+            {
+                LOG(ERROR) << "获取运行指标失败：Control 没有返回可解析的 JSON\n";
+                return false;
+            }
+
+            MetricsData d;
+            d.pending = root["queue"]["pending"].asInt();
+            d.judging = root["queue"]["judging"].asInt();
+            d.done = root["queue"]["done"].asInt();
+            d.total = root["queue"]["total"].asInt();
+            d.recent_count = root["recent"]["count"].asInt();
+            d.avg_ms = root["recent"]["avg_time_ms"].asInt();
+            d.avg_mem_kb = root["recent"]["avg_memory_kb"].asInt();
+            d.max_ms = root["recent"]["max_time_ms"].asInt();
+            d.server_time = root["server_time"].asString();
+            const Json::Value &ms = root["machines"];
+            for (Json::ArrayIndex i = 0; i < ms.size(); i++)
+            {
+                MetricsMachine m;
+                m.addr = ms[i]["addr"].asString();
+                m.online = ms[i]["online"].asBool();
+                m.load = ms[i]["load"].asUInt64();
+                m.fail_streak = ms[i]["fail_streak"].asInt();
+                d.machines.push_back(m);
+            }
+            return view_.AdminMetricsExpandHtml(d, html);
+        }
+
         bool AdminPage(const std::string &title, const std::string &hint, std::string *html)
         {
             return view_.AdminExpandHtml(title, hint, html);
@@ -451,6 +490,7 @@ namespace ns_admin_control
         UserControl *user_ctrl_;
         View view_;
         std::function<bool()> reload_;
+        std::function<std::string()> metrics_json_;
         ns_admin_model::AdminModel admin_model_;
         ns_admin_log_model::AdminLogModel log_model_;
     };
