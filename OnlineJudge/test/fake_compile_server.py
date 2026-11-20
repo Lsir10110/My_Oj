@@ -82,6 +82,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/hello":
             return self._json({"status": 0, "reason": "fake compile_server"})
+        if self.path == "/ping":
+            # 和真判题机一样：/ping 受 token 保护，/hello 不校验
+            if TOKEN and self.headers.get("X-Judge-Token") != TOKEN:
+                return self._json({"status": -2, "reason": "判题机鉴权失败"}, 401)
+            return self._json({"status": 0, "reason": "pong"})
         return self._json({"status": -2, "reason": "not found"}, 404)
 
     def do_POST(self):

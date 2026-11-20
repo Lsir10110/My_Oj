@@ -3922,3 +3922,125 @@ bool DistinctTags(std::vector<std::string> *out);
 - 标签没有字典，管理员手输错别字会产生新标签；
 - 只搜题号/题名，不搜题面正文；
 - 假判题机覆盖的是"结论映射"，不覆盖编译/运行本身（那部分仍由真机回归保证）。
+
+---
+
+## 46. 第 46 轮：回收文档遗留（reason / truncated / NUL / 探活 token）
+
+### 46.1 为什么先做"文档回归"
+
+用户要求（原文）："现在完成了一个大的阶段，你现在可以回归文档，查看之前记录的缺陷还存在哪些
+然后判断哪些可以修复，自行修复并做好测试、更新文档"。
+
+把 `DEVLOG.md` 第 8/10/15/42/44 节、`ROADMAP.md` §8.2、`README.md`「已知限制」里记的遗留
+逐条对着代码核了一遍，挑出四个"确实还在、且修起来不牵动架构"的：
+
+| 遗留 | 出处在哪 | 现状 | 怎么修 |
+|---|---|---|---|
+| 提交详情页看不到 `reason`（第几组没过） | 第 10 节 S7 遗留 | 判题响应里有 `reason`，但 `Judge` 之后只留 `verdict/stdout/stderr`，落库也不存 | 加 `submission.reason` 列，落库 + 详情页 `notice` 块 |
+| 输出被截断没有任何提示 | 第 15 节 S10-3 遗留 | `MakeResult` 里算了 `truncated`，但 `AddVerdict` 之后没人读；落库 16KB 截断完全静默 | 加 `submission.truncated` 列，详情页提示 |
+| `MEDIUMTEXT` 里的 `\0` 会让 `std::string(row[i])` 提前截断 | 第 8 节 S5 遗留 | `GetById` 仍用 `std::string(row[i])` | 改用 `mysql_fetch_lengths` + 带长度的构造 |
+| 探活只打 `/hello`，不校验 token | §8.2 第 5 条 / 第 42 节遗留 | `ProbeOne` 只 `GET /hello`，token 配错要等真判题才炸 | 判题机加 `/ping`（受 token 保护），探活时顺手打一次，不匹配只告警 |
+
+顺手把第 44 节记的「全部标签」下拉没有 `selected` 也修了。
+
+### 46.2 `reason` 与 `truncated`
+
+`dp/009_add_reason_truncated.sql`（已执行）：
+
+```sql
+ALTER TABLE submission
+    ADD COLUMN reason   VARCHAR(255) NOT NULL DEFAULT '' AFTER status,
+    ADD COLUMN truncated TINYINT     NOT NULL DEFAULT 0  AFTER stderr;
+```
+
+- 旧行 `reason` 为空 → 详情页不显示提示块，历史数据不用回填。
+- `Submission` 结构体加 `reason`、`truncated`；`Insert` 与 `Finish` 的签名都多两个参数
+  （`Finish(..., const std::string &reason, ..., bool truncated)`），所有调用点跟着改。
+- `reason` 落库前走 `TruncateUtf8(..., 240)`：判题机报错可能带整段 g++ 输出，`VARCHAR(255)` 装不下。
+- `RecordSubmission` 里：
+
+  ```cpp
+  s.reason = value.get("reason", "").asString();
+  s.truncated = value.get("truncated", false).asBool() ||
+                s.stdout_text.size() > kMaxTextBytes ||
+                s.stderr_text.size() > kMaxTextBytes;
+  ```
+
+  后两个条件很重要：判题机回传时按 1MB 截断（`truncated`），落库又按 16KB 再截一次，
+  第二种情况判题机是不知道的，只能在 `RecordSubmission` 里按长度判断。
+- 视图：`has_reason` + `has_truncated` 两个正向 section（ctemplate 没有反向 section，
+  所以"有"才挂字典，模板里不用写条件）。
+
+### 46.3 长文本里的 `\0`
+
+`mysql_fetch_row` 返回的是 C 字符串指针，`std::string(row[i])` 遇到 `\0` 就停。
+用户程序完全可以 `write(1, "A\0B\n", 4)`，之前详情页只会显示 `A`，后面的内容凭空消失。
+修法是配合 `mysql_fetch_lengths` 拿真实字节数：
+
+```cpp
+unsigned long *lens = mysql_fetch_lengths(res_);
+row.code.assign(rows[0], lens[3]);   // 不能用 std::string(rows[0])
+```
+
+光存下来还不够：NUL 直接写进 HTML 会让页面在 NUL 处被截断（浏览器当废字符丢掉），
+所以视图里加了 `Printable()`，把除 `\t` `\n` 外的控制字节换成 `·`（UTF-8 `\xC2\xB7`），
+再走 `HtmlEscape`。实测页面 0 个 NUL 字节，显示为 `A·B`。
+
+**列顺序也跟着变了**（`GetById` 用的是下标，最容易错）：`reason` 插在 `status` 后、
+`truncated` 插在 `stderr` 后，于是 `code=7 → 8`、`stdout=8 → 9`、`stderr=9 → 10`。
+改完把 SELECT 列表和下标对了一遍才算数。
+
+### 46.4 探活 token：`/ping`
+
+`compile_server` 新增：
+
+```cpp
+svr.Get("/ping", [](const Request &req, Response &res) {
+    if (!CheckJudgeToken(req, res)) return;          // 401
+    res.set_content(R"({"status":0,"reason":"pong"})", "application/json;charset=utf-8");
+});
+```
+
+`Machine::ProbeOne` 先打 `/hello`（确认活着），token 非空时再打 `/ping`：
+
+- 401 → 打一条 `LOG(WARNING)`「在线，但 X-Judge-Token 不匹配」，**5 分钟节流**（static atomic + CAS）；
+- **不改在线判定**：token 配错是部署事故，机器本身没死，把它标离线只会让所有提交报"判题服务不可用"，
+  反而更难定位。告警 + 真判题失败时的 `401` 日志足够定位。
+
+`test/fake_compile_server.py` 的 `/ping` 也按 token 校验，离线回归跑在两种实现上行为一致。
+
+### 46.5 顺手：`全部标签` 的选中态
+
+视图早就给了 `tag_all_sel` section，模板 `<option value="">全部标签</option>` 没用它，
+于是"不限标签"时下拉框看起来像没选中任何东西。补上 `{{#tag_all_sel}} selected{{/tag_all_sel}}`。
+
+### 46.6 踩坑
+
+1. **改模板/改视图必须重启 `oj_server`**：ctemplate 按文件名缓存已解析模板，改完不重启，
+   浏览器看到的还是旧页面（这轮又白跑一次验证）。
+2. **`pkill -f "fake_compile_server.py"` 又把自己杀了**：命令行里带的字符串也会被匹配。
+   杀测试进程统一用 `pgrep -x python3` + `/proc/<pid>/cmdline` 过滤。
+3. **脚本挂住不是脚本逻辑，是后台进程没真正脱离**：`( cmd & )` 里的 `setsid` 在某些情况下
+   仍然让 `oj_server` 成为脚本的直接子进程，脚本退出时它还在，于是通过管道读输出的
+   `grep` 永远等不到 EOF，表现为"回归跑完但不返回"。改用 `setsid --fork`（父进程立即退出，
+   子进程被 init 收养）后正常；这个坑在 `offline_regression.sh` 里出现了两次。
+4. **打补丁的锚点要带真实缩进**：`oj_view.hpp` 里的成员函数是 4 空格缩进，我按 8 空格写
+   `old` 字符串，`assert old in s` 直接失败（好在有 assert，不然又是一次"静默没改"）。
+
+### 46.7 回归
+
+| 套件 | 结果 |
+|---|---|
+| `test/judge_regression.sh`（同步） | **77/77**（新增 reason / 截断提示 2 条） |
+| `test/async_regression.sh` | **22/22** |
+| `test/admin_regression.sh` | **140/140** |
+| `test/offline_regression.sh`（假判题机） | **12/12** |
+
+### 46.8 遗留
+
+- 生产环境的 `compile_server` 还是旧二进制，`/ping` 要 `sudo systemctl restart compile_server` 才生效
+  （不重启也能跑，探活打 `/ping` 得到 404，不会误报）；
+- `reason` 只留 255 字符（`TruncateUtf8` 到 240），超长的编译错误还是要去 `stderr` 看；
+- 列表页没有"输出被截断"的标识，只有详情页有；
+- 历史记录的 `reason` 是空串，属于正常现象。

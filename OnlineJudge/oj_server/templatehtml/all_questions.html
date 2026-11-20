@@ -78,7 +78,7 @@
                     <label class="sort-control">
                         <span class="sr">标签</span>
                         <select class="sort" name="tag">
-                            <option value="">全部标签</option>
+                            <option value=""{{#tag_all_sel}} selected{{/tag_all_sel}}>全部标签</option>
                             {{#tag_list}}
                             <option value="{{name}}"{{selected}}>{{name}}</option>
                             {{/tag_list}}

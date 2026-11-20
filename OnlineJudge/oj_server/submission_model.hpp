@@ -20,6 +20,8 @@ namespace ns_submission_model
         std::string question_number;
         std::string verdict; // AC/CE/TLE/MLE/RE/SE
         int status = 0;
+        std::string reason;     // 结论说明（"答案错误：第 N 组未通过"这类），详情页展示
+        bool truncated = false; // 输出是否被截断（判题机 1MB 回传上限或落库 16KB 上限）
         int cpu_limit = 0;
         int mem_limit = 0;
         int time_ms = 0;   // S9：用户程序真正吃掉的 CPU 时间（不是墙钟）
@@ -75,15 +77,16 @@ namespace ns_submission_model
         {
             std::lock_guard<std::mutex> lock(mtx_); // 同一条连接不能被多线程并发使用
             std::string sql =
-                "INSERT INTO submission(user_id, question_number, verdict, status, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr) VALUES(" +
+                "INSERT INTO submission(user_id, question_number, verdict, status, reason, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr, truncated) VALUES(" +
                 std::to_string(s.user_id) + ", '" + Escape(s.question_number) + "', '" +
-                Escape(s.verdict) + "', " + std::to_string(s.status) + ", " +
+                Escape(s.verdict) + "', " + std::to_string(s.status) + ", '" + Escape(TruncateUtf8(s.reason, 240)) + "', " +
                 std::to_string(s.cpu_limit) + ", " + std::to_string(s.mem_limit) + ", " +
                 std::to_string(s.time_ms) + ", " + std::to_string(s.memory_kb) + ", '" +
                 Escape(s.state) + "', '" +
                 Escape(TruncateUtf8(s.code, kMaxCodeBytes)) + "', '" +
                 Escape(TruncateUtf8(s.stdout_text, kMaxTextBytes)) + "', '" +
-                Escape(TruncateUtf8(s.stderr_text, kMaxTextBytes)) + "')";
+                Escape(TruncateUtf8(s.stderr_text, kMaxTextBytes)) + "', " +
+                (s.truncated ? "1" : "0") + ")";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "插入提交记录失败: " << mysql_error(&mysql_) << "\n";
@@ -159,16 +162,18 @@ namespace ns_submission_model
         }
 
         // 判完回填（S11a）。verdict/status/输出/耗时内存一次性写回，并把 state 置 done。
-        bool Finish(uint64_t id, const std::string &verdict, int status,
+        bool Finish(uint64_t id, const std::string &verdict, int status, const std::string &reason,
                     const std::string &stdout_s, const std::string &stderr_s,
-                    int time_ms, int memory_kb)
+                    int time_ms, int memory_kb, bool truncated)
         {
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql =
                 "UPDATE submission SET verdict='" + Escape(verdict) + "', status=" + std::to_string(status) +
-                ", stdout='" + Escape(TruncateUtf8(stdout_s, kMaxTextBytes)) + "', stderr='" +
+                ", reason='" + Escape(TruncateUtf8(reason, 240)) +
+                "', stdout='" + Escape(TruncateUtf8(stdout_s, kMaxTextBytes)) + "', stderr='" +
                 Escape(TruncateUtf8(stderr_s, kMaxTextBytes)) + "', time_ms=" + std::to_string(time_ms) +
-                ", memory_kb=" + std::to_string(memory_kb) + ", state='done' WHERE id=" + std::to_string(id);
+                ", memory_kb=" + std::to_string(memory_kb) + ", truncated=" + (truncated ? "1" : "0") +
+                ", state='done' WHERE id=" + std::to_string(id);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "回填判题结果失败: " << mysql_error(&mysql_) << "\n";
@@ -199,8 +204,8 @@ namespace ns_submission_model
         {
             // id 是路由里 (\d+) 捕获的，已经过正则校验，拼进 SQL 是安全的
             std::string sql =
-                "SELECT s.id, u.username, s.question_number, s.verdict, s.status, s.cpu_limit, "
-                "s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.create_time, "
+                "SELECT s.id, u.username, s.question_number, s.verdict, s.status, s.reason, s.cpu_limit, "
+                "s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.truncated, s.create_time, "
                 "s.state, s.judge_time "
                 "FROM submission s LEFT JOIN user u ON u.id = s.user_id WHERE s.id = " +
                 std::to_string(id);
@@ -230,14 +235,36 @@ namespace ns_submission_model
             out->mem_limit = row[6] ? std::atoi(row[6]) : 0;
             out->time_ms = row[7] ? std::atoi(row[7]) : 0;
             out->memory_kb = row[8] ? std::atoi(row[8]) : 0;
-            // 注意：MEDIUMTEXT 里如果有 '\0'，这里的 std::string 会在该处截断。
-            // 用户程序往 stdout 写二进制内容时会被截断，属于可接受的行为
-            out->code = row[9] ? row[9] : "";
-            out->stdout_text = row[10] ? row[10] : "";
-            out->stderr_text = row[11] ? row[11] : "";
-            out->create_time = row[12] ? row[12] : "";
-            out->state = (row[13] && row[13][0]) ? row[13] : "done";
-            out->judge_time = row[14] ? row[14] : "";
+            // MEDIUMTEXT 里可能有 '\0'（用户往 stdout 写二进制），不能拿 row[i] 直接构造 std::string，
+            // 否则会在第一个 0 字节处截断；这里统一按 mysql_fetch_lengths 给的字节数来取。
+            unsigned long *lens = mysql_fetch_lengths(res);
+            auto field = [&](int i) -> std::string
+            {
+                if (row[i] == nullptr)
+                    return "";
+                size_t n = lens ? static_cast<size_t>(lens[i]) : std::strlen(row[i]);
+                return std::string(row[i], n);
+            };
+            out->id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
+            std::string uname = field(1);
+            out->username = uname.empty() ? "已注销用户" : uname;
+            out->question_number = field(2);
+            std::string verdict = field(3);
+            out->verdict = verdict.empty() ? "SE" : verdict;
+            out->status = row[4] ? std::atoi(row[4]) : 0;
+            out->reason = field(5);
+            out->cpu_limit = row[6] ? std::atoi(row[6]) : 0;
+            out->mem_limit = row[7] ? std::atoi(row[7]) : 0;
+            out->time_ms = row[8] ? std::atoi(row[8]) : 0;
+            out->memory_kb = row[9] ? std::atoi(row[9]) : 0;
+            out->code = field(10);
+            out->stdout_text = field(11);
+            out->stderr_text = field(12);
+            out->truncated = row[13] ? (std::atoi(row[13]) != 0) : false;
+            out->create_time = field(14);
+            std::string state = field(15);
+            out->state = state.empty() ? "done" : state;
+            out->judge_time = field(16);
             mysql_free_result(res);
             return true;
         }

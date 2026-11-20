@@ -206,7 +206,26 @@ namespace ns_control
             cli.set_connection_timeout(1, 0);
             cli.set_read_timeout(2, 0);
             auto res = cli.Get("/hello");
-            return res && res->status == 200;
+            if (!(res && res->status == 200))
+                return false;
+            // 第 46 轮：/hello 不校验 token，"机器活着但 token 配错"要等真判题才炸。
+            // 这里再打一次 /ping（受 token 保护），只用于告警，不影响在线判定。
+            if (!ns_judge_token::Get().empty())
+            {
+                httplib::Headers headers;
+                headers.emplace(ns_judge_token::HeaderName(), ns_judge_token::Get());
+                auto ping = cli.Get("/ping", headers);
+                if (ping && ping->status == 401)
+                {
+                    static std::atomic<time_t> last_warn(0);
+                    time_t now = time(nullptr);
+                    time_t prev = last_warn.load();
+                    if (now - prev >= 300 && last_warn.compare_exchange_strong(prev, now))
+                        LOG(WARNING) << "判题机 " << m.ip << ":" << m.port
+                                     << " 在线，但 X-Judge-Token 不匹配（检查两边的 conf/judge_token）\n";
+                }
+            }
+            return true;
         }
 
         // 探测所有离线机器，把活着的捞回在线列表，返回本次恢复的台数。
@@ -935,7 +954,7 @@ namespace ns_control
                     Json::Reader r;
                     if (r.parse(out_json, v) && v.isMember("reason"))
                         reason = v["reason"].asString();
-                    submission_model_.Finish(s.id, "SE", -2, "", reason, 0, 0);
+                    submission_model_.Finish(s.id, "SE", -2, reason, "", "", 0, 0, false);
                     LOG(ERROR) << "worker：提交 #" << s.id << " 没能回填，补记为 SE：" << reason << "\n";
                 }
             }
@@ -1212,10 +1231,15 @@ namespace ns_control
             s.stderr_text = value.get("stderr", "").asString();
             s.time_ms = value.get("time", 0).asInt();
             s.memory_kb = value.get("memory", 0).asInt();
+            s.reason = value.get("reason", "").asString();
+            // 两种截断都算：判题机回传时截到 1MB（它自己打的 truncated），落库时我们再截到 16KB
+            s.truncated = value.get("truncated", false).asBool() ||
+                          s.stdout_text.size() > ns_submission_model::kMaxTextBytes ||
+                          s.stderr_text.size() > ns_submission_model::kMaxTextBytes;
             if (existing_id >= 0) // S11b：认领来的记录，回填而不是新插
             {
-                if (submission_model_.Finish(static_cast<uint64_t>(existing_id), s.verdict, s.status,
-                                             s.stdout_text, s.stderr_text, s.time_ms, s.memory_kb))
+                if (submission_model_.Finish(static_cast<uint64_t>(existing_id), s.verdict, s.status, s.reason,
+                                             s.stdout_text, s.stderr_text, s.time_ms, s.memory_kb, s.truncated))
                     LOG(INFO) << "提交记录已回填，id=" << existing_id << "，verdict=" << s.verdict << "\n";
                 return;
             }

@@ -67,6 +67,11 @@ int main(int argc, char *argv[])
     svr.set_payload_max_length(4 * 1024 * 1024);
     svr.Get("/hello", [](const Request &req, Response &res)
             { res.set_content("hello , 你好", "text/plain;charset=utf-8"); });
+    // /ping 与 /hello 的区别：它受 token 保护，oj_server 用它区分"机器死了"和"机器活着但 token 配错"。
+    svr.Get("/ping", [](const Request &req, Response &res)
+            {
+        if(!CheckJudgeToken(req,res)) return;
+        res.set_content(R"({"status":0,"reason":"pong"})", "application/json;charset=utf-8"); });
     svr.Post("/compile_and_run", [](const Request &req, Response &res)
              {
         if(!CheckJudgeToken(req,res)) return;

@@ -28,7 +28,7 @@ cleanup() {
         kill "$(pgrep -x oj_server | head -1)" 2>/dev/null
         sleep 0.5
     fi
-    ( cd "$OJ" && setsid ./oj_server </dev/null >/tmp/oj_offline_restore.log 2>&1 & )
+    ( cd "$OJ" && setsid --fork ./oj_server </dev/null >/tmp/oj_offline_restore.log 2>&1 & )
     sleep 1
 }
 trap cleanup EXIT
@@ -56,7 +56,7 @@ echo "== 0) 准备：假判题机 + 指向它的 oj_server"
 cp "$CONF" "$CONF_BAK"
 printf '192.168.175.129: %s\n' "$FAKE_PORT" > "$CONF"
 pkill -f "fake_compile_server.py" 2>/dev/null; sleep 0.3
-( cd "$ROOT" && setsid python3 test/fake_compile_server.py "$FAKE_PORT" </dev/null >/tmp/fake_judge.log 2>&1 & )
+( cd "$ROOT" && setsid --fork python3 test/fake_compile_server.py "$FAKE_PORT" </dev/null >/tmp/fake_judge.log 2>&1 & )
 READY=0
 for _ in $(seq 1 20); do
     if curl -s -m 2 "http://127.0.0.1:$FAKE_PORT/hello" >/dev/null 2>&1; then READY=1; break; fi
@@ -71,7 +71,7 @@ fi
 if pgrep -x oj_server >/dev/null; then
     kill "$(pgrep -x oj_server | head -1)" 2>/dev/null; sleep 0.5
 fi
-( cd "$OJ" && OJ_ASYNC_JUDGE=0 setsid ./oj_server </dev/null >/tmp/oj_offline.log 2>&1 & )
+( cd "$OJ" && OJ_ASYNC_JUDGE=0 setsid --fork ./oj_server </dev/null >/tmp/oj_offline.log 2>&1 & )
 for _ in $(seq 1 30); do
     curl -s -m 2 "$BASE/all_questions" >/dev/null && break; sleep 0.2
 done

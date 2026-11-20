@@ -284,6 +284,12 @@ if echo "$detail" | grep -q 'class="stdout"'; then ok "详情页显示了运行�
     bad "详情页没有输出块"
 fi
 code404=$(curl -s -o /dev/null -w '%{http_code}' "$OJ/submission/999999")
+if echo "$detail" | grep -q "答案错误：部分测试用例未通过"; then ok "详情页展示结论说明（reason）"; else
+    bad "详情页没有展示结论说明"
+fi
+if echo "$detail" | grep -q "输出过长"; then ok "详情页提示输出被截断"; else
+    bad "详情页没有提示输出截断"
+fi
 if [ "$code404" = "404" ]; then ok "不存在的记录返回 404"; else
     bad "不存在的记录应返回 404，实际 $code404"
 fi

@@ -40,6 +40,22 @@ namespace ns_view
     // ctemplate 的 {{VAR}} 默认不做 HTML 转义（题目描述恰恰要保留原始 HTML 标签），
     // 所以凡是"用户可控"的字段（用户名 / 代码 / 标准输出）都得自己先转义一遍，
     // 否则在代码里写一句 <script> 就能在详情页执行。
+    // 用户程序的输出可能带 NUL 等控制字符：HTML 里原样输出会截断/乱码，
+    // 这里把除 \t \n 之外的控制字节换成 '·'，保证页面可读。
+    static std::string Printable(const std::string &in)
+    {
+        std::string out;
+        out.reserve(in.size());
+        for (unsigned char c : in)
+        {
+            if (c < 0x20 && c != '\n' && c != '\t')
+                out += "\xC2\xB7"; // UTF-8 的 '·'
+            else
+                out.push_back(static_cast<char>(c));
+        }
+        return out;
+    }
+
     static std::string HtmlEscape(const std::string &in)
     {
         std::string out;
@@ -632,9 +648,15 @@ namespace ns_view
                                         ? std::to_string(s.time_ms) + " ms / " + std::to_string(s.memory_kb) + " KB"
                                         : std::string("—"));
             root.SetValue("time", s.create_time);
-            root.SetValue("code", HtmlEscape(s.code));
-            root.SetValue("stdout", HtmlEscape(s.stdout_text));
-            root.SetValue("stderr", HtmlEscape(s.stderr_text));
+            root.SetValue("code", HtmlEscape(Printable(s.code)));
+            root.SetValue("stdout", HtmlEscape(Printable(s.stdout_text)));
+            root.SetValue("stderr", HtmlEscape(Printable(s.stderr_text)));
+            // 第 46 轮：结论说明与"输出被截断"都要能在详情页看到，
+            // 否则"第 3 组未通过"这类关键信息只能回判题时的那一刻去瞄一眼。
+            if (!s.reason.empty())
+                root.AddSectionDictionary("has_reason")->SetValue("reason", HtmlEscape(s.reason));
+            if (s.truncated)
+                root.AddSectionDictionary("has_truncated");
             // ctemplate 不支持 {{^section}} 这种取反，空输出只能由 C++ 侧决定显示哪一块
             if (s.stdout_text.empty())
                 root.AddSectionDictionary("no_stdout")->SetValue("hint", "程序没有输出任何内容");

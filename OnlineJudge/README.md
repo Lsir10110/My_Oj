@@ -183,7 +183,7 @@ URL 直接分享就能复现同一屏。标签存在 `problem.tags`（逗号分�
 ```bash
 # 同步模式回归：判题矩阵、落库、列表页、详情页、XSS、stdin、批量接口、ACM、耗时内存、上限、沙箱
 # 同步链路回归（需要 OJ_ASYNC_JUDGE=0 重启 oj_server，脚本会自己探测并提示）
-./test/judge_regression.sh            # 75 项
+./test/judge_regression.sh            # 77 项
 ./test/judge_regression.sh --offline  # 额外测「判题机全部下线」（需要能重启判题机）
 
 # 异步模式回归（默认形态，直接跑）
@@ -195,7 +195,7 @@ cd oj_server && g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test \
 ./test/queue_model_test               # 8 项
 
 # 管理端回归（角色/题目 CRUD/用例/审计/指标/用户/标签，共 138 项）
-./test/admin_regression.sh            # 需要 admin01 管理员账号，脚本会自己创建
+./test/admin_regression.sh            # 140 项，需要 admin01 管理员账号，脚本会自己创建
 
 # 离线判题回归（N6）：假判题机，不需要 g++ / root / 真实判题机
 ./test/offline_regression.sh          # 12 项，跑完自动还原 service_machine.conf 并重启

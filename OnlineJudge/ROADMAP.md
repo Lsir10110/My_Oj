@@ -10,8 +10,11 @@
 > **进度**：S0–S10、异步判题（默认开启）、管理端 P1–P7、判题机自动恢复、前端设计系统（第 34/35 节）均已完成；
 > 第 36 轮修好作答页「提交/恢复」按钮（ACE 的 SRI 校验失败导致脚本整段不执行）、提交记录改为服务端分页与筛选；
 > 第 37 轮把编辑器改为宽高固定、ACE 升级到 1.43.2（本地托管）、修正时间戳慢 8 小时的时区问题。
-> `test/judge_regression.sh` 64 项、`test/admin_regression.sh` 123 项、`test/async_regression.sh` 22 项、
-> `test/queue_model_test` 8 项全绿（第 38 轮撤掉硬编码时区后重跑）；改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)，前端风格见 [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)。
+> 第 46 轮回收了四条文档里记的遗留：提交详情页显示 `reason`、输出截断有提示、`MEDIUMTEXT` 里的 `\0` 不再截断、
+> 探活新增受 token 保护的 `/ping`（token 配错只告警不摘除）。
+> 当前回归：`test/judge_regression.sh` **77** 项、`test/admin_regression.sh` **140** 项、
+> `test/async_regression.sh` **22** 项、`test/offline_regression.sh` **12** 项、`test/queue_model_test` **8** 项；
+> 改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)，前端风格见 [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)。
 > 第 39 轮完成 **N1 判题机横向扩容演练**：两台分担 6 并发、单台挂掉自动摘除重试、恢复后 5 秒回到调度池，
 > 容量从 4 个名额翻到 8；新增 `deploy/compile_server@.service` 与 `test/scale_check.sh`。
 > 第 40 轮完成 **N2 题目一致性事务化**：新增题目走「暂存区写完整 → 整体搬入题库 → 落库」，
@@ -403,15 +406,16 @@ CREATE TABLE IF NOT EXISTS submission (
 
 ### 8.2 遗留问题（按影响排序）
 
-1. **测试依赖真实判题机**：`judge_regression.sh` 需要 8081 在线、`scale_check.sh` 需要第二台实例，
-   没有"假 compile_server"可离线跑，CI 上也没法直接执行 —— 这是 N6 要解决的。
+1. **离线覆盖仍偏窄**：N6 的假判题机（`test/fake_compile_server.py`）覆盖的是结论映射、落库、
+   调度摘除这几段；编译与运行本身仍要靠真机回归（`judge_regression.sh`）。
 2. **时区**：代码里已无硬编码（第 38 轮撤掉了 `SET time_zone`，依赖主机 Asia/Shanghai）；
    历史数据是一次性 +8 小时换算过的，将来若做"存 UTC、展示层换算"，得按 N7 整批迁移，不能只改一半。
 3. **指标不落库**：`/admin/metrics` 是即时查询，没有曲线、没有 Prometheus 格式；
    `Stats()` 按 `create_time` 过滤，长队列会把排队时长算进判题耗时（精确需在 `Finish()` 记完成时间）。
 4. **题库查询没有缓存**：每次请求两次查库（COUNT + 列表）+ 一次标签；13 题无感，上千题要给
    `DistinctTags` 加缓存或单开 tag 表。标签仍是自由文本，没有字典，错别字会多出标签。
-5. **探活只验 `/hello`**：不校验 token，"token 配错"要到真正判题时才暴露成 `SE`。
+5. **探活 token 只告警**：`/ping` 不匹配时打一条告警（5 分钟节流），不摘除机器——配错 token 不是机器死。
+   生产 `compile_server` 需重启才有 `/ping`。
 6. **搜索只匹配题名与题号**，不搜题面正文；分页固定 20，没有"每页 N 条"。
 7. **判题机隔离仍是白名单级**（Landlock），没有按题目的资源配额、没有 seccomp 系统调用过滤。
 

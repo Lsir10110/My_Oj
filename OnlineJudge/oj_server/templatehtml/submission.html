@@ -65,6 +65,10 @@
             </dl>
         </section>
 
+        {{#has_reason}}
+        <p class="notice">{{reason}}</p>
+        {{/has_reason}}
+
         <div class="review">
             <section class="card source-card">
                 <div class="card-head">
@@ -79,6 +83,9 @@
                     <div class="card-head"><h2>运行输出</h2></div>
                     {{#stdout_block}}
                     <pre class="stdout">{{stdout}}</pre>
+                    {{#has_truncated}}
+                    <p class="hint">输出过长，这里只保留了开头部分（判题机单次回传上限 1 MB，落库再截到 16 KB）。</p>
+                    {{/has_truncated}}
                     {{/stdout_block}}
                     {{#no_stdout}}
                     <p class="hint">{{hint}}</p>
