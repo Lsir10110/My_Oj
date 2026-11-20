@@ -187,6 +187,27 @@ cd oj_server && g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test \
 sudo ./deploy/switch_to_ojrun.sh
 ```
 
+### 起第二台判题机
+
+`compile_server@.service` 是同一份单元的模板版，实例名就是端口：
+
+```bash
+sudo cp deploy/compile_server@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now compile_server@8082     # 8082 必须是空号
+```
+
+`oj_server/conf/service_machine.conf` 里写好这台机器后重启 `oj_server`，`GET /admin/machines`
+就能看到两台；调度按"最少负载"选机器，单台并发上限由 `OJ_MAX_CONCURRENT`（默认 4）控制，
+两台即 8 个名额。某台挂掉会被立即摘除、恢复后约 5 秒内自动回到调度池。
+
+扩容自检脚本（**需要在同步模式下跑**，异步是单 worker、看不到分流）：
+
+```bash
+cd oj_server && OJ_ASYNC_JUDGE=0 ./oj_server &
+./test/scale_check.sh        # 起临时 8082 → 分流 → 杀进程 → 自动恢复 → 清理
+```
+
 切到 systemd 之后，`--offline` 回归要用 `OJ_START_CMD` 覆盖启动方式：
 
 ```bash

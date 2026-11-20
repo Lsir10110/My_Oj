@@ -1,0 +1,28 @@
+[Unit]
+Description=OnlineJudge compile_server (判题机，端口 %i)
+Documentation=file:///home/lsir/MyOnlineJudge/OnlineJudge/DEVLOG.md
+After=network.target
+
+[Service]
+Type=simple
+# 实例名就是端口号：systemctl start compile_server@8082 起第二台判题机。
+# 和 compile_server.service 的唯一区别是端口可变，其余加固项完全一致。
+User=ojrun
+Group=ojrun
+
+WorkingDirectory=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server
+ExecStart=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server/compile_server %i
+Restart=on-failure
+RestartSec=2
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server/temp
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

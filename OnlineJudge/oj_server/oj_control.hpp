@@ -780,6 +780,7 @@ namespace ns_control
                 cli.set_read_timeout(15, 0);      // 判题含编译，给 15s
 
                 m->IncLoad();
+                LOG(INFO) << "判题请求 -> " << m->ip << ":" << m->port << "（当前负载 " << m->Load() << "）\n";
                 // S10d：和判题机约定同一个 token，没配置就不带头（单机开发）
                 httplib::Headers headers;
                 if (!ns_judge_token::Get().empty())
