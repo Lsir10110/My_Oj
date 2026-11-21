@@ -172,14 +172,15 @@ namespace ns_email_model
         }
 
         // 按邮箱统计最近 window_sec 秒发了多少码（冷却与日配额）
-        long long CountByEmail(const std::string &email, long long window_sec)
+        // only_unused=true 用于"重发冷却"：发信失败的行会被置 used=1，不该继续占着冷却
+        long long CountByEmail(const std::string &email, long long window_sec, bool only_unused = false)
         {
             std::lock_guard<std::mutex> lock(mtx_);
             char esc_email[512] = {0};
             mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
             std::string sql = "SELECT COUNT(*) FROM email_token WHERE email='" + std::string(esc_email) +
                               "' AND purpose='register' AND create_time > DATE_SUB(NOW(), INTERVAL " +
-                              std::to_string(window_sec) + " SECOND)";
+                              std::to_string(window_sec) + " SECOND)" + (only_unused ? " AND used=0" : "");
             if (mysql_query(&mysql_, sql.c_str()) != 0)
                 return -1;
             MYSQL_RES *res = mysql_store_result(&mysql_);

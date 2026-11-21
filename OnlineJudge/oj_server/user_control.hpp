@@ -312,7 +312,7 @@ namespace ns_user_control
                 return;
             }
             // 冷却 60s，单邮箱 10 封/天，单 IP 20 封/小时（按库统计，重启也有效）
-            if (email_model_.CountByEmail(email, 60) > 0)
+            if (email_model_.CountByEmail(email, 60, true) > 0)
             {
                 *http_code = 429;
                 *out_json = MakeResp(1007, "发送太频繁了，请 60 秒后再试", Json::Value());
