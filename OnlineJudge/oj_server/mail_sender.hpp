@@ -163,7 +163,11 @@ namespace ns_mail
             conf += "upload-file = \"" + EscapeCfg(msg_path) + "\"\n";
             conf += "silent\nshow-error\nmax-time = 10\n";
             if (!cfg_.user.empty())
+            {
                 conf += "user = \"" + EscapeCfg(cfg_.user + ":" + cfg_.pass) + "\"\n";
+                // QQ/网易等只接受 AUTH LOGIN，curl 默认先试 PLAIN 会被判 Login denied
+                conf += "login-options = \"AUTH=LOGIN\"\n";
+            }
             write(cfd, conf.data(), conf.size());
             close(cfd);
             chmod(cfg_path, 0600);
@@ -189,6 +193,16 @@ namespace ns_mail
             {
                 *err = "curl 发送失败（退出码 " + std::to_string(WEXITSTATUS(status)) + "）";
                 return false;
+            }
+            // 调试开关：OJ_MAIL_ECHO=1 时把正文也打进日志（默认关，只在联调 SMTP 时临时开）
+            const char *echo = getenv("OJ_MAIL_ECHO");
+            if (echo != nullptr && std::string(echo) == "1")
+            {
+                std::string one = msg;
+                std::string esc;
+                for (char c : one)
+                    esc += (c == '\n') ? std::string("\\n") : std::string(1, c);
+                LOG(INFO) << "[MAIL][echo] to=" << to << " body=" << esc << "\n";
             }
             return true;
         }

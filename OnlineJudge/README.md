@@ -162,7 +162,7 @@ URL 直接分享就能复现同一屏。标签存在 `problem.tags`（逗号分�
 | 题库元数据 | MySQL `l_oj.problem` 表 | 题号 / 标题 / 难度 / 时间与内存限制 / `mode`(func·acm) / `status`(0 在线·1 下线) / `tags`(预留)；迁移脚本 `dp/005_create_problem.sql` |
 | 题目正文 | `oj_server/questions/N/` | `desc.txt`、`header.cpp`、`tail.cpp`，ACM 题另有 `cases/N.in`、`cases/N.out` |
 | 题目内容 | `oj_server/questions/{题号}/` | `desc.txt` 描述、`header.cpp` 初始模板、`tail.cpp` 测试；ACM 题用 `cases/N.in`、`cases/N.out` |
-| 发信后端 | 环境变量 / `oj_server/conf/mail.conf` | `backend=log|curl`、`url`(smtps://…)、`user`、`pass`、`from`、`base_url`；可用同名环境变量 `OJ_MAIL_BACKEND`/`OJ_SMTP_URL`/`OJ_SMTP_USER`/`OJ_SMTP_PASS`/`OJ_MAIL_FROM`/`OJ_BASE_URL` 覆盖。默认 `log`（邮件写进日志，供本地验证） |
+| 发信后端 | 环境变量 / `oj_server/conf/mail.conf` | `backend=log|curl`、`url`(smtps://…)、`user`、`pass`、`from`、`base_url`；可用同名环境变量 `OJ_MAIL_BACKEND`/`OJ_SMTP_URL`/`OJ_SMTP_USER`/`OJ_SMTP_PASS`/`OJ_MAIL_FROM`/`OJ_BASE_URL` 覆盖。默认 `log`（邮件写进日志，供本地验证）；`curl` 后端固定 `AUTH=LOGIN`（QQ/网易邮箱只接受它，PLAIN 会被判 Login denied）。调试可用 `OJ_MAIL_ECHO=1` 让 curl 后端把正文也写进日志（默认关） |
 
 未配置 token 时两侧各自打印一条 `[WARN]`；配了之后所有判题请求都要带 `X-Judge-Token` 头。
 

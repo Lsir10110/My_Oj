@@ -853,3 +853,8 @@ ALTER TABLE user DROP COLUMN email;
 
 **仍在 backlog**：E2 找回密码/改密码（`purpose=reset` + `token_version` 失效旧 token）、E3 前端重置页、
 换绑邮箱、手机号、发信重试队列、`/admin/mail-test` 配置自检。
+
+**2026-11-22 补充：SMTP 已打通。** 之前 `Login denied` 的根因不是授权码，而是 QQ 只接受
+`AUTH LOGIN`，curl 默认先试 `AUTH PLAIN` 且不降级。`mail_sender.hpp` 的 curl 配置固定加
+`login-options = "AUTH=LOGIN"` 后真实发信成功：用 `392460746@qq.com` 完成"发码 → 注册 → 登录 → 提交"
+全链路（验证完已删除该测试账号）；`conf/mail.conf` 现在 `backend = curl`。

@@ -4169,3 +4169,31 @@ ALTER TABLE email_token
 ### 48.8 遗留
 - 真发信等用户开通 QQ SMTP；开通后跑一次真实注册验证。
 - E2（忘记密码/重置）、E3（前端重置页）仍未做；换绑邮箱、手机号、发信重试队列未做。
+
+### 48.9 真实发信打通：QQ 只认 AUTH LOGIN（2026-11-22）
+
+用户更新了授权码并要求用 `392460746@qq.com`（小号）做注册测试、删除该邮箱此前注册的账号。结果分三步：
+
+1. **新授权码仍然 SMTP 登录失败**（`curl: (67) Login denied`，465/587、带不带域名、PLAIN/CRAM 都试过），
+   但同一份凭据 **IMAP 能登录**（`LIST` 出 INBOX）——说明码有效，问题出在认证机制。
+2. 用 `--login-options "AUTH=LOGIN"` 再试：**rc=0**。根因是 curl 默认先尝试 `AUTH PLAIN`，
+   QQ 邮箱只接受 `AUTH LOGIN`，被拒后不会自动降级，于是报 Login denied。
+   `oj_server/mail_sender.hpp` 的 curl 配置里固定加一行：
+   ```
+   login-options = "AUTH=LOGIN"
+   ```
+3. 把 `conf/mail.conf` 的 `backend` 改成 `curl`，真实发信全链路验证：
+   - `POST /register/send-code` → 200，QQ 返回接受（curl rc=0）；
+   - 取码（见下方调试开关）→ `POST /register` 200、`verified=1`；
+   - 邮箱登录 200、`/me` 带 `verified=1`、提交第 13 题进入队列（PENDING）。
+   - 测试完毕删除该测试账号（`user_identity`/`user`/`submission`/`email_token`），小号邮箱保持未注册状态。
+
+**调试开关**：`oj_server` 以环境变量 `OJ_MAIL_ECHO=1` 启动时，`curl` 后端发信成功后会把正文也打进日志
+（`[MAIL][echo] ... 验证码是：123456`）。**默认关闭**，只在联调 SMTP 时临时开；生产不要开。
+这次就是靠它取码完成真实验证，验证完已重启为不带该变量的进程。
+
+**其它**：
+- `email_regression.sh` 仍然要求 `backend=log`（它按日志抽码，且会用 `example.com` 这种不可投递地址
+  连续发信，走真 SMTP 会被 QQ 拒绝）。跑该脚本前把 `backend` 临时改 `log`，或直接用 env
+  `OJ_MAIL_BACKEND=log` 启动。
+- `conf/mail.conf` 权限 600、已 gitignore；`mail.conf.example` 只有占位，可安全提交。
