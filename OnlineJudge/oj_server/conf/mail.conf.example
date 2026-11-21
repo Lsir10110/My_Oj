@@ -1,0 +1,9 @@
+# 复制为 conf/mail.conf 后生效（不要提交真实口令；本文件是模板）
+# backend = log   # log：只写日志（开发/测试）；curl：调用系统 curl 走 SMTP
+backend = curl
+url = smtps://smtp.example.com:465
+user = no-reply@example.com
+pass = your-smtp-password-or-app-token
+from = no-reply@example.com
+# 站点对外地址，用于拼接验证链接；反代后不要依赖 Host 头
+base_url = https://oj.example.com

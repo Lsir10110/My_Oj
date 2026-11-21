@@ -14,6 +14,8 @@
 #include "../comm/CryptoUtil.hpp"
 #include "../comm/JwtUtil.hpp"
 #include "user_model.hpp"
+#include "mail_sender.hpp"
+#include "email_model.hpp"
 
 namespace ns_user_control
 {
@@ -45,7 +47,7 @@ namespace ns_user_control
             }
             std::string username = in["username"].asString();
             std::string password = in["password"].asString();
-            std::string email = in.get("email", "").asString();
+            std::string email = NormalizeEmail(in.get("email", "").asString());
 
             if (!CheckUsername(username))
             {
@@ -59,23 +61,33 @@ namespace ns_user_control
                 *out_json = MakeResp(1001, "密码需8~64位，且同时包含字母和数字", Json::Value());
                 return;
             }
+            if (!CheckEmail(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "请填写有效的邮箱地址（不超过128字符，需包含一个 @）", Json::Value());
+                return;
+            }
 
-            User u;
-            u.username = username;
-            u.email = email;
-            u.password_hash = CryptoUtil::HashPassword(password);
-            if (u.password_hash.empty())
+            std::string password_hash = CryptoUtil::HashPassword(password);
+            if (password_hash.empty())
             {
                 *http_code = 500;
                 *out_json = MakeResp(5000, "服务器内部错误", Json::Value());
                 return;
             }
 
-            int ret = model_.Insert(u);
+            uint64_t new_user_id = 0;
+            int ret = model_.Register(username, password_hash, email, &new_user_id);
             if (ret == 1)
             {
                 *http_code = 400;
                 *out_json = MakeResp(1002, "用户名已被注册", Json::Value());
+                return;
+            }
+            if (ret == 2)
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1006, "邮箱已被注册", Json::Value());
                 return;
             }
             if (ret == -1)
@@ -85,7 +97,14 @@ namespace ns_user_control
                 return;
             }
             *http_code = 200;
-            *out_json = MakeResp(0, "注册成功", Json::Value());
+            Json::Value data;
+            data["email"] = email;
+            data["verified"] = 0;
+            // 发验证邮件：失败只记日志，不阻断注册（用户可稍后点"重发"）
+            std::string mail_err;
+            if (!SendVerifyMail(new_user_id, email, &mail_err))
+                LOG(WARNING) << "验证邮件发送失败(user=" << username << "): " << mail_err << "\n";
+            *out_json = MakeResp(0, "注册成功，请查收验证邮件", data);
         }
 
         // ==================== 登录 ====================
@@ -94,17 +113,20 @@ namespace ns_user_control
         {
             Json::Value in;
             Json::Reader reader;
-            if (!reader.parse(in_json, in) || !in.isMember("username") || !in.isMember("password"))
+            if (!reader.parse(in_json, in) || !in.isMember("password") ||
+                (!in.isMember("username") && !in.isMember("account")))
             {
                 *http_code = 400;
                 *out_json = MakeResp(1001, "参数缺失或格式错误", Json::Value());
                 return;
             }
-            std::string username = in["username"].asString();
+            // 账号可以是用户名，也可以是邮箱（含 @ 即按邮箱查）；兼容旧前端字段名 username
+            std::string account = Trim(in.isMember("account") ? in["account"].asString()
+                                                            : in["username"].asString());
             std::string password = in["password"].asString();
 
-            // 1. 限流：同一"用户名+IP"连续失败5次，锁10分钟
-            std::string limit_key = username + "@" + client_ip;
+            // 1. 限流：同一"账号+IP"连续失败5次，锁10分钟（邮箱撞完再用用户名也绕不过去）
+            std::string limit_key = LowerAscii(account) + "@" + client_ip;
             long long retry_after = 0;
             if (IsLocked(limit_key, &retry_after))
             {
@@ -113,9 +135,9 @@ namespace ns_user_control
                 return;
             }
 
-            // 2. 查用户
+            // 2. 查用户（用户名或邮箱）
             User u;
-            bool exists = model_.SelectByName(username, &u);
+            bool exists = model_.SelectByAccount(account, &u);
             if (!exists)
             {
                 // 用户不存在也走一次完整哈希，让两种失败的耗时一致，防时序侧信道枚举用户名
@@ -153,6 +175,7 @@ namespace ns_user_control
             payload["iat"] = (Json::Int64)time(nullptr);
             payload["exp"] = (Json::Int64)(time(nullptr) + token_ttl);
             payload["jti"] = CryptoUtil::RandomHex(8); // token 唯一 id，注销拉黑用
+            payload["tv"] = u.token_version;           // 改密/重置后 +1，旧 token 立即失效
             std::string token = JwtUtil::Sign(payload, token_secret);
 
             // HttpOnly: JS 读不到，防 XSS 偷 token; SameSite=Lax: 防跨站 POST 的 CSRF
@@ -163,6 +186,7 @@ namespace ns_user_control
             data["id"] = (Json::UInt64)u.id;
             data["username"] = u.username;
             data["role"] = u.role;
+            data["verified"] = u.verified;
             *http_code = 200;
             *out_json = MakeResp(0, "登录成功", data);
         }
@@ -187,6 +211,12 @@ namespace ns_user_control
             if (!ParseToken(cookie_header, &token, &p))
                 return false;
             if (IsBlacklisted(p["jti"].asString())) // 已注销的 token 立即失效
+                return false;
+            // 改密/重置密码会让 token_version+1：旧 token 里的 tv 对不上，立刻失效
+            User u;
+            if (!model_.SelectById((uint64_t)p["sub"].asInt64(), &u))
+                return false;
+            if (p.get("tv", 0).asInt() != u.token_version)
                 return false;
             if (payload)
                 *payload = p;
@@ -235,8 +265,131 @@ namespace ns_user_control
             return Json::writeString(builder, root);
         }
 
+        // ==================== 邮箱验证 ====================
+        // 提交闸门：已绑定邮箱但未验证的账号不能提交。存量账号（email 为空）与管理员豁免，
+        // 否则上线这一刻会把现有账号全部锁死；新注册账号必有邮箱，所以没有绕过口子。
+        static bool CanSubmit(const ns_user_model::User &u)
+        {
+            return u.email.empty() || u.verified != 0 || u.role == 1;
+        }
+
+        // 生成令牌 -> 入库（只存 sha256）-> 发信
+        bool SendVerifyMail(uint64_t user_id, const std::string &email, std::string *err)
+        {
+            std::string token = CryptoUtil::RandomHex(32);
+            if (token.empty())
+            {
+                *err = "随机数生成失败";
+                return false;
+            }
+            if (!email_model_.Insert(user_id, email, CryptoUtil::Sha256Hex(token), "verify",
+                                     24 * 3600, err))
+                return false;
+            std::string link = mail_.Config().base_url + "/verify-email?token=" + token;
+            std::string body = "你好：\n\n请点击下面的链接完成邮箱验证（24 小时内有效）：\n" +
+                               link + "\n\n如果不是你本人注册，请忽略这封邮件。\n";
+            return mail_.Send(email, "【OnlineJudge】请验证你的邮箱", body, err);
+        }
+
+        // GET /verify-email?token=...
+        void VerifyEmail(const std::string &token, int *http_code, std::string *html)
+        {
+            if (token.size() != 64)
+            {
+                *http_code = 400;
+                *html = MailResultPage("验证失败", "链接不完整或已失效，请回到站点重新发送验证邮件。", false);
+                return;
+            }
+            uint64_t user_id = 0;
+            std::string email;
+            if (!email_model_.Consume(CryptoUtil::Sha256Hex(token), "verify", &user_id, &email))
+            {
+                *http_code = 400;
+                *html = MailResultPage("验证失败", "这个验证链接已经使用过或已过期（有效期 24 小时）。", false);
+                return;
+            }
+            if (!model_.SetIdentityVerified(user_id))
+            {
+                *http_code = 500;
+                *html = MailResultPage("验证失败", "服务器内部错误，请稍后重试。", false);
+                return;
+            }
+            LOG(INFO) << "邮箱验证成功: user_id=" << user_id << " email=" << email << "\n";
+            *http_code = 200;
+            *html = MailResultPage("验证成功", "邮箱已验证，现在可以回去提交代码了。", true);
+        }
+
+        // POST /resend-verify（登录用户，60 秒冷却）
+        void ResendVerify(const std::string &cookie_header, int *http_code, std::string *out_json)
+        {
+            Json::Value payload;
+            if (!CheckToken(cookie_header, &payload))
+            {
+                *http_code = 401;
+                *out_json = MakeResp(4001, "未登录", Json::Value());
+                return;
+            }
+            uint64_t user_id = static_cast<uint64_t>(payload["sub"].asInt64());
+            ns_user_model::User u;
+            if (!model_.SelectById(user_id, &u))
+            {
+                *http_code = 401;
+                *out_json = MakeResp(4001, "账号不存在", Json::Value());
+                return;
+            }
+            if (u.email.empty())
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "该账号没有绑定邮箱", Json::Value());
+                return;
+            }
+            if (u.verified != 0)
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "邮箱已经验证过了", Json::Value());
+                return;
+            }
+            long long recent = email_model_.RecentCount(user_id, "verify", 60);
+            if (recent > 0)
+            {
+                *http_code = 429;
+                *out_json = MakeResp(1007, "发送太频繁了，请 60 秒后再试", Json::Value());
+                return;
+            }
+            std::string err;
+            if (!SendVerifyMail(user_id, u.email, &err))
+            {
+                *http_code = 500;
+                *out_json = MakeResp(5000, "验证邮件发送失败，请联系管理员", Json::Value());
+                LOG(ERROR) << "重发验证邮件失败: " << err << "\n";
+                return;
+            }
+            *http_code = 200;
+            *out_json = MakeResp(0, "验证邮件已重新发送", Json::Value());
+        }
+
+        static std::string MailResultPage(const std::string &title, const std::string &msg, bool ok)
+        {
+            std::string color = ok ? "#047857" : "#b91c1c";
+            std::string head = ok ? "验证成功" : "验证失败";
+            std::string html;
+            html += "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">";
+            html += "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">";
+            html += "<title>" + head + " - OnlineJudge</title></head>";
+            html += "<body style=\"margin:0;background:#f7f8fc;font-family:Inter,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;color:#171a31\">";
+            html += "<div style=\"max-width:520px;margin:12vh auto;padding:36px;background:#fff;border:1px solid #e5e7f0;border-radius:14px\">";
+            html += "<h1 style=\"margin:0 0 12px;font-size:22px;color:" + color + "\">" + title + "</h1>";
+            html += "<p style=\"margin:0 0 24px;color:#62667b;line-height:1.7\">" + msg + "</p>";
+            html += "<a href=\"/login.html\" style=\"display:inline-block;padding:10px 18px;border-radius:8px;background:#5741bd;color:#fff;text-decoration:none\">去登录</a>";
+            html += "<a href=\"/\" style=\"margin-left:12px;color:#5741bd;text-decoration:none\">回到首页</a>";
+            html += "</div></body></html>";
+            return html;
+        }
+
     private:
         UserModel model_;
+        ns_mail::MailSender mail_;
+        ns_email_model::EmailTokenModel email_model_;
 
         // ---------- 登录失败限流（内存态，重启即清零；多实例部署时换 Redis） ----------
         struct FailItem
@@ -358,6 +511,45 @@ namespace ns_user_control
                 else if (std::isdigit((unsigned char)c)) has_digit = true;
             }
             return has_letter && has_digit;
+        }
+        // 邮箱：≤128、恰好一个 @、@ 前后非空、@ 之后至少一个点、不含空白/控制字符（防邮件头注入）
+        static bool CheckEmail(const std::string &s)
+        {
+            if (s.empty() || s.size() > 128)
+                return false;
+            size_t at = s.find('@');
+            if (at == std::string::npos || at == 0 || at + 1 >= s.size())
+                return false;
+            if (s.find('@', at + 1) != std::string::npos)
+                return false;
+            if (s.find('.', at) == std::string::npos)
+                return false;
+            for (unsigned char c : s)
+            {
+                if (c <= 0x20 || c == 0x7f) // 空格、制表符、\r\n 一律拒绝
+                    return false;
+            }
+            return true;
+        }
+        // 邮箱归一化：去首尾空白 + 转小写（唯一性判断与登录查询都用这个形式）
+        static std::string NormalizeEmail(const std::string &s)
+        {
+            return LowerAscii(Trim(s));
+        }
+        static std::string Trim(const std::string &s)
+        {
+            size_t b = s.find_first_not_of(" \t\r\n");
+            if (b == std::string::npos)
+                return "";
+            size_t e = s.find_last_not_of(" \t\r\n");
+            return s.substr(b, e - b + 1);
+        }
+        static std::string LowerAscii(const std::string &s)
+        {
+            std::string out = s;
+            for (char &c : out)
+                c = (char)std::tolower((unsigned char)c);
+            return out;
         }
     };
 }

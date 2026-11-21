@@ -37,9 +37,9 @@
 
                 <div class="fields">
                     <div class="field-row">
-                        <label for="username">用户名</label>
-                        <input id="username" type="text" maxlength="32" autocomplete="username"
-                               autocapitalize="none" spellcheck="false" placeholder="4~32 位字母、数字或下划线">
+                        <label for="username">用户名或邮箱</label>
+                        <input id="username" type="text" maxlength="128" autocomplete="username"
+                               autocapitalize="none" spellcheck="false" placeholder="用户名，或注册邮箱">
                     </div>
                     <div class="field-row">
                         <label for="password">密码</label>
@@ -96,7 +96,7 @@ std::cout &lt;&lt; a + b &lt;&lt; '\n';</code></pre>
                 var username = (u.value || '').trim();
                 var password = p.value || '';
                 showError('');
-                if (!username || !password) { showError('请输入用户名和密码'); return; }
+                if (!username || !password) { showError('请输入用户名或邮箱和密码'); return; }
                 setBusy(true);
                 fetch('/login', {
                     method: 'POST',

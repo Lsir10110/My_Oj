@@ -12,7 +12,7 @@
 - **判题**：编译错误、答案错误、超时、内存超限、运行错误、系统错误六类结论；CPU 时间与峰值内存度量
 - **管理端**：管理员（`user.role=1`）可进入 `/admin`，查看题库列表与"库表 ↔ 磁盘"一致性自检，并新增、编辑、下线/恢复题目（函数式 / ACM），ACM 用例可逐组增改删，所有管理操作写审计日志（可按动作/管理员/对象/日期筛选并分页）；判题机掉线后自动探活恢复；后台可管理用户角色与封禁，用户列表支持搜索、状态筛选与分页；题目写入走"暂存区 + 快照回滚"（新增/编辑中途失败不会留下半道题），孤儿目录可一键归档
 - **提交记录**：每次提交落库，支持列表页 `/submissions` 与详情页 `/submission/{id}`（代码、输出、耗时内存）
-- **用户系统**：注册 / 登录 / 注销，PBKDF2 密码哈希 + JWT 会话 + 接口限流
+- **用户系统**：邮箱 + 用户名注册、用户名或邮箱登录、邮箱验证（未验证不能提交）、注销；PBKDF2 密码哈希 + JWT 会话（带 `token_version`，改密/重置后旧会话立即失效）+ 接口限流
 - **异步判题**（默认开启）：提交先入队立刻返回（约 15ms），后台 worker 判完回填，前端轮询进度
 - **多判题机**：最小负载选择、故障摘除与恢复、共享 token 鉴权
 - **运行沙箱**：独立用户身份运行用户代码、关闭继承 fd、切换工作目录、`umask` 收紧、`RLIMIT_CPU/AS/FSIZE`
@@ -162,6 +162,7 @@ URL 直接分享就能复现同一屏。标签存在 `problem.tags`（逗号分�
 | 题库元数据 | MySQL `l_oj.problem` 表 | 题号 / 标题 / 难度 / 时间与内存限制 / `mode`(func·acm) / `status`(0 在线·1 下线) / `tags`(预留)；迁移脚本 `dp/005_create_problem.sql` |
 | 题目正文 | `oj_server/questions/N/` | `desc.txt`、`header.cpp`、`tail.cpp`，ACM 题另有 `cases/N.in`、`cases/N.out` |
 | 题目内容 | `oj_server/questions/{题号}/` | `desc.txt` 描述、`header.cpp` 初始模板、`tail.cpp` 测试；ACM 题用 `cases/N.in`、`cases/N.out` |
+| 发信后端 | 环境变量 / `oj_server/conf/mail.conf` | `backend=log|curl`、`url`(smtps://…)、`user`、`pass`、`from`、`base_url`；可用同名环境变量 `OJ_MAIL_BACKEND`/`OJ_SMTP_URL`/`OJ_SMTP_USER`/`OJ_SMTP_PASS`/`OJ_MAIL_FROM`/`OJ_BASE_URL` 覆盖。默认 `log`（邮件写进日志，供本地验证） |
 
 未配置 token 时两侧各自打印一条 `[WARN]`；配了之后所有判题请求都要带 `X-Judge-Token` 头。
 
@@ -199,6 +200,9 @@ cd oj_server && g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test \
 
 # 离线判题回归（N6）：假判题机，不需要 g++ / root / 真实判题机
 ./test/offline_regression.sh          # 12 项，跑完自动还原 service_machine.conf 并重启
+
+# 邮箱验证回归（E1）：需要发信后端为 log，脚本从 oj_server 日志里取验证链接
+./test/email_regression.sh            # 22 项：注册/唯一/格式、未验证禁提交、点链接验证、冷却、坏令牌
 ```
 
 题库扩充工具（新增题目时用）：

@@ -75,7 +75,7 @@ echo "== 1. 准备账号 =="
 for pair in "$ADMIN_NAME:$ADMIN_PASS" "$NORMAL_NAME:$NORMAL_PASS"; do
     u=${pair%%:*}; p=${pair##*:}
     curl -s -m 5 -o /dev/null -X POST "$OJ/register" -H 'Content-Type: application/json' \
-         -d "{\"username\":\"$u\",\"password\":\"$p\"}"   # 已存在返回 1002，忽略
+         -d "{\"username\":\"$u\",\"password\":\"$p\",\"email\":\"$u@example.com\"}"   # 已存在返回 1002，忽略
 done
 sql "UPDATE user SET role=1, status=0 WHERE username='$ADMIN_NAME';" >/dev/null
 sql "UPDATE user SET role=0, status=0 WHERE username='$NORMAL_NAME';" >/dev/null

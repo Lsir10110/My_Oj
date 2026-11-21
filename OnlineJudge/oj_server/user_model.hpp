@@ -1,9 +1,15 @@
 #pragma once
 // 用户数据的 MySQL 访问层（风格对齐 oj_model.hpp）
+//
+// 第 47 轮（E0）：账号模型改成"用户名 + 注册手段（邮箱，预留手机号）+ 密码"。
+//   邮箱是"登录凭据"而不是资料字段，所以存进 user_identity 表：
+//     user_identity(user_id, type='email', value, verified, is_primary)
+//   本文件里 User::email / User::verified 是"主邮箱"的投影，查询时 LEFT JOIN 出来。
 #include <iostream>
 #include <string>
 #include <cstdlib>
 #include <mutex>
+#include <vector>
 #include <mysql/mysql.h>
 #include "../comm/Log.hpp"
 #include "db_conf.hpp"
@@ -17,9 +23,11 @@ namespace ns_user_model
         uint64_t id = 0;
         std::string username;
         std::string password_hash;
-        std::string email;
+        std::string email;        // 主邮箱（来自 user_identity，可能为空：老账号还没补）
+        int verified = 0;         // 主邮箱是否已验证（0/1）
         int role = 0;
         int status = 0;
+        int token_version = 0;    // 改密/重置时 +1，JWT 里的 tv 对不上即失效
         std::string create_time;
     };
 
@@ -61,26 +69,58 @@ namespace ns_user_model
             mysql_close(&mysql_);
         }
 
-        // 新增用户。返回值: 0成功 / 1用户名已存在 / -1内部错误
-        int Insert(const User &u)
+        // 注册：user 与主邮箱身份在同一个事务里写。
+        // 返回 0 成功 / 1 用户名已存在 / 2 邮箱已被注册 / -1 内部错误
+        int Register(const std::string &username, const std::string &password_hash,
+                     const std::string &email, uint64_t *out_user_id = nullptr)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            // 用户名在业务层已做正则白名单，这里再做转义双保险
-            char esc_name[128] = {0};
-            mysql_real_escape_string(&mysql_, esc_name, u.username.c_str(), (unsigned long)u.username.size());
-            char esc_email[256] = {0};
-            mysql_real_escape_string(&mysql_, esc_email, u.email.c_str(), (unsigned long)u.email.size());
-            // password_hash 只含 hex 与 '$'，无注入风险 
-            std::string sql = "INSERT INTO user(username, password_hash, email) VALUES('" +
-                              std::string(esc_name) + "', '" + u.password_hash + "', '" +
-                              std::string(esc_email) + "')";
+            if (mysql_query(&mysql_, "START TRANSACTION") != 0)
+            {
+                LOG(ERROR) << "开启事务失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+
+            char esc_name[256] = {0};
+            char esc_email[512] = {0};
+            mysql_real_escape_string(&mysql_, esc_name, username.c_str(), (unsigned long)username.size());
+            mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
+
+            // password_hash 只含 hex 与 '$'，无注入风险
+            std::string sql = "INSERT INTO user(username, password_hash) VALUES('" +
+                              std::string(esc_name) + "', '" + password_hash + "')";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
-                if (mysql_errno(&mysql_) == 1062) // UNIQUE 冲突 = 用户名已存在
+                int err = mysql_errno(&mysql_);
+                mysql_query(&mysql_, "ROLLBACK");
+                if (err == 1062) // UNIQUE uk_username
                     return 1;
                 LOG(ERROR) << "插入用户失败: " << mysql_error(&mysql_) << "\n";
                 return -1;
             }
+            uint64_t user_id = (uint64_t)mysql_insert_id(&mysql_);
+
+            std::string sql2 = "INSERT INTO user_identity(user_id, type, value, verified, is_primary) "
+                               "VALUES(" + std::to_string(user_id) + ", 'email', '" +
+                               std::string(esc_email) + "', 0, 1)";
+            if (mysql_query(&mysql_, sql2.c_str()) != 0)
+            {
+                int err = mysql_errno(&mysql_);
+                mysql_query(&mysql_, "ROLLBACK");
+                if (err == 1062) // UNIQUE uk_type_value：该邮箱已被别的账号绑定
+                    return 2;
+                LOG(ERROR) << "插入用户身份失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+
+            if (mysql_query(&mysql_, "COMMIT") != 0)
+            {
+                LOG(ERROR) << "提交事务失败: " << mysql_error(&mysql_) << "\n";
+                mysql_query(&mysql_, "ROLLBACK");
+                return -1;
+            }
+            if (out_user_id != nullptr)
+                *out_user_id = user_id;
             return 0;
         }
 
@@ -88,37 +128,84 @@ namespace ns_user_model
         bool SelectById(uint64_t id, User *out)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            std::string sql =
-                "SELECT id, username, password_hash, email, role, status, create_time "
-                "FROM user WHERE id=" + std::to_string(id);
+            return FetchOneLocked("u.id=" + std::to_string(id), out);
+        }
+
+        // 按用户名查询。
+        bool SelectByName(const std::string &username, User *out)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            char esc[256] = {0};
+            mysql_real_escape_string(&mysql_, esc, username.c_str(), (unsigned long)username.size());
+            return FetchOneLocked("u.username='" + std::string(esc) + "'", out);
+        }
+
+        // 按邮箱（主身份）查询：找回密码用。调用方负责先做 lower+trim 归一化。
+        bool SelectByEmail(const std::string &email, User *out)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            char esc[512] = {0};
+            mysql_real_escape_string(&mysql_, esc, email.c_str(), (unsigned long)email.size());
+            return FetchOneLocked(
+                "i.type='email' AND i.value='" + std::string(esc) + "'", out);
+        }
+
+        // 登录用：含 '@' 当邮箱，否则当用户名（用户名规则 [A-Za-z0-9_] 天然不含 '@'，无歧义）
+        bool SelectByAccount(const std::string &account, User *out)
+        {
+            if (account.find('@') != std::string::npos)
+                return SelectByEmail(account, out);
+            return SelectByName(account, out);
+        }
+
+        // 邮箱是否已被占用（注册前置检查，给出"邮箱已被注册"的明确提示）
+        bool EmailExists(const std::string &email)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            char esc[512] = {0};
+            mysql_real_escape_string(&mysql_, esc, email.c_str(), (unsigned long)email.size());
+            std::string sql = "SELECT 1 FROM user_identity WHERE type='email' AND value='" +
+                              std::string(esc) + "' LIMIT 1";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
-            {
-                LOG(ERROR) << "按 id 查询用户失败: " << mysql_error(&mysql_) << "\n";
                 return false;
-            }
             MYSQL_RES *res = mysql_store_result(&mysql_);
             if (res == nullptr)
                 return false;
-            MYSQL_ROW row = mysql_fetch_row(res);
-            if (row == nullptr)
-            {
-                mysql_free_result(res);
-                return false; // 用户不存在（比如注册后被删）
-            }
-            out->id = std::strtoull(row[0], nullptr, 10);
-            out->username = row[1] ? row[1] : "";
-            out->password_hash = row[2] ? row[2] : "";
-            out->email = row[3] ? row[3] : "";
-            out->role = row[4] ? std::atoi(row[4]) : 0;
-            out->status = row[5] ? std::atoi(row[5]) : 0;
-            out->create_time = row[6] ? row[6] : "";
+            bool exists = (mysql_fetch_row(res) != nullptr);
             mysql_free_result(res);
-            return true;
+            return exists;
+        }
+
+        // 标记主邮箱已验证（验证链接点开时调用）
+        bool SetIdentityVerified(uint64_t user_id)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE user_identity SET verified=1 WHERE user_id=" +
+                              std::to_string(user_id) + " AND type='email' AND is_primary=1";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "标记邮箱已验证失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return mysql_affected_rows(&mysql_) > 0;
+        }
+
+        // 令牌版本 +1：改密/重置后旧 token 立即失效
+        bool BumpTokenVersion(uint64_t id)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE user SET token_version=token_version+1 WHERE id=" +
+                              std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "递增 token 版本失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return mysql_affected_rows(&mysql_) > 0;
         }
 
         // === P9：用户管理（管理端） ===
-        // 按用户名模糊搜索 + 状态过滤（status_filter：-1 全部 / 0 正常 / 1 已封禁），分页。
-        // total 回传满足条件的总条数，页面用它画上一页/下一页。
+        // 按用户名/邮箱模糊搜索 + 状态过滤（status_filter：-1 全部 / 0 正常 / 1 已封禁），分页。
         bool ListUsers(const std::string &keyword, int status_filter, int page, int page_size,
                        std::vector<UserRow> *out, int *total)
         {
@@ -129,16 +216,22 @@ namespace ns_user_model
             if (page < 1)
                 page = 1;
             std::lock_guard<std::mutex> lock(mtx_);
+
+            const std::string from =
+                " FROM user u LEFT JOIN user_identity i "
+                "ON i.user_id=u.id AND i.type='email' AND i.is_primary=1";
+
             std::string where;
             std::vector<std::string> conds;
             if (!keyword.empty())
             {
                 char esc[512] = {0};
                 mysql_real_escape_string(&mysql_, esc, keyword.c_str(), (unsigned long)keyword.size());
-                conds.push_back("username LIKE '%" + std::string(esc) + "%'");
+                conds.push_back("(u.username LIKE '%" + std::string(esc) +
+                                "%' OR i.value LIKE '%" + std::string(esc) + "%')");
             }
             if (status_filter == 0 || status_filter == 1)
-                conds.push_back("status=" + std::to_string(status_filter));
+                conds.push_back("u.status=" + std::to_string(status_filter));
             if (!conds.empty())
             {
                 where = " WHERE ";
@@ -150,7 +243,7 @@ namespace ns_user_model
                 }
             }
 
-            std::string count_sql = "SELECT COUNT(*) FROM user" + where;
+            std::string count_sql = "SELECT COUNT(*) " + from + where;
             if (mysql_query(&mysql_, count_sql.c_str()) != 0)
             {
                 LOG(ERROR) << "统计用户数失败: " << mysql_error(&mysql_) << "\n";
@@ -169,10 +262,10 @@ namespace ns_user_model
             if (page > max_page)
                 page = max_page;
 
-            std::string sql =
-                "SELECT id, username, email, role, status, create_time FROM user" + where +
-                " ORDER BY id DESC LIMIT " + std::to_string(page_size) +
-                " OFFSET " + std::to_string((page - 1) * page_size);
+            std::string sql = "SELECT u.id, u.username, COALESCE(i.value,''), u.role, u.status, u.create_time" +
+                              from + where +
+                              " ORDER BY u.id DESC LIMIT " + std::to_string(page_size) +
+                              " OFFSET " + std::to_string((page - 1) * page_size);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "查询用户列表失败: " << mysql_error(&mysql_) << "\n";
@@ -238,15 +331,16 @@ namespace ns_user_model
             return n;
         }
 
-        // 按用户名查询。查到返回 true 并填充 out
-        bool SelectByName(const std::string &username, User *out)
+    private:
+        // 调用方必须已持 mtx_
+        bool FetchOneLocked(const std::string &where, User *out)
         {
-            std::lock_guard<std::mutex> lock(mtx_);
-            char esc_name[128] = {0};
-            mysql_real_escape_string(&mysql_, esc_name, username.c_str(), (unsigned long)username.size());
             std::string sql =
-                "SELECT id, username, password_hash, email, role, status, create_time "
-                "FROM user WHERE username='" + std::string(esc_name) + "'";
+                "SELECT u.id, u.username, u.password_hash, COALESCE(i.value,''), "
+                "COALESCE(i.verified,0), u.role, u.status, u.token_version, u.create_time "
+                "FROM user u LEFT JOIN user_identity i "
+                "ON i.user_id=u.id AND i.type='email' AND i.is_primary=1 "
+                "WHERE " + where + " LIMIT 1";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "查询用户失败: " << mysql_error(&mysql_) << "\n";
@@ -265,14 +359,15 @@ namespace ns_user_model
             out->username = row[1] ? row[1] : "";
             out->password_hash = row[2] ? row[2] : "";
             out->email = row[3] ? row[3] : "";
-            out->role = row[4] ? std::atoi(row[4]) : 0;
-            out->status = row[5] ? std::atoi(row[5]) : 0;
-            out->create_time = row[6] ? row[6] : "";
+            out->verified = row[4] ? std::atoi(row[4]) : 0;
+            out->role = row[5] ? std::atoi(row[5]) : 0;
+            out->status = row[6] ? std::atoi(row[6]) : 0;
+            out->token_version = row[7] ? std::atoi(row[7]) : 0;
+            out->create_time = row[8] ? row[8] : "";
             mysql_free_result(res);
             return true;
         }
 
-    private:
         MYSQL mysql_;
         std::mutex mtx_; // 同一条 MySQL 连接不能被多线程并发使用，cpp-httplib 是多线程的，必须加锁
     };

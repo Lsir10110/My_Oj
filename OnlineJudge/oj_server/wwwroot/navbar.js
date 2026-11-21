@@ -17,6 +17,11 @@
         'color:#171a31!important;font-size:14px;font-weight:500;text-decoration:none;}' +
         '.user-menu a:hover{background:#f0ecff;color:#5741bd!important;}' +
         '.user-menu a.um-quit::before{content:"⏻";margin-right:8px;}' +
+        '.verify-bar{position:fixed;right:18px;bottom:18px;z-index:1000;max-width:340px;' +
+        'background:#fff;border:1px solid #e5e7f0;border-left:3px solid #b45309;border-radius:10px;' +
+        'box-shadow:0 12px 30px rgba(23,26,49,.14);padding:12px 14px;font-size:13px;' +
+        'color:#171a31;line-height:1.6;}' +
+        '.verify-bar a{color:#5741bd;font-weight:600;margin-left:6px;}' +
         '@keyframes umFade{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}';
     var style = document.createElement('style');
     style.textContent = css;
@@ -84,6 +89,22 @@
             if (data.data && Number(data.data.role) === 1) {
                 $('#login_entry').before('<a href="/admin" id="admin_entry" class="nav-btn nav-admin">管理</a>');
                 if (location.pathname.indexOf('/admin') === 0) $('#admin_entry').addClass('current');
+            }
+
+            // 已登录但邮箱未验证：右下角提示条 + 重发按钮（后端 60 秒冷却）
+            if (Number(data.data.verified) === 0 && (data.data.email || '').length > 0) {
+                var $bar = $('<div class="verify-bar">邮箱未验证，暂时不能提交代码。' +
+                             '<a href="javascript:void(0)" class="vb-resend">重发验证邮件</a></div>');
+                $('body').append($bar);
+                $bar.find('.vb-resend').on('click', function (e) {
+                    e.preventDefault();
+                    $.post('/resend-verify').done(function (r) {
+                        alert(r.msg || '已发送');
+                    }).fail(function (xhr) {
+                        var msg = (xhr.responseJSON && xhr.responseJSON.msg) || '发送失败，请稍后再试';
+                        alert(msg);
+                    });
+                });
             }
 
             if (window.NAVBAR_QUIET) {

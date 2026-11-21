@@ -4044,3 +4044,61 @@ svr.Get("/ping", [](const Request &req, Response &res) {
 - `reason` 只留 255 字符（`TruncateUtf8` 到 240），超长的编译错误还是要去 `stderr` 看；
 - 列表页没有"输出被截断"的标识，只有详情页有；
 - 历史记录的 `reason` 是空串，属于正常现象。
+
+## 47. 第 47 轮：账号闭环第一阶段（E0 身份模型 + E1 邮箱验证）
+
+### 47.1 为什么做
+成熟度评估里"账号体系"只打了 4 分，最扎眼的三个缺口：注册根本不要邮箱（`user.email` 一直没人填）、
+没有改密码/找回密码、封禁虽然即时生效但账号生命周期不闭环。E0/E1 先把"注册 → 验证 → 可提交"这条线补上，
+E2（找回/改密）有了 `token_version` 与 `email_token` 两张底牌之后可以随时接。
+
+### 47.2 E0：身份模型（`dp/010_add_identity.sql`）
+- 新表 `user_identity(id, user_id, type, value, verified, is_primary, create_time, UNIQUE(type,value), KEY(user_id))`；
+  `user` 加 `token_version INT NOT NULL DEFAULT 0`、删掉 `email` 列（避免双写漂移）。
+- `user_model.hpp`：`Register` 改成事务（`INSERT user` → `INSERT user_identity`，1062 分别映射"用户名已存在"与"邮箱已注册"）；
+  所有单行查询收敛到 `FetchOneLocked(where)`，统一 `LEFT JOIN user_identity ... type='email' AND is_primary=1`，
+  `User` 里的 `email/verified` 就是这个主邮箱的投影；新增 `SelectByEmail/SelectByAccount/EmailExists/BumpTokenVersion`。
+  `ListUsers` 也改成 join，关键词同时匹配用户名与邮箱。
+- `user_control.hpp`：注册必填邮箱并 `lower(trim)`；登录字段兼容 `username`/`account`，含 `@` 走邮箱；
+  JWT 里加 `tv`（token_version），`CheckToken` 验签后再查库比一次 —— **改密/重置/降权后旧 token 立即失效**。
+- 验证：邮箱登录、用户名登录、大小写邮箱注册撞 1006、旧 Cookie 在 `token_version+1` 后立刻 401。
+
+### 47.3 E1：发信与验证
+- `comm/CryptoUtil.hpp` 加 `Sha256Hex`；`oj_server/mail_sender.hpp` 提供 `MailSender`：
+  `log` 后端（写日志，测试用）与 `curl` 后端（`mkstemp` 写信 + curl 配置，`fork/exec curl --config`，0600 临时文件），
+  配置优先级 环境变量 > `conf/mail.conf` > 默认，`backend` 配错自动退回 `log`。
+- `oj_server/email_model.hpp`：`email_token` 只存 `sha256(token)`；`Consume` 用一条
+  `UPDATE ... SET used=1 WHERE token_hash=? AND purpose=? AND used=0 AND expire_time>NOW()` 原子防双花。
+- `dp/011_create_email_token.sql`：`email_token(user_id, email, token_hash UNIQUE, purpose, expire_time, used, create_time)`。
+- `user_control.hpp`：`SendVerifyMail`（24h、链接 `base_url + /verify-email?token=`）、`VerifyEmail`（成功页/失败页）、
+  `ResendVerify`（60s 冷却、已验证拒绝）、`CanSubmit` 提交闸门。
+- 路由：`GET /verify-email`、`POST /resend-verify`；`/judge` 在封禁检查之后加 403 `4004`；
+  `/me` 返回 `email` 与 `verified`；`navbar.js` 对未验证用户弹右下角提示条 + "重发验证邮件"。
+- 前端：注册页加邮箱字段（必填），登录页文案改"用户名或邮箱"。
+
+### 47.4 关键决定
+1. **提交闸门放行规则 = `email.empty() || verified || role==1`**：存量 5 个账号没有邮箱，一刀切会把自己锁死；
+   新注册用户必有邮箱，所以这个豁免没有绕过口子。管理员始终可提交（避免策略把自己关在后台外）。
+2. **发信失败不阻断注册**：邮件只是通知，失败落 `LOG(WARNING)`，用户可点"重发"。
+3. **验证页不走上 ctemplate**：字符串拼极简 HTML，模板坏了也要能显示结果。
+4. **令牌一次性 + 只存哈希**：库里泄了也换不出可用链接；`purpose` 区分 verify/reset，将来 E2 复用同一张表。
+
+### 47.5 踩坑
+- httplib 对**无 body 的 POST 直接返回 400**，`/resend-verify` 的 curl 测试必须 `-d ''`（否则看起来像业务 400）。
+- `log` 后端第一版把正文原样打进日志，正文有换行 → 链接落在**下一行**，回归脚本按行 grep 取不到；
+  改成把 `\n` 转义成字面 `\n`，一封邮件一行。
+- 注册本身就算"发了一封"，注册后立刻点重发会命中 60 秒冷却（429）——这是预期行为，测试里把令牌
+  `create_time` 往前拨 120 秒再验证重发成功。
+- 异步判题的响应**没有** `code` 字段（只有 `status/verdict/state`），断言别照抄注册接口的 `code==0`。
+
+### 47.6 测试
+- 新增 `test/email_regression.sh`（22 项）：注册/邮箱归一化/重复邮箱 1006/非法邮箱 1001、未验证提交 403 4004、
+  日志取链接 → 验证成功 → 同链接二次 400 → 验证后可提交、已验证不能重发 400、注册后立即重发 429、
+  回拨时间后重发 200、伪造/残缺令牌 400；跑完清理测试账号。
+- 既有回归：`async_regression` 22/22、`admin_regression` 140/140、`judge_regression`（同步）77/77。
+
+### 47.7 遗留与下一步
+- E2：找回密码（`purpose=reset`，30–60 分钟）+ 改密码（登录态 + 旧密码）+ 成功后 `BumpTokenVersion` 并作废旧令牌。
+- E3：前端"忘记密码/重置密码"两页。
+- 未做：换绑邮箱、手机号、发信失败重试队列、按 IP 的发信配额；存量账号补邮箱目前只能管理员手工 SQL。
+- 生产要用真发信：`conf/mail.conf` 配 `backend=curl`、`url/user/pass/from/base_url`，或用同名环境变量覆盖。

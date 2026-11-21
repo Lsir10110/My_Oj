@@ -28,13 +28,18 @@
         <div class="auth">
             <section class="auth-body">
                 <h1>创建账号</h1>
-                <p class="lead">用户名 4~32 位字母、数字或下划线；密码 8~64 位，需同时包含字母和数字。</p>
+                <p class="lead">用户名 4~32 位字母、数字或下划线；密码 8~64 位，需同时包含字母和数字；邮箱用于验证与找回密码。</p>
 
                 <div class="fields">
                     <div class="field-row">
                         <label for="username">用户名</label>
                         <input id="username" type="text" maxlength="32" autocomplete="username"
                                autocapitalize="none" spellcheck="false" placeholder="4~32 位字母、数字或下划线">
+                    </div>
+                    <div class="field-row">
+                        <label for="email">邮箱</label>
+                        <input id="email" type="email" maxlength="128" autocomplete="email"
+                               autocapitalize="none" spellcheck="false" placeholder="用于验证与找回密码">
                     </div>
                     <div class="field-row">
                         <label for="password">密码</label>
@@ -80,6 +85,7 @@
             var u = document.getElementById('username');
             var p = document.getElementById('password');
             var p2 = document.getElementById('password2');
+            var em = document.getElementById('email');
 
             function showError(text) {
                 if (!text) { msg.hidden = true; msg.textContent = ''; return; }
@@ -96,19 +102,21 @@
                 var username = (u.value || '').trim();
                 var password = p.value || '';
                 var password2 = p2.value || '';
+                var email = (em.value || '').trim();
                 showError('');
                 if (!username || !password) { showError('请输入用户名和密码'); return; }
+                if (!email) { showError('请填写邮箱，用于验证与找回密码'); return; }
                 if (password !== password2) { showError('两次输入的密码不一致'); return; }
                 setBusy(true);
                 fetch('/register', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json;charset=utf-8' },
-                    body: JSON.stringify({ username: username, password: password })
+                    body: JSON.stringify({ username: username, password: password, email: email })
                 }).then(function (r) {
                     return r.json().catch(function () { return { code: 1, msg: '网络错误，请稍后再试' }; });
                 }).then(function (d) {
                     if (d.code === 0) {
-                        alert('注册成功，请登录');
+                        alert('注册成功，验证邮件已发送到 ' + email + '，请先完成验证再提交代码');
                         location.href = '/login.html';
                         return;
                     }

@@ -12,8 +12,11 @@
 > 第 37 轮把编辑器改为宽高固定、ACE 升级到 1.43.2（本地托管）、修正时间戳慢 8 小时的时区问题。
 > 第 46 轮回收了四条文档里记的遗留：提交详情页显示 `reason`、输出截断有提示、`MEDIUMTEXT` 里的 `\0` 不再截断、
 > 探活新增受 token 保护的 `/ping`（token 配错只告警不摘除）。
+> 第 47 轮进入账号闭环：**E0 身份模型**（`user_identity` + `token_version`，登录支持用户名或邮箱，改密/重置后旧会话立即失效）
+> 与 **E1 邮箱验证**（注册收邮箱、`Conf` 可配 log/curl 发信、验证链接一次性、未验证禁止提交）已完成。
 > 当前回归：`test/judge_regression.sh` **77** 项、`test/admin_regression.sh` **140** 项、
-> `test/async_regression.sh` **22** 项、`test/offline_regression.sh` **12** 项、`test/queue_model_test` **8** 项；
+> `test/async_regression.sh` **22** 项、`test/offline_regression.sh` **12** 项、`test/email_regression.sh` **22** 项、
+> `test/queue_model_test` **8** 项；
 > 改动细节与踩坑见 [`DEVLOG.md`](DEVLOG.md)，前端风格见 [`FRONTEND_STYLE.md`](FRONTEND_STYLE.md)。
 > 第 39 轮完成 **N1 判题机横向扩容演练**：两台分担 6 并发、单台挂掉自动摘除重试、恢复后 5 秒回到调度池，
 > 容量从 4 个名额翻到 8；新增 `deploy/compile_server@.service` 与 `test/scale_check.sh`。
@@ -457,4 +460,326 @@ status/stdout/reason/HTTP 码）与 `test/offline_regression.sh`（12 项：结�
 由 `tools/gen_bank/`（`SPEC.md` + `check_batch.py` + `build_bank.py` + `bank_verify.py`）批量生成与校验，
 端到端提交参考答案 **127/127 AC**。
 
-下一轮做 **N7 时区改造**（统一存 UTC、展示层换算）。
+**N7 延期**（单机东八区、无跨时区需求，见第 47 轮评估）。
+下一轮建议从 §9.3 的 P0 里挑；邮箱验证的技术评估见 [`§十`](#十邮箱验证技术评估2026-11-21)。
+
+
+## 九、成熟度评估（2026-11-21 第 47 轮）
+
+> 目的：对照成熟商用/社区 OJ（Codeforces、Luogu、LeetCode、POJ/vjudge 一类），回答"现在的 OJ 还差什么、
+> 完善到什么程度、下一轮该不该继续投人"。结论先行，能力矩阵在后，缺口按 P0/P1/P2 分级，最后给节奏建议。
+
+### 9.1 一句话结论
+
+**判题内核与题库管理已经到"可对外小规模使用"的水准，账号体系与运维保障还停在"内网自用"的水准。**
+按成熟 OJ 的六块能力打分（10 分制，主观对照）：
+
+| 能力块 | 自评 | 依据 | 离"成熟"差什么 |
+|---|---|---|---|
+| 判题内核 | **8** | 编译/运行分离、1 次编译多次运行、逐组比对、7 种结论、CPU 时间与峰值内存、输出/代码/请求体上限、超时与信号处理 | 只支持 C++11；无 SPJ/交互题；特殊题型（多解题、浮点容差）只能靠人写 tail |
+| 并发与容错 | **7** | 异步队列（pending/judging/done）、原子认领、stale 重置、多判题机最少负载 + 轮转、周期探活、自动恢复、手动恢复接口 | 单 MySQL 单点；worker 只有 1 个（吞吐受限于单线程认领）；无优先级/重判队列 |
+| 安全隔离 | **7** | ojr run 降权、Landlock 白名单（读 /usr /bin /lib /etc，只写本次 temp）、关闭继承 fd、umask、NO_NEW_PRIVS、token 鉴权 | 无 seccomp；无 cgroup 级 CPU/内存硬隔离；无网络命名空间 |
+| 题库与后台 | **8** | 140 题、服务端筛选/分页/标签、新增/编辑/下线/恢复、用例逐条管理、一致性自检与孤儿目录归档、审计日志筛选分页、用户管理 | 题面无 Markdown/公式/图片；无批量导入导出；标签无字典；搜索不覆盖题面正文 |
+| 账号体系 | **4** | 注册/登录/注销、PBKDF2 哈希、JWT + 黑名单、失败锁定限流、角色与封禁即时生效 | 无邮箱验证、无找回密码、无改密码、无登录设备管理；`token_secret` 硬编码；黑名单在内存（重启失效） |
+| 运维与可观测 | **4** | systemd 单元 + 部署脚本、`/admin/metrics` 与 JSON、判题机探活与 `fail_streak`、6 套回归脚本 | 指标不落库（无曲线/无历史）、无告警、无备份脚本、无 CI、日志靠文件；无 HTTPS |
+| 社区与竞赛 | **1** | 只有题库、提交记录、个人提交详情 | 无比赛/榜单/题解/讨论/公告/用户主页/通过率统计 |
+
+**总体判断**：作为"教学/自用 + 小团队内测"的 OJ，已经够用且质量不错；作为"公网对外开放"的 OJ，
+**账号体系（P0-1）与 HTTPS/部署安全（P0-2）是硬门槛**，其余可以按需长。
+
+### 9.2 功能清单核对（"成熟 OJ 默认有、我们没有"的全列一遍）
+
+| 类别 | 成熟 OJ 常见能力 | 本项目 | 备注 |
+|---|---|---|---|
+| 账号 | 邮箱/手机验证、找回密码、改密码、改昵称 | **全缺** | 注册页甚至没有邮箱输入框 |
+| 账号 | 角色区分（用户/管理员）、封禁 | 有 | role/status 现查库，封禁 5 秒生效 |
+| 账号 | 登录设备/会话管理、2FA | 缺 | JWT 2 小时，注销靠内存黑名单 |
+| 判题 | 多语言（C++/Python/Java…） | 仅 C++11 | `compile.hpp` 写死 `g++` |
+| 判题 | 特判（SPJ）、交互题、多解题 | 缺 | 函数式题靠 tail 里的 assert，ACM 靠逐字比对 |
+| 判题 | 重判（单条/批量）、榜单刷新 | 缺 | 只能手写 SQL 改 `state` |
+| 判题 | 提交频率限制、防刷 | **缺** | `/judge` 无每用户频控 |
+| 题库 | Markdown/公式/图片题面 | 缺（纯文本） | 设计决策 D2，短期够用 |
+| 题库 | 批量导入导出、题单/合集 | 缺 | 现有 `tools/gen_bank` 是开发侧脚本，不是后台功能 |
+| 题库 | 标签字典、难度曲线 | 部分（自由标签） | 无字典，错别字会分裂标签 |
+| 题库 | 全文搜索（题面正文） | 缺 | 只搜题号/题名 |
+| 社区 | 题解、讨论、评论、点赞 | 缺 | — |
+| 社区 | 用户主页、通过率、提交热力图 | 缺 | 只有"我的提交"列表 |
+| 竞赛 | 比赛、报名、榜单、封榜 | 缺 | 工作量最大的一块 |
+| 运维 | HTTPS、Secure Cookie、CSRF token | 缺 | 现为 HTTP + SameSite=Lax |
+| 运维 | 数据备份/恢复脚本 | 缺 | 只有 `dp/*.sql` 迁移 |
+| 运维 | 指标历史/告警/日志轮转 | 缺 | 指标是实时快照，日志在 `/tmp` |
+| 运维 | CI、静态检查、单元测试框架 | 部分 | 6 套 shell 回归 + 1 个 C++ 单测，无 CI |
+
+### 9.3 缺口分级（建议按此顺序推进）
+
+**P0 — 对外可用前必须做（不做会留下真实事故面）**
+
+1. **账号闭环**：邮箱验证 + 找回密码 + 改密码。现在用户忘记密码只能找管理员手改库；
+   任意人可注册任意用户名的账号（含冒用他人在别处的 ID）。→ 详见 §十。
+2. **HTTPS 与 Cookie 安全**：公网明文传输密码与 JWT。最低成本是 Nginx/Caddy 反代终止 TLS，
+   应用侧把 Cookie 加 `Secure`、登录接口限流已有、补 `CSRF` 双提交或 SameSite=Strict 评估。
+3. **提交频控**：`/judge` 每用户 N 秒 1 次 + 同时在判上限（现在一个人可以瞬间把队列打满，
+   异步模式下表现为别人排队变慢，同步模式下直接打满 4 个并发位）。
+4. **数据备份**：`mysqldump` 每日 + `questions/` 目录打包，保留 7 天；一条 cron + 一个恢复手册即可。
+
+**P1 — 决定"像不像一个成熟 OJ"的体验项**
+
+5. **`token_secret` 外置**：改成环境变量/配置文件（现在是硬编码字符串，泄露即可伪造任意用户 JWT）。
+6. **黑名单持久化**：注销后的 token 落到库或 Redis，避免重启后 2 小时内旧 token 复活。
+7. **重判能力**：管理端"重判这条/这批"，把 `submission.state` 改回 `pending` 即可复用现有 worker。
+8. **多语言判题**：至少加 Python3（编译脚本化，运行上限单独配），这是很多 OJ 的门槛功能。
+9. **指标落库 + 简单告警**：把 `metrics.json` 每 30 秒采样一条进表，配一个"队列积压 > N 或 判题机全离线"
+   的 webhook/邮件告警。
+
+**P2 — 有更好、没有也能活**
+
+10. 题面 Markdown（含公式），需要富文本渲染与 XSS 白名单。
+11. 题目合集/题单、每日一题、推荐算法升级（现在按难度轮转随机）。
+12. 用户主页、通过率、提交热力图。
+13. 题解/讨论（需要内容审核与举报）。
+14. 比赛系统（报名、赛题、榜单、封榜、赛后补题）——独立子系统，建议单独立项。
+
+### 9.4 节奏建议（与"慢速拓展"一致）
+
+- 下一轮：**P0-1 邮箱验证**（§十 已给技术评估），做完账号闭环的第一步；
+- 再下一轮：**P0-2 HTTPS/反代** + **P0-4 备份**（都是部署层，一天内可完成，收益立竿见影）；
+- 之后：**P0-3 提交频控** → **P1-5/6 安全项** → **P1-7 重判** → **P1-8 多语言**；
+- P2/社区/竞赛：除非有明确使用场景，否则不建议现在投入——它们是"另一个产品的体量"。
+
+### 9.5 明确不建议做的（避免架构漂移）
+
+- 不要为了"上云"重写判题链路（现有 8081/8082 多机 + 队列已经够用）；
+- 不要引入 Redis/MQ 只为"看起来架构先进"（MySQL 队列在 140 题、个位数并发的量级下完全够）；
+- 不要在没做 HTTPS/频控前把服务暴露到公网。
+
+## 十、邮箱验证技术评估（2026-11-21）
+
+> 用户指令：注册登录"不够完善"，先做**邮箱验证**；本轮只做技术评估与边界考虑，**不动手实现**。
+
+### 10.1 结论与推荐
+
+- **该做，且建议作为 P0-1 的第一步**：现在注册不需要邮箱，用户名可任意占用，忘记密码没有任何自助路径
+  （只能管理员手改库）。邮箱验证同时解决"账号可找回"和"注册可信度"两件事。
+- **推荐发信方式：`curl` CLI（`smtps://`）起步**，外面包一层 `MailSender` 抽象（`log` 后端给测试用）。
+  理由：`curl` 已带 TLS，不需要改 `httplib` 编译选项；注册/找回是低频操作，fork+exec 的成本可以忽略；
+  C++ 直连 SMTP 要自己处理 STARTTLS/编码/重试，投入产出比差。
+- **建议同批设计、分两步交付**：先"注册验证 + 重发"，再"找回密码 + 改密码"。两者共用
+  `email_token` 表与发信通道，一起设计能避免二次改表。
+- **验证策略建议：未验证账号可浏览题库、不可提交**（顶部横幅提示"去邮箱完成验证"），
+  避免"注册完发现收不到信就彻底不能用"。
+
+> **2026-11-21 二次评估**：账号模型改为"用户名 + 注册手段（邮箱，预留手机号）+ 密码"，
+> 登录支持"用户名或邮箱 + 密码"。因此 §10.4 的"`user.email` 列方案"与 §10.5 的对应流程**已被 §10.8 取代**，
+> 保留作对照；发信方式（§10.3）与令牌表思路仍然有效。
+
+### 10.2 现状核查（已逐项确认）
+
+| 项 | 现状 | 影响 |
+|---|---|---|
+| `l_oj.user.email` | `varchar(64) NOT NULL DEFAULT ''`，**无唯一索引**，线上全为空串 | 加唯一索引前必须先把空串改 `NULL` |
+| 注册页 | **没有邮箱输入框** | `Register` 里读的 `email` 永远是空 |
+| `Register` | 读可选 `email`，但不校验格式、不查重 | 可写入重复/非法邮箱 |
+| 邮件发送 | `httplib.h` **未定义 `CPPHTTPLIB_OPENSSL_SUPPORT`**；`libcurl` 只有运行时、**无开发头文件**；无 `sendmail`/`msmtp`；有 `curl` CLI 与 `python3`（含 `smtplib`） | 只能用 curl CLI 或 python3 发信 |
+| 令牌表 | 无 | 需要新表 `email_token` |
+| 限流设施 | 内存限流（登录失败锁定） | 发信冷却可复用同一套内存计数，重启清零可接受 |
+| 迁移机制 | `dp/*.sql` + `schema_migration` 幂等记账 | 新迁移沿用该模式 |
+
+### 10.3 发信方案对比
+
+| 方案 | 做法 | 优点 | 缺点 | 建议 |
+|---|---|---|---|---|
+| A | C++ 直连 SMTP（socket + STARTTLS） | 无外部进程 | 要自己实现 TLS/编码/重试，坑多 | 不做 |
+| **B** | `popen`/`fork+exec` 调 `curl --url smtps://... --mail-from --mail-rcpt --upload-file -` | 简单、TLS 由 curl 负责、退出码可判断 | 每条信一个进程（低频可接受）；密码要经 `-u` 或配置文件 | **推荐起步** |
+| C | `python3` 小脚本（`smtplib` + `ssl`），stdin 收 JSON、stdout 回结果 | 模板/编码处理方便、易测 | 多一个运行时依赖，错误信息要约定 | 备选 |
+| D | 编译时开 `CPPHTTPLIB_OPENSSL_SUPPORT`，调云厂商 HTTP API | 可规模化、有投递统计 | 需要 OpenSSL 开发包、改构建、要账号与签名 | 规模化后再上 |
+
+### 10.4 数据模型（v1：仅邮箱列，**已被 §10.8 取代**）
+
+```sql
+-- 1) 空串先改 NULL，否则多行 '' 会撞唯一键
+UPDATE user SET email = NULL WHERE email = '';
+-- 2) 邮箱列扩容 + 唯一
+ALTER TABLE user
+  MODIFY email VARCHAR(128) NULL,
+  ADD UNIQUE KEY uk_email (email);
+-- 3) 验证状态
+ALTER TABLE user ADD COLUMN email_verified TINYINT NOT NULL DEFAULT 0 AFTER email;
+-- 4) 令牌表（只存 sha256，不存明文）
+CREATE TABLE IF NOT EXISTS email_token (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  email VARCHAR(128) NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  purpose VARCHAR(16) NOT NULL,         -- 'verify' | 'reset'
+  expire_time DATETIME NOT NULL,
+  used TINYINT NOT NULL DEFAULT 0,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_hash (token_hash),
+  KEY idx_user_purpose (user_id, purpose)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+- 存量 5 个账号 `email_verified=0`；`admin01`/`lsir` 由管理员手工置 1，避免被自己的策略挡在后台外。
+- 令牌 32 字节随机 → `sha256` 入库；`verify` 有效期 24 小时，`reset` 30–60 分钟，一次性（`used=1`）。
+
+### 10.5 流程边界（实现时必须逐条守住）
+
+1. **注册**：仍允许注册成功（否则老用户流程全变），写入 `email` + `email_verified=0`，随即发验证信；
+   邮箱必填 + 格式校验（单个 `@`、长度 ≤128、**禁止 `\r\n`** 防邮件头注入）+ 归一化（trim + 小写）+ 唯一性检查。
+2. **未验证账号**：可浏览、看题、看自己的提交；**禁止提交**（`/judge` 返回 403 `"请先完成邮箱验证"`），
+   顶部横幅提示 + 重发入口。管理员不受限。
+3. **验证**：`GET /verify-email?token=<明文>`；三种失败（不存在/已用/过期）**统一提示"链接无效或已过期"**，
+   不泄漏哪个邮箱注册过；成功后置 `email_verified=1` 并跳登录页。
+4. **重发**：60 秒冷却 + 每账号每天 5 次 + 同一邮箱每天 20 次（防被用来轰炸别人）。
+5. **找回密码**：`POST /forgot` 接收用户名或邮箱，**无论是否存在都返回同一句**"如果该账号存在，我们已发送邮件"；
+   重置成功后使该用户**所有旧 JWT 失效**（需要 `user.token_version` 或黑名单入库，与 P1-6 一起做）。
+6. **改密码（登录态）**：校验旧密码 → 更新 → 踢掉其他会话；与找回共用密码强度校验。
+7. **链接域名**：从配置读 `OJ_BASE_URL`（反代后 `Host` 不可信）；scheme 取 `X-Forwarded-Proto` 或配置。
+8. **凭据**：SMTP 账号/密码只从环境变量或 `conf/mail.conf`（600，进 `.gitignore`）读，**不写库、不写日志**。
+9. **邮件内容**：纯文本 + 一个链接，不拼接任何用户输入；超时 10s、失败重试 1 次、失败只记 `user_id` 与邮箱域名。
+10. **并发/滥用**：同一用户并发请求用唯一键 + `INSERT IGNORE` 兜底；发信失败不影响注册主流程（后置重发）。
+
+### 10.6 工作量与阶段（建议 3 步，每步独立提交）
+
+| 步骤 | 内容 | 预估 |
+|---|---|---|
+| E1 | `dp/010` 迁移 + `MailSender`（log/curl 两个后端）+ 注册页加邮箱 + 格式/唯一性校验 | 0.5–1 天 |
+| E2 | 发信 + `GET /verify-email` + 重发冷却 + 未验证禁提交 + 横幅 | 1 天 |
+| E3 | 找回密码 + 改密码 + 旧 JWT 失效（依赖 P1-6 的黑名单持久化） | 1–1.5 天 |
+
+测试：新增 `test/email_regression.sh`，用 `log` 后端（把邮件正文打到日志）取 token 直跑链路；
+覆盖 正常验证 / 重复使用 / 过期 / 冷却 / 不存在邮箱不泄漏 / 未验证禁提交；四套既有回归不得回归。
+
+### 10.7 需要你拍板（D1–D7）
+
+| 编号 | 问题 | 我的建议 |
+|---|---|---|
+| D1 | 发信方式 A/B/C/D | **B（curl）**，包 `MailSender` 抽象 |
+| D2 | 未验证账号是否禁止提交 | **禁止提交、允许浏览** |
+| D3 | 邮箱是否必填 | **必填**（老账号登录后引导补填） |
+| D4 | 找回密码是否同批做 | **同批设计、分两步实现** |
+| D5 | 是否加"改密码"页 | **要**，与找回共用表单 |
+| D6 | 是否顺手把 `token_secret` 外置 | **一起做**（成本低、收益高） |
+| D7 | SMTP 账号来源 | 自有邮箱/企业邮箱/云 SES，你定 |
+
+### 10.8 身份与登录模型（二次评估，2026-11-21）
+
+**需求**（用户表述）：账号 = 注册手段（邮箱，未来可扩展手机号）+ 用户名 + 密码；**用户名唯一不可重复**；
+登录可选择"用户名 + 密码"或"注册手段 + 密码"。
+
+#### 10.8.1 模型：把"身份凭据"从 `user` 表拆出来
+
+```sql
+-- 账号本体：不再持有 email
+-- user(id, username UNIQUE, password_hash, role, status, token_version, create_time)
+
+CREATE TABLE IF NOT EXISTS user_identity (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  type VARCHAR(16) NOT NULL,            -- 'email'；未来 'phone'
+  value VARCHAR(128) NOT NULL,          -- 归一化：邮箱 lower+trim；手机 E.164
+  verified TINYINT NOT NULL DEFAULT 0,
+  is_primary TINYINT NOT NULL DEFAULT 1,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_type_value (type, value),
+  KEY idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+理由：邮箱在这里不是"资料字段"，而是**登录凭据**。把它独立成表后，加手机号只是多一行 `type='phone'`，
+`user` 表、登录判定、唯一性规则都不用动；也避免"email 一列 + phone 一列"各自带索引、各自维护验证位的碎片化。
+
+#### 10.8.2 登录判定（保持旧兼容）
+
+- 表单字段名继续沿用 `username`（前端与 6 套回归脚本都不改），标签文案改成"用户名或邮箱"；
+  同时接受 `account` 作为别名。
+- 判定规则：值里**含 `@`** → 按邮箱走 `user_identity(type='email', value=lower(trim(x)))` 找 `user_id`；
+  否则按 `user.username` 查。现用户名规则是 `[A-Za-z0-9_]{4,32}`，**天然不含 `@`**，无歧义、无需用户选"登录方式"。
+- 两种失败统一"账号或密码错误"，且"用户不存在"也跑一次完整 PBKDF2（现有实现已如此），防时序枚举。
+- 限流键从 `username@ip` 改为 `归一化账号@ip`，避免"用邮箱撞、用用户名也被绕过"。
+
+#### 10.8.3 注册
+
+- 必填三项：`username` + `email` + `password`（+确认框）。
+- 先查用户名、再查邮箱：**分别明确提示**"用户名已被占用"/"邮箱已被注册"——注册接口本身无法隐藏占用情况，
+  靠频率限制（同 IP 每小时 N 次）+ 后续验证码缓解；登录/找回才用统一话术防枚举。
+- 事务：`INSERT user` + `INSERT user_identity(verified=0)` 同事务；随后发验证信；发信失败不回滚注册，
+  只记录并允许重发。
+
+#### 10.8.4 验证、找回、改密
+
+| 场景 | 行为 |
+|---|---|
+| 未验证账号 | 可登录、可浏览、**禁提交**（`/judge` 403 `"请先完成邮箱验证"`）；顶部横幅 + 重发按钮；管理员不受限 |
+| 验证接口 | `GET /verify-email?token=`，三种失败统一"链接无效或已过期"；成功置 `verified=1` |
+| 重发 | 60 秒冷却 + 每账号每天 5 次 + 同邮箱每天 20 次 |
+| 找回密码 | `POST /forgot` 按邮箱查 identity，无论存在与否都回同一句；`token` 30–60 分钟一次性 |
+| 改密码（登录态） | 校验旧密码 → 更新 → 其他会话失效 |
+| 失效手段 | `user.token_version`；JWT 增加 `tv` 声明；`CheckToken` 取用户比对 `tv`，不一致即 401 |
+
+**代价**：`CheckToken` 从"纯验签"变成"验签 + 一次主键查询"。当前 QPS 极低，直接查库即可；
+若以后扛不住，再加 30–60 秒的 `user_id → tv` 缓存（代价是撤权最多晚 1 分钟生效）。
+
+#### 10.8.5 边界（在 §10.5 基础上补充）
+
+1. 用户名**唯一且大小写不敏感**（当前 collation 已如此），展示保留注册时写法；邮箱统一小写、唯一。
+2. 同一 `(type, value)` 全局唯一 → 一个邮箱只能绑一个账号；同一用户同类型只允许一个 `is_primary`。
+3. 换绑邮箱 = 新增 identity（verified=0）→ 验证 → 切 primary → 通知旧邮箱；**本轮不做**，但表结构支持。
+4. 存量 5 个账号没有邮箱：登录后强制补填并验证；`admin01`/`lsir` 由管理员手工置 `verified=1` 兜底，
+   避免被自己定的策略锁在后台外。
+5. 管理员账号与普通账号同一套模型，`role` 仍单独判定（现查库），不与邮箱验证耦合。
+6. 手机号本轮不做；`type` 字段与 `MailSender` 抽象留好扩展位（将来短信走同类 `Notifier`）。
+7. 邮箱长度 ≤128（表里已扩到 128）、禁止 `\r\n`（防邮件头注入）；链接域名取配置，不信 `Host`。
+8. 未验证账号**可以**登录、注销、看自己的提交，但提交、改密、找回都要求已验证（改密可放宽为"登录态即可"）。
+
+#### 10.8.6 迁移（`dp/010_add_identity.sql`）
+
+```sql
+-- 1) 令牌版本（旧 token 一次性失效用）
+ALTER TABLE user ADD COLUMN token_version INT NOT NULL DEFAULT 0 AFTER status;
+-- 2) 身份表（见 10.8.1）
+CREATE TABLE IF NOT EXISTS user_identity ( ... );
+-- 3) 把存量非空邮箱搬进身份表（本机目前全为空串，仅形式）
+INSERT IGNORE INTO user_identity (user_id, type, value, verified, is_primary)
+SELECT id, 'email', LOWER(TRIM(email)), 0, 1 FROM user WHERE email <> '';
+-- 4) 去掉 user.email，避免双写漂移
+ALTER TABLE user DROP COLUMN email;
+```
+
+影响面：`user_model.hpp`（`User`/`UserRow` 去掉 email）、`ListUsers` 改 `LEFT JOIN user_identity`
+（`type='email' AND is_primary=1`），管理端用户列表仍显示邮箱；`Register`/`Login` 改走身份表。
+
+#### 10.8.7 工程量修订
+
+| 步骤 | 内容 | 预估 |
+|---|---|---|
+| E0 | `dp/010` + `user_identity` 模型 + 登录支持用户名/邮箱 + `token_version` | 0.5–1 天 |
+| E1 | 注册收邮箱 + `MailSender`（log/curl）+ 验证/重发 + 未验证禁提交 + 横幅 | 1 天 |
+| E2 | 找回密码 + 改密码 + 旧 token 失效 | 1–1.5 天 |
+| E3 | 前端三页（注册补邮箱、登录改"用户名或邮箱"、忘记/重置密码） | 0.5 天 |
+
+测试：`test/email_regression.sh`（log 后端取 token）：用户名登录、邮箱登录、大小写邮箱、错误统一话术、
+未验证禁提交、验证成功、重发冷却、找回不泄漏、重置后旧 Cookie 立即 401。四套既有回归不得回归。
+
+#### 10.8.8 实施记录（2026-11-21，E0 + E1 已完成）
+
+| 阶段 | 状态 | 落地内容 |
+|---|---|---|
+| E0 身份模型 | ✅ | `dp/010_add_identity.sql`；`user` 去 `email` 加 `token_version`；`user_model` 的 `Register` 改事务、单行查询收敛到 `FetchOneLocked`（LEFT JOIN `user_identity`）、新增 `SelectByAccount/EmailExists/BumpTokenVersion`；`user_control` 登录支持用户名或邮箱、JWT 带 `tv`、`CheckToken` 现查库比对 `token_version` |
+| E1 发信与验证 | ✅ | `comm/CryptoUtil::Sha256Hex`；`oj_server/mail_sender.hpp`（`log`/`curl` 两个后端，配置 环境变量 > `conf/mail.conf` > 默认）；`oj_server/email_model.hpp`（只存 sha256、`Consume` 原子防双花、`RecentCount` 冷却）；`dp/011_create_email_token.sql`；注册必填邮箱 + 验证邮件；`GET /verify-email`、`POST /resend-verify`；`/judge` 未验证 403 `4004`；`/me` 返回 `email/verified`；注册/登录页与导航栏提示 |
+| E2 找回/改密 | ⬜ 下一步 | `email_token.purpose='reset'`（30–60 分钟）+ 登录态改密（校验旧密码）+ 成功后 `BumpTokenVersion` 并作废旧令牌 |
+| E3 前端三页 | ⬜ | "忘记密码 / 重置密码"页面；注册补邮箱、登录改文案这两项已在 E1 顺带完成 |
+
+提交闸门放行规则（务必保持）：`email.empty() || verified || role == 1` —— 存量无邮箱账号与管理员不被锁死，
+新注册账号必有邮箱，不存在绕过口子。
+
+#### 10.8.9 待拍板（承接 §10.7，替换 D1–D4）
+
+| 编号 | 问题 | 建议 |
+|---|---|---|
+| D1' | 用 `user_identity` 表还是继续 `user.email` 单列 | **身份表**（手机号/换绑都能接住） |
+| D2' | 用户名大小写是否敏感 | **不敏感**（避免 Alice/alice 双号） |
+| D3' | 注册时是否直接提示"邮箱已被注册" | **直接提示 + 频率限制** |
+| D4' | 旧 token 失效是否上 `token_version` | **上**（否则重置密码后 2 小时内旧 token 仍能提交） |
+| D5' | 存量账号补邮箱 | 登录后强制补填，管理员可手工 verified |
+| D6' | 找回密码/改密码是否同批 | **同批设计、分两步做**（E2） |

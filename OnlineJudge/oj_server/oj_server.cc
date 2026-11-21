@@ -192,11 +192,38 @@ int main()
                 // 角色现查库：JWT 里的 role 是签发时的快照，降权后要立刻生效
                 ns_user_model::User me;
                 if (user_ctrl.GetUserById(static_cast<uint64_t>(payload["sub"].asInt64()), &me))
+                {
                     data["role"] = me.role;
+                    data["email"] = me.email;
+                    data["verified"] = me.verified;
+                }
                 else
+                {
                     data["role"] = 0;
+                    data["email"] = "";
+                    data["verified"] = 0;
+                }
                 res.set_content(UserControl::MakeResp(0, "ok", data),
                                 "application/json;charset=utf-8"); });
+
+    // ==================== 邮箱验证 ====================
+    svr.Get("/verify-email", [](const Request &req, Response &res)
+            {
+                std::string token = req.has_param("token") ? req.get_param_value("token") : "";
+                int code = 200;
+                std::string html;
+                user_ctrl.VerifyEmail(token, &code, &html);
+                res.status = code;
+                res.set_content(html, "text/html;charset=utf-8");
+                res.set_header("Cache-Control", "no-store"); });
+
+    svr.Post("/resend-verify", [](const Request &req, Response &res)
+             {
+                 int code = 200;
+                 std::string out;
+                 user_ctrl.ResendVerify(req.get_header_value("Cookie"), &code, &out);
+                 res.status = code;
+                 res.set_content(out, "application/json;charset=utf-8"); });
 
     // ---------- 管理端（P1：鉴权地基 + 占位页） ----------
     // 每个管理路由的第一行都必须鉴权。前端只负责隐藏入口，服务端才是权限边界。
@@ -620,6 +647,14 @@ int main()
                  {
                      res.status = 403;
                      res.set_content(R"({"code":4003,"msg":"账号已被封禁，请联系管理员","data":null})",
+                                     "application/json;charset=utf-8");
+                     return;
+                 }
+                 // 未验证邮箱的账号不能提交（存量无邮箱账号与管理员豁免，见 CanSubmit）
+                 if (!UserControl::CanSubmit(u))
+                 {
+                     res.status = 403;
+                     res.set_content(R"({"code":4004,"msg":"请先完成邮箱验证后再提交代码","data":null})",
                                      "application/json;charset=utf-8");
                      return;
                  }

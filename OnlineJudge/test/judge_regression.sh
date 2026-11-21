@@ -92,7 +92,7 @@ fi
 # ---------- 1. 准备测试账号 ----------
 echo "== 1. 准备测试账号 =="
 curl -s -m 5 -o /dev/null -X POST "$OJ/register" -H 'Content-Type: application/json' \
-     -d "{\"username\":\"$USER_NAME\",\"password\":\"$USER_PASS\"}"   # 已存在会返回 1002，忽略
+     -d "{\"username\":\"$USER_NAME\",\"password\":\"$USER_PASS\",\"email\":\"$USER_NAME@example.com\"}"   # 已存在会返回 1002，忽略
 code=$(curl -s -m 5 -o /tmp/oj_regress_login.json -w '%{http_code}' -X POST "$OJ/login" \
        -H 'Content-Type: application/json' \
        -d "{\"username\":\"$USER_NAME\",\"password\":\"$USER_PASS\"}" -c "$COOKIE")

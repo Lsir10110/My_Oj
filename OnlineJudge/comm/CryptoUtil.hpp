@@ -53,6 +53,16 @@ namespace ns_crypto
             return ToHex(buf.data(), n);
         }
 
+        // SHA-256 的 hex 表示（邮箱验证/重置令牌只存哈希，不存明文）
+        static std::string Sha256Hex(const std::string &in)
+        {
+            unsigned char md[EVP_MAX_MD_SIZE];
+            unsigned int len = 0;
+            if (EVP_Digest(in.data(), in.size(), md, &len, EVP_sha256(), nullptr) != 1)
+                return "";
+            return ToHex(md, len);
+        }
+
         // 生成密码哈希串: pbkdf2$迭代次数$盐hex$哈希hex
         // 串里带算法参数，将来换算法/加大迭代不影响老用户校验
         static std::string HashPassword(const std::string &pwd)
