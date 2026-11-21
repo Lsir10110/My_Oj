@@ -773,6 +773,50 @@ ALTER TABLE user DROP COLUMN email;
 提交闸门放行规则（务必保持）：`email.empty() || verified || role == 1` —— 存量无邮箱账号与管理员不被锁死，
 新注册账号必有邮箱，不存在绕过口子。
 
+#### 10.8.10 设计变更：验证码注册（2026-11-22，取代 E1 的"先注册后验证"）
+
+用户决定：注册改为**填表 + 邮箱验证码，验证码正确才创建账号**，发信先用个人 QQ 邮箱 + 授权码。
+这比 E1 的链接流程更适合"注册即闭环"——不产生未验证账号，也就不需要"未验证禁止提交"这条闸门兜底。
+
+**流程（一次提交，不落半成品账号）**
+1. 用户在注册页填 用户名 / 邮箱 / 密码，点"发送验证码"；
+2. `POST /register/send-code {email}`：校验格式 → 查邮箱是否已注册（已注册直接 1006）→ 60 秒冷却 →
+   生成 6 位数字码，`sha256(code + email + 随机盐)` 入库（`email_token`，`purpose='register'`，10 分钟有效）→ 发信；
+3. 用户填验证码 → `POST /register {username,password,email,code}`：校验码（最多 5 次错误，超限作废）→
+   **一次事务**创建 `user` + `user_identity(type='email', verified=1)`；
+4. 不自动登录（与现状一致，注册成功回登录页）。
+
+**为什么不在"发码"时先建账号**：待验证账号会成为"半成品"（占用户名、占邮箱、需要清理），
+并发下还要处理"同一邮箱两张票"；而"码只绑定邮箱、注册时一次建号"没有中间态，用户名/邮箱冲突
+交给事务 + `UNIQUE` 约束兜底。
+
+**数据模型**：复用 `email_token`，`dp/012` 增加 `attempts TINYINT NOT NULL DEFAULT 0`、`ip VARCHAR(64) NOT NULL DEFAULT ''`；
+不新增表。`purpose`：`register`（新注册）、`verify`（存量账号补验证，链接流程保留）、`reset`（E2）。
+
+**边界与硬约束**
+- 码：6 位数字、10 分钟有效、单票 5 次错误即作废；重发冷却 60 秒；
+  同邮箱 10 封/天、同 IP 20 封/小时（按 `email_token.ip` 统计，超限 429）。
+- 不泄漏"码是否正确"之外的内部信息；错误统一话术"验证码无效或已过期"。
+- 发码接口未鉴权，是**发信成本与信誉风险**的入口：限流必须落库（多实例/重启都有效），并记日志便于追。
+- 邮件正文只含 6 位码与有效期，不含链接；`From` 必须等于认证邮箱。
+- QQ 邮箱：`smtps://smtp.qq.com:465` + **授权码**（不是登录密码），有日发信量上限；
+  授权码只进 `oj_server/conf/mail.conf`（已 gitignore，`chmod 600`），不进代码、不进日志、不进提交。
+- 存量未验证账号（如 E0 测试的 `emailuser1`）继续用 `/verify-email` 链接补验证；新流程上线后
+  `/register` 必须带 `code`，旧调用方（含测试脚本）同步改。
+- 保留"未验证禁止提交"闸门（管理员/无邮箱账号豁免），作为兜底：历史数据与将来换绑邮箱仍可能出现未验证态。
+
+**工作量（E1.5，约半天）**
+1. `dp/012_add_token_attempts.sql`；
+2. `email_model`：`InsertCode(email, code_hash, ip, ttl)`、`VerifyCode(email, code_hash, ip, *ok, *retry)`（原子 `attempts+1` 与作废）、`CountByEmail/CountByIp`；
+3. `user_control`：`SendRegisterCode(email, ip)`、`Register` 增加 `code` 必填并复用事务；`CheckEmail` 已有的格式/头注入防护沿用；
+4. 路由 `POST /register/send-code`；前端注册页加验证码输入 + "发送验证码（60s）"按钮 + 倒计时；
+5. 测试：`email_regression.sh` 改为 OTP 主流程（发送→错码 5 次作废→正确码注册→重复邮箱/冷却/超限），
+   保留链接流程用例给存量账号；补"码不可重放"。
+6. 配置自检：加 `POST /admin/mail-test`（管理员）发一封测试信，便于配 QQ 邮箱时立刻确认通不通。
+
+**待用户确认**：①6 位/10 分钟/5 次是否接受；②是否需要"注册成功自动登录"；③QQ 邮箱是否专用一个（
+建议专号，避免触发个人邮箱风控）；④`base_url` 与站点对外地址是否就是 `http://192.168.175.129:8080`。
+
 #### 10.8.9 待拍板（承接 §10.7，替换 D1–D4）
 
 | 编号 | 问题 | 建议 |

@@ -275,7 +275,7 @@ main { flex: 1; padding-block: 36px 32px; }
 
 .field { display: inline-flex; align-items: center; gap: 8px; color: var(--oj-muted); font-size: 12px; font-weight: 650; }
 
-input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="date"], select, textarea {
+input[type="text"], input[type="password"], input[type="email"], input[type="search"], input[type="number"], input[type="date"], input[type="tel"], input[type="url"], select, textarea {
     min-height: 38px;
     padding: 0 10px;
     border: 1px solid var(--oj-line);
