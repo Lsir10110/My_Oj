@@ -71,11 +71,24 @@ if [ "$(code '' GET /all_questions)" != "200" ]; then
 fi
 ok "oj_server 8080 可达"
 
+# 注册需要邮箱验证码：先发码，再从 log 后端日志里取（accounts 已存在时发码会 1006，忽略即可）
+reg_code() {
+    curl -s -m 8 -o /dev/null -X POST "$OJ/register/send-code" -H 'Content-Type: application/json' \
+        -d "{\"email\":\"$1\"}"
+    local i c
+    for i in $(seq 1 10); do
+        c=$(grep -a "to=$1" "${OJ_LOG:-/tmp/oj.log}" | tail -1 | sed -n 's/.*验证码是：\([0-9]\{6\}\).*/\1/p')
+        [ -n "$c" ] && { echo "$c"; return; }
+        sleep 0.2
+    done
+}
+
 echo "== 1. 准备账号 =="
 for pair in "$ADMIN_NAME:$ADMIN_PASS" "$NORMAL_NAME:$NORMAL_PASS"; do
     u=${pair%%:*}; p=${pair##*:}
+    rc=$(reg_code "$u@example.com")
     curl -s -m 5 -o /dev/null -X POST "$OJ/register" -H 'Content-Type: application/json' \
-         -d "{\"username\":\"$u\",\"password\":\"$p\",\"email\":\"$u@example.com\"}"   # 已存在返回 1002，忽略
+         -d "{\"username\":\"$u\",\"password\":\"$p\",\"email\":\"$u@example.com\",\"code\":\"$rc\"}"   # 已存在返回 1002/1006，忽略
 done
 sql "UPDATE user SET role=1, status=0 WHERE username='$ADMIN_NAME';" >/dev/null
 sql "UPDATE user SET role=0, status=0 WHERE username='$NORMAL_NAME';" >/dev/null

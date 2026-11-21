@@ -4102,3 +4102,70 @@ E2（找回/改密）有了 `token_version` 与 `email_token` 两张底牌之后
 - E3：前端"忘记密码/重置密码"两页。
 - 未做：换绑邮箱、手机号、发信失败重试队列、按 IP 的发信配额；存量账号补邮箱目前只能管理员手工 SQL。
 - 生产要用真发信：`conf/mail.conf` 配 `backend=curl`、`url/user/pass/from/base_url`，或用同名环境变量覆盖。
+
+## 48. 第 47 轮补充：注册改 6 位验证码（E1.5）
+
+### 48.1 为什么改
+第 47 轮的邮箱验证是"先注册、再点邮件链接验证"：账号能建出来，但没验证前不能交题。
+用户（m05638）提出四点：①验证码方案接受；②注册成功后要有提示再跳登录页（约 1s，提示框风格统一）；
+③先用个人账号小范围试，配置由我填好并删掉明文；④`base_url` 暂用局域网地址，后续换公网再改。
+于是把注册改成**邮箱验证码（OTP）**：点"发送验证码"→ 邮箱收 6 位数字 → 填码注册，注册完即为已验证状态。
+
+### 48.2 数据层
+`dp/012_add_token_attempts.sql`（已执行）：
+```sql
+ALTER TABLE email_token
+    ADD COLUMN attempts TINYINT NOT NULL DEFAULT 0 AFTER used,
+    ADD COLUMN ip VARCHAR(64) NOT NULL DEFAULT '' AFTER attempts;
+```
+- 复用 `email_token` 表，`purpose='register'`，`user_id=0`（注册前还没有账号）。
+- 只存 `token_hash = sha256(pepper | email | code)`，`pepper` 取 `OJ_MAIL_PEPPER`，默认值写在代码里。
+- `attempts` 记录错误次数，`ip` 用于按 IP 限流。
+
+### 48.3 服务端
+- `oj_server/email_model.hpp`：新增 `InsertCode / VerifyCode / CountByEmail / CountByIp / InvalidateEmail`
+  - `VerifyCode(email, hash)`：取该邮箱最新一条未用未过期记录；已错 5 次直接作废；命中则置 `used=1` 返回 1；
+    未命中则 `attempts+1`，第 5 次同时置 `used=1`（这一条码彻底作废）。
+- `oj_server/user_control.hpp`：
+  - `SendRegisterCode(in_json, client_ip, ...)`：校验邮箱格式 → `EmailExists` 查重（1006）→ 冷却 60s（1007）
+    → 单邮箱 10 封/天、单 IP 20 封/小时（1008）→ `SixDigitCode()` → `InsertCode(..., 600s)` → 发信。
+    发信失败 `InvalidateEmail` 并把码作废（避免占着 60 秒冷却却收不到信）。
+  - `Register(...)`：要求 `code` 为 6 位数字（1009），`VerifyCode` 通过才建账号；`model_.Register(..., 1)`
+    直接把身份标成已验证——**不会产生"半成品待验证账号"**。
+  - `SixDigitCode()` 用 `CryptoUtil::RandomHex(4)` 取 32 位随机数再 `% 1000000` 补零，不用 `rand()`。
+- `oj_server/user_model.hpp`：`Register(..., uint64_t *out_user_id, int email_verified = 0)`，身份行按参数写 `verified`。
+- 路由：`POST /register/send-code`（`oj_server.cc`，透传 `req.remote_addr`，`Cache-Control: no-store`）。
+
+### 48.4 前端
+- `wwwroot/register.html`：邮箱下方加"邮箱验证码"行（`input#code` + `button#send_code`），
+  `.code-row` 用 `flex` 把输入压成 `flex:1`、按钮 `white-space:nowrap`（通用 `input{width:100%}` 不能直接并排）。
+- 发送按钮 60 秒倒计时（`60s 后重发`），成功后弹出 toast；`oj.css` 新增 `.toast`（底部居中、浅绿/浅红两态、`show` 类淡入）。
+- 注册成功：`toast('注册成功，正在前往登录页…')` → **1s 后** `location.href='/login.html'`，不再用 `alert`。
+- 提交时校验 6 位数字再发 `POST /register`（body 带 `code`）。
+
+### 48.5 发信配置（重要，未真正发信）
+- `oj_server/conf/mail.conf`（0600，已 gitignore）已按用户提供的 QQ 账号与授权码填好：
+  `url=smtps://smtp.qq.com:465`、`user/from=3543853670@qq.com`、`base_url=http://192.168.175.129:8080`。
+- 实测：**IMAP 登录成功**（`imaps://imap.qq.com:993` 能 `LIST`），但 **SMTP 登录被拒**
+  （`curl: (67) Login denied`，465/587、带不带域名都试过）——说明该邮箱的 **SMTP 服务尚未开启**。
+- 因此当前 `backend = log`：验证码写进 `oj_server` 日志（`[MAIL][log] ... 验证码是：123456`），
+  站点可正常注册；用户在 QQ 邮箱「设置 → 账号 → POP3/IMAP/SMTP 服务」里开启 SMTP 后，
+  把 `mail.conf` 的 `backend` 改成 `curl` 即真实发信（授权码通常可继续用，不行就重新生成）。
+- 明文处理：授权码已从 `mail.conf.example` 删掉，模板恢复成占位；真实值只在 0600 的 `mail.conf` 里。
+
+### 48.6 测试
+- `test/email_regression.sh` 重写为 OTP 流程，**27/27**：发码 200/非法邮箱 1001/60s 冷却 1007/错误码 1009/
+  正确注册、邮箱归一化与 `verified=1`/验证码一次性/已注册邮箱 1006/用户名重复 1002/邮箱登录/
+  `/me` 带 verified/注册即可提交/错 5 次后正确码也拒/手工造未验证账号提交 403 4004。
+- `judge_regression.sh`、`admin_regression.sh` 增加 `reg_code()`（先发码、再从日志抽 6 位），注册 body 带 `code`。
+- 结果：`email` 27/27、`async` 22/22、`admin` 140/140、`judge`（同步）77/77。
+
+### 48.7 踩坑
+- `input{width:100%}` 是全站默认，验证码输入 + 按钮并排必须放进 `.code-row` 改 `flex`，否则按钮被挤到下一行。
+- `conf/mail.conf` 一开始没被忽略：`.gitignore` 写在 `OnlineJudge/` 里却用了 `OnlineJudge/...` 前缀，
+  相对路径变成 `OnlineJudge/OnlineJudge/...` —— 已改成相对路径（`oj_server/conf/mail.conf`）。
+- 冷却按库统计（`create_time` 窗口），所以"发码 → 立刻改库时间"可以复现重发成功，测试就靠这个。
+
+### 48.8 遗留
+- 真发信等用户开通 QQ SMTP；开通后跑一次真实注册验证。
+- E2（忘记密码/重置）、E3（前端重置页）仍未做；换绑邮箱、手机号、发信重试队列未做。

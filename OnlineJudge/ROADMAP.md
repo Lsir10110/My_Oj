@@ -827,3 +827,29 @@ ALTER TABLE user DROP COLUMN email;
 | D4' | 旧 token 失效是否上 `token_version` | **上**（否则重置密码后 2 小时内旧 token 仍能提交） |
 | D5' | 存量账号补邮箱 | 登录后强制补填，管理员可手工 verified |
 | D6' | 找回密码/改密码是否同批 | **同批设计、分两步做**（E2） |
+
+#### 10.8.11 实施记录（E1.5 验证码注册，2026-11-22）
+
+用户对 §10.8.10 的答复（m05638）：①6 位 / 10 分钟 / 5 次**接受**；②注册成功回登录页，但**先出提示**
+（约 1 秒，提示框与全站风格统一）再跳转；③先用个人 QQ 邮箱小范围试，配置由我填好并删除明文；
+④`base_url` 暂用 `http://192.168.175.129:8080`，后续换公网地址。
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 数据层 | ✅ | `dp/012_add_token_attempts.sql`（`attempts`、`ip`）；码只存 `sha256(pepper\|email\|code)` |
+| 发码 | ✅ | `POST /register/send-code`；60 秒冷却、单邮箱 10 封/天、单 IP 20 封/小时；发信失败即作废 |
+| 校验 | ✅ | 最新一条未用未过期；错 5 次作废；命中即置 `used=1`（一次性） |
+| 注册 | ✅ | 验证通过才建账号，直接 `verified=1`（不产生未验证账号）；用户名/邮箱唯一 |
+| 前端 | ✅ | 验证码行 + 60s 倒计时 + toast；注册成功 toast 后 **1s** 跳登录页 |
+| 测试 | ✅ | `email_regression.sh` **27/27**；`async` 22/22、`admin` 140/140、`judge` 77/77 |
+
+**发信现状（未真正发信）**：`oj_server/conf/mail.conf`（0600，已 gitignore）已填 QQ 账号与授权码，
+但实测 **IMAP 可登录、SMTP 报 `curl: (67) Login denied`**（465/587 都试过）——该邮箱的 **SMTP 服务未开启**。
+因此当前 `backend = log`（验证码进日志，站点注册可用）；用户在 QQ 邮箱设置里开启 SMTP 后，
+把 `backend` 改成 `curl` 即可真实发信。授权码已从 `mail.conf.example` 移除，模板只剩占位。
+
+**顺带修正**：`OnlineJudge/.gitignore` 之前把路径写成 `OnlineJudge/...`（相对该目录变成
+`OnlineJudge/OnlineJudge/...`，实际没生效），已改为相对路径，`conf/mail.conf`、`_deleted/`、`.staging/` 现在真被忽略。
+
+**仍在 backlog**：E2 找回密码/改密码（`purpose=reset` + `token_version` 失效旧 token）、E3 前端重置页、
+换绑邮箱、手机号、发信重试队列、`/admin/mail-test` 配置自检。

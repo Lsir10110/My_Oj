@@ -72,7 +72,8 @@ namespace ns_user_model
         // 注册：user 与主邮箱身份在同一个事务里写。
         // 返回 0 成功 / 1 用户名已存在 / 2 邮箱已被注册 / -1 内部错误
         int Register(const std::string &username, const std::string &password_hash,
-                     const std::string &email, uint64_t *out_user_id = nullptr)
+                     const std::string &email, uint64_t *out_user_id = nullptr,
+                     int email_verified = 0)
         {
             std::lock_guard<std::mutex> lock(mtx_);
             if (mysql_query(&mysql_, "START TRANSACTION") != 0)
@@ -102,7 +103,7 @@ namespace ns_user_model
 
             std::string sql2 = "INSERT INTO user_identity(user_id, type, value, verified, is_primary) "
                                "VALUES(" + std::to_string(user_id) + ", 'email', '" +
-                               std::string(esc_email) + "', 0, 1)";
+                               std::string(esc_email) + "', " + std::to_string(email_verified ? 1 : 0) + ", 1)";
             if (mysql_query(&mysql_, sql2.c_str()) != 0)
             {
                 int err = mysql_errno(&mysql_);

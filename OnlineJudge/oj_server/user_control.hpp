@@ -68,6 +68,21 @@ namespace ns_user_control
                 return;
             }
 
+            // 验证码必须正确才建账号：不产生"半成品待验证账号"
+            std::string code = in.get("code", "").asString();
+            if (!IsSixDigits(code))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1009, "请填写邮箱收到的 6 位验证码", Json::Value());
+                return;
+            }
+            if (email_model_.VerifyCode(email, CodeHash(email, code)) != 1)
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1009, "验证码无效或已过期，请重新获取", Json::Value());
+                return;
+            }
+
             std::string password_hash = CryptoUtil::HashPassword(password);
             if (password_hash.empty())
             {
@@ -76,8 +91,9 @@ namespace ns_user_control
                 return;
             }
 
+            // 邮箱刚刚由验证码证明过，直接以 verified=1 建身份，注册完即可提交
             uint64_t new_user_id = 0;
-            int ret = model_.Register(username, password_hash, email, &new_user_id);
+            int ret = model_.Register(username, password_hash, email, &new_user_id, 1);
             if (ret == 1)
             {
                 *http_code = 400;
@@ -99,12 +115,9 @@ namespace ns_user_control
             *http_code = 200;
             Json::Value data;
             data["email"] = email;
-            data["verified"] = 0;
-            // 发验证邮件：失败只记日志，不阻断注册（用户可稍后点"重发"）
-            std::string mail_err;
-            if (!SendVerifyMail(new_user_id, email, &mail_err))
-                LOG(WARNING) << "验证邮件发送失败(user=" << username << "): " << mail_err << "\n";
-            *out_json = MakeResp(0, "注册成功，请查收验证邮件", data);
+            data["verified"] = 1;
+            (void)new_user_id;
+            *out_json = MakeResp(0, "注册成功，请登录", data);
         }
 
         // ==================== 登录 ====================
@@ -271,6 +284,99 @@ namespace ns_user_control
         static bool CanSubmit(const ns_user_model::User &u)
         {
             return u.email.empty() || u.verified != 0 || u.role == 1;
+        }
+
+        // ==================== 注册验证码（6 位，绑定邮箱） ====================
+        void SendRegisterCode(const std::string &in_json, const std::string &client_ip,
+                              int *http_code, std::string *out_json)
+        {
+            Json::Value in;
+            Json::Reader reader;
+            if (!reader.parse(in_json, in) || !in.isMember("email"))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "请填写邮箱", Json::Value());
+                return;
+            }
+            std::string email = NormalizeEmail(in["email"].asString());
+            if (!CheckEmail(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "邮箱格式不正确", Json::Value());
+                return;
+            }
+            if (model_.EmailExists(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1006, "该邮箱已被注册", Json::Value());
+                return;
+            }
+            // 冷却 60s，单邮箱 10 封/天，单 IP 20 封/小时（按库统计，重启也有效）
+            if (email_model_.CountByEmail(email, 60) > 0)
+            {
+                *http_code = 429;
+                *out_json = MakeResp(1007, "发送太频繁了，请 60 秒后再试", Json::Value());
+                return;
+            }
+            if (email_model_.CountByEmail(email, 86400) >= 10 ||
+                email_model_.CountByIp(client_ip, 3600) >= 20)
+            {
+                *http_code = 429;
+                *out_json = MakeResp(1008, "发送次数已达上限，请明天再试", Json::Value());
+                return;
+            }
+
+            std::string code = SixDigitCode();
+            std::string err;
+            if (!email_model_.InsertCode(email, CodeHash(email, code), client_ip, 600, &err))
+            {
+                *http_code = 500;
+                *out_json = MakeResp(5000, "服务器内部错误", Json::Value());
+                return;
+            }
+            std::string body = "你好：\n\n你正在注册 OnlineJudge，本次验证码是：" + code +
+                               "\n\n10 分钟内有效，请勿转发给他人。如果不是你本人操作，请忽略这封邮件。\n";
+            if (!mail_.Send(email, "【OnlineJudge】注册验证码", body, &err))
+            {
+                email_model_.InvalidateEmail(email); // 发不出去就别占着冷却
+                LOG(ERROR) << "发送注册验证码失败: " << err << "\n";
+                *http_code = 502;
+                *out_json = MakeResp(5001, "验证码邮件发送失败，请稍后重试或联系管理员", Json::Value());
+                return;
+            }
+            LOG(INFO) << "注册验证码已发送: " << email << "\n";
+            Json::Value data;
+            data["expire_sec"] = 600;
+            *http_code = 200;
+            *out_json = MakeResp(0, "验证码已发送，请查收邮箱", data);
+        }
+
+        static bool IsSixDigits(const std::string &s)
+        {
+            if (s.size() != 6)
+                return false;
+            for (char c : s)
+                if (c < '0' || c > '9')
+                    return false;
+            return true;
+        }
+
+        // 6 位数字：取 4 字节随机数的低 1000000 区间，避免 rand() 的可预测性
+        static std::string SixDigitCode()
+        {
+            std::string hex = CryptoUtil::RandomHex(4);
+            unsigned long v = hex.empty() ? 0 : std::strtoul(hex.c_str(), nullptr, 16);
+            v %= 1000000UL;
+            std::string s = std::to_string(v);
+            return std::string(6 - s.size(), '0') + s;
+        }
+
+        // 码不落库明文：HASH(pepper | email | code)，pepper 可用 OJ_MAIL_PEPPER 覆盖
+        static std::string CodeHash(const std::string &email, const std::string &code)
+        {
+            const char *pepper_env = getenv("OJ_MAIL_PEPPER");
+            std::string pepper = (pepper_env && *pepper_env) ? pepper_env : "oj-default-mail-pepper";
+            return CryptoUtil::Sha256Hex(pepper + "|" + email + "|" + code);
         }
 
         // 生成令牌 -> 入库（只存 sha256）-> 发信

@@ -157,6 +157,16 @@ int main()
                  user_ctrl.Register(req.body, &http_code, &out);
                  res.status = http_code;
                  res.set_content(out, "application/json;charset=utf-8"); });
+    // 注册验证码：邮箱注册改为"6 位数字验证码"，点发送时现发
+    svr.Post("/register/send-code", [](const Request &req, Response &res)
+             {
+                 int http_code = 500;
+                 std::string out;
+                 user_ctrl.SendRegisterCode(req.body, req.remote_addr, &http_code, &out);
+                 res.status = http_code;
+                 res.set_header("Cache-Control", "no-store");
+                 res.set_content(out, "application/json;charset=utf-8"); });
+
     // 登录：成功后通过 Set-Cookie 下发 token
     svr.Post("/login", [](const Request &req, Response &res)
              {

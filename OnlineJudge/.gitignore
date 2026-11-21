@@ -1,8 +1,11 @@
 # 运行期数据：题目归档、写入暂存区（不进版本库）
-OnlineJudge/oj_server/questions/_deleted/
-OnlineJudge/oj_server/questions/.staging/
+oj_server/questions/_deleted/
+oj_server/questions/.staging/
 
-# 本地密钥/口令：判题机 token 与发信配置
-OnlineJudge/oj_server/conf/mail.conf
-OnlineJudge/compile_server/conf/judge_token
-OnlineJudge/oj_server/conf/judge_token
+# 本地密钥/口令：判题机 token 与发信配置（模板 mail.conf.example 可以提交）
+oj_server/conf/mail.conf
+compile_server/conf/judge_token
+oj_server/conf/judge_token
+
+# 测试用编译产物
+test/queue_model_test
