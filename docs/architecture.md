@@ -1,0 +1,215 @@
+# 架构设计
+
+本文描述 OnlineJudge 的运行模型、判题链路、存储布局与关键一致性设计。
+面向"要改代码/要部署/要排障"的读者；接口细节见 [`api.md`](api.md)。
+
+## 1. 进程与端口
+
+| 进程 | 默认端口 | 职责 | 启动方式 |
+| --- | --- | --- | --- |
+| `oj_server` | 8080（固定） | 页面、业务接口、数据库、异步队列、调度 | `cd OnlineJudge/oj_server && ./oj_server` |
+| `compile_server` | 参数指定（示例 8081/8082） | 编译与沙箱运行，不访问数据库 | `cd OnlineJudge/compile_server && ./compile_server 8081` |
+| MySQL | 3306 | 用户、提交、题目元数据、审计、验证码 | 系统服务 |
+
+一次部署可以有多台 `compile_server`。`oj_server` 通过 `conf/service_machine.conf` 感知它们，
+两侧用 `X-Judge-Token` 共享口令互相鉴权。
+
+## 2. 调度层（oj_server）
+
+按职责拆成 model / control / view 三层，全部 header-only，由 `oj_server.cc` 组装路由：
+
+| 文件 | 职责 |
+| --- | --- |
+| `problem_model.hpp` | `problem` 表读写、题号分配、上下线 |
+| `oj_model.hpp` | 题库组装：元数据查库 + 正文读文件；启动时 `Reload()`，支持热加载 |
+| `submission_model.hpp` | 提交落库、列表/详情查询、异步队列（`ClaimPending` / `ResetStale`） |
+| `user_model.hpp` / `user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
+| `email_model.hpp` / `mail_sender.hpp` | 验证码令牌与发信 |
+| `admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |
+| `admin_log_model.hpp` / `admin_control.hpp` | 审计日志、管理端页面编排与权限判断 |
+| `oj_control.hpp` | 判题编排、判题机探活、负载均衡、异步 worker |
+| `oj_view.hpp` | ctemplate 渲染与 HTML 转义 |
+
+### 判题机管理
+
+- **探活**：后台线程每 5 秒 `GET /hello`（配了口令时再 `GET /ping` 验证 token）；
+- **摘除**：连续 2 次失败才标记离线，避免一次抖动误杀；
+- **恢复**：离线机器由同一线程锁外探测，连续成功即放回调度池；
+- **选择**：`SmartChoice` 按"当前负载最少"选机器，负载并列时轮转，避免总是压第一台；
+- **繁忙**：单机并发达到 `OJ_MAX_CONCURRENT`（默认 4）时返回 `status=-2`，
+  调度层把这次判题标记为 `SE`，不会重试到别的机器。
+
+## 3. 提交与判题状态机
+
+`submission.state` 只有三个值：
+
+```
+       POST /judge
+            │
+            ▼
+        ┌─────────┐   worker 认领    ┌──────────┐   判完回填   ┌────────┐
+        │ pending │ ───────────────► │ judging  │ ───────────► │  done  │
+        └─────────┘                  └──────────┘              └────────┘
+             ▲                            │
+             │      超过 120 秒未回填      │
+             └────────── ResetStale ◄──────┘
+```
+
+- 异步模式下接口立刻返回提交 id，前端轮询 `GET /submission/{id}/status`；
+- 同步模式（`OJ_ASYNC_JUDGE=0`）在请求线程里直接判完再返回，`state` 直接是 `done`；
+- worker 每 500 ms 轮询一次，`ClaimPending` 用"先查再带 `state='pending'` 条件更新"保证同一行只会被认领一次；
+- 每 4 分钟扫一次超过 120 秒仍处于 `judging` 的行，重置为 `pending`（进程崩溃/判题机失联的兜底）。
+
+一次判题的调用顺序：
+
+1. `/judge/{题号}` 校验登录、封禁、邮箱验证、代码长度（64 KB）；
+2. 写 `submission`（`pending`），同步模式则直接进入下一步；
+3. 取题目与用例，选出判题机，`POST /compile_and_run_batch`
+   body 为 `{"code": "...", "inputs": ["...", ...]}`；
+4. 判题机编译一次、逐组运行，返回 `{"status": 编译状态, "reason": "...", "results": [...]}`，
+   每组结果含 `status / reason / stdout / stderr`，`status` 为 `-2` 表示判题机繁忙；
+5. 调度层把"第一个非零状态"作为 verdict，同时保留失败组序号与原因（`reason`），
+   落库时 stdout/stderr 各截到 16 KB，并在 `truncated` 标记是否发生过截断；
+6. 前端在详情页展示代码、输出、耗时、内存、失败原因与截断提示。
+
+## 4. 执行层（compile_server）
+
+### 编译
+
+- 用户代码写入 `temp/{随机目录}/main.cpp`，用 `g++ -D COMPILER_ONLINE -std=c++11` 编译；
+- 编译有超时与输出上限，编译失败把 stderr 回传（前端截断展示）；
+- 函数式题在调度层拼接 `header.cpp` + 用户代码 + `tail.cpp` 后再送编译；
+  ACM 题直接编译用户代码。
+
+### 运行
+
+每组用例 fork 一个子进程：
+
+- `setrlimit(RLIMIT_CPU)` 按题目时限设置（上限留 1 秒余量）、`RLIMIT_AS` 按内存限制、
+  `RLIMIT_FSIZE` 限制写文件；
+- 子进程关闭继承 fd、`umask(0077)`、`chdir` 到本次运行目录；
+- `prctl(PR_SET_NO_NEW_PRIVS, 1)` 禁止提权；
+- stdin/stdout/stderr 重定向到文件，运行结束由 `wait4` 取 `rusage`（CPU 时间、峰值内存）；
+- stdout/stderr 单次回传上限 1 MB，超出标记 `truncated` 并按上限截断；
+- 退出状态映射：正常退出 0 → AC；非 0 → WA/RE；被信号杀死 → `128 + 信号值`。
+
+### 结果映射
+
+`status` 是整数协议，调度层统一翻译成 verdict：
+
+| status | verdict | 来源 |
+| --- | --- | --- |
+| `0` | AC | 进程正常退出且输出匹配 |
+| `1` | WA | 函数式 `tail.cpp` 返回 1 |
+| `-3` | CE | 编译失败 |
+| `-4` | CE | 代码超过 64 KB |
+| `< 0`（其它） | SE | 请求错误、判题机不可用/繁忙 |
+| `128 + 信号` | TLE / MLE / RE | SIGXCPU / SIGABRT / 其它信号 |
+
+## 5. 沙箱分层
+
+| 层 | 手段 | 作用 |
+| --- | --- | --- |
+| 身份 | systemd `User=ojrun` | 用户代码以低权限系统用户运行，不需要 root |
+| 资源 | `RLIMIT_CPU / AS / FSIZE` | 限制 CPU、地址空间、可写文件大小 |
+| 进程 | 关闭 fd、`umask`、`chdir`、`NO_NEW_PRIVS` | 减少信息泄漏与提权面 |
+| 文件系统 | Landlock（Linux 5.13+） | 只读系统目录、只写本次 `temp/`，拒绝 `/proc`、`/tmp`、题库与口令文件 |
+| 服务 | systemd 加固项 | `ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices`、地址族限制 |
+
+Landlock 通过 `syscall(444/445/446)` 使用，ABI 1；规则在 `compile_server/sandbox.hpp`。
+内核不支持或 `OJ_LANDLOCK=0` 时打 `[WARN]` 并退化为 uid + 目录权限隔离，判题功能不受影响。
+
+## 6. 存储布局
+
+```
+oj_server/questions/
+├── 1/                       函数式题
+│   ├── desc.txt             题面（纯文本）
+│   ├── header.cpp           初始模板
+│   └── tail.cpp             测试用例（服务端拼接）
+├── 13/                      ACM 题
+│   ├── desc.txt
+│   ├── header.cpp
+│   └── cases/
+│       ├── 1.in / 1.out
+│       └── 2.in / 2.out
+├── .staging/                管理端写题的暂存区
+└── _deleted/                下线归档（N-时间戳/）
+```
+
+- 题目元数据在 `problem` 表，正文在磁盘，两边以题号关联；
+- 管理端新增/编辑走"暂存区 + 快照回滚"：先写 `.staging`，全部成功后再原子替换，
+  中途失败按快照恢复，避免半道题；
+- 下线不删数据，整体移动到 `_deleted/{题号}-{时间戳}/`，可从管理端恢复；
+- `CleanOrphans` 能把"磁盘有目录、库里没有"的孤儿目录归档到 `_deleted/`。
+
+## 7. 数据模型
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `user` | `username`(唯一)、`password_hash`、`role`(0/1)、`status`(0/1)、`token_version` | 用户与权限；`token_version` 递增即让该用户所有 JWT 失效 |
+| `user_identity` | `user_id`、`type`、`value`、`verified`、`is_primary`、`UNIQUE(type,value)` | 邮箱等身份；一个用户可挂多个身份 |
+| `submission` | `user_id`、`question_number`、`verdict`、`status`、`reason`、`time_ms`、`memory_kb`、`state`、`code`、`stdout`、`stderr`、`truncated` | 提交与判题结果；`state` 驱动异步队列 |
+| `problem` | `number`(唯一)、`title`、`star`(难度)、`time_limit`、`mem_limit`、`mode`(func/acm)、`status`、`tags` | 题目元数据 |
+| `admin_log` | `admin_id`、`admin_name`、`action`、`target`、`detail`、`ip`、`create_time` | 管理操作审计 |
+| `email_token` | `email`、`token_hash`、`purpose`、`used`、`expires_at`、`attempts`、`ip` | 只存哈希；注册/重置/补验证三种用途 |
+
+升级脚本在 `dp/` 下按编号排列，`001` 建库建账号，`002–012` 为增量。
+
+## 8. 一致性与会话
+
+- **题目写入**：暂存区 + 快照回滚 + 加锁分配题号（`MAX(number)+1`），失败不留半成品；
+- **队列认领**：条件更新保证一行只被一个 worker 抢到；
+- **验证码**：`email_token` 只存 `sha256(pepper|email|code)`，命中即置 `used=1`，错 5 次整条作废；
+- **会话失效**：`CheckToken` 每次请求现查库，比对 JWT 的 `tv` 与 `user.token_version`；
+  改密、找回密码、管理员强制下线都通过递增版本让旧 token 立即失效，不依赖黑名单；
+- **角色与封禁**：管理端权限与封禁状态同样"现查库"，不信 JWT 里的旧快照。
+
+## 9. 安全模型
+
+| 面 | 措施 |
+| --- | --- |
+| 密码 | PBKDF2-HMAC-SHA256，10 万次迭代，随机盐 |
+| 会话 | JWT HS256，2 小时有效，`HttpOnly` + `SameSite=Lax` Cookie；`token_version` 支持全量失效 |
+| 注册 | 邮箱 6 位验证码，10 分钟有效、5 次尝试、一次性；未验证不能提交代码 |
+| 限流 | 登录：同一账号+IP 连错 5 次锁 10 分钟；发码：60 秒冷却、单邮箱 10 封/天、单 IP 20 封/时 |
+| 枚举 | 找回密码对未注册邮箱返回与成功一致的话术，且不写库 |
+| 判题机 | `X-Judge-Token` 共享口令；`/ping` 用于校验配置是否一致 |
+| 输出 | 所有用户内容经 `HtmlEscape`；控制字符渲染为 `·`；详情页不输出 NUL |
+| 沙箱 | 见第 5 节 |
+
+## 10. 运行模式与取舍
+
+| 模式 | 开关 | 适用 |
+| --- | --- | --- |
+| 异步判题（默认） | 不设或 `OJ_ASYNC_JUDGE=1` | 生产：提交立即返回，worker 串行认领，前端轮询 |
+| 同步判题 | `OJ_ASYNC_JUDGE=0` | 排障、扩容自检、同步回归 |
+| 单机开发 | 两侧 `judge_token` 为空 | 本机调试，不校验口令 |
+| 关闭 Landlock | `OJ_LANDLOCK=0` | 内核不支持或定位沙箱问题时临时使用 |
+
+设计取舍：
+
+- **两个进程而不是线程池**：编译/运行是不可信代码，放在独立进程里可以用独立系统用户、
+  独立资源限制与独立 systemd 加固，调度层崩了也不影响已编译产物；
+- **HTTP 而不是自定义 RPC**：`httplib` header-only，跨机部署简单，调试时 curl 就能复现；
+- **服务端渲染**：题库/提交页首屏快、SEO 友好，前端只保留少量 JS（编辑器、轮询、倒计时）；
+- **MySQL 存队列**：提交量级不大时省一个中间件，`state` + 条件更新即可满足单 worker 认领与超时回收。
+
+## 11. 故障与恢复
+
+| 现象 | 机制 |
+| --- | --- |
+| 判题机进程挂掉 | 探活连续 2 次失败 → 摘除；提交返回 `SE(-2)` |
+| 判题机恢复 | 每 5 秒探测，成功即放回调度池 |
+| worker 判题中途崩溃 | 超过 120 秒的 `judging` 行被重置为 `pending`，重新认领 |
+| 管理端写题中途失败 | 快照回滚，题库保持原状 |
+| 数据库连接失败 | 接口返回 `5000`，日志记录 SQL 错误；进程不退出 |
+| 模板缺失/加载失败 | 记录错误并返回 500，不会因空指针崩溃（`GetTemplate` 结果必须判空） |
+
+## 12. 容量与扩展
+
+- 单台判题机的并发上限由 `OJ_MAX_CONCURRENT` 控制（默认 4），扩容即增加判题机条目；
+- 异步队列是单 worker 串行认领，判题吞吐由判题机并发决定；如需多 worker，
+  可在 `submission_model.ClaimPending` 的条件更新基础上直接增加线程；
+- 题库查询是"COUNT + 列表 + 标签"三条 SQL，题量到千级时建议加缓存或标签字典表；
+- 指标为即时查询，没有历史曲线；需要长期观测时接 `/admin/metrics.json` 做外部采集。

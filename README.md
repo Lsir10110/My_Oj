@@ -1,39 +1,331 @@
-# MyOj
+# OnlineJudge
 
-#### 介绍
-{**以下是 Gitee 平台说明，您可以替换此简介**
-Gitee 是 OSCHINA 推出的基于 Git 的代码托管平台（同时支持 SVN）。专为开发者提供稳定、高效、安全的云端软件开发协作平台
-无论是个人、团队、或是企业，都能够用 Gitee 实现代码托管、项目管理、协作开发。企业项目请看 [https://gitee.com/enterprises](https://gitee.com/enterprises)}
+一个用 **C++11 从零实现**的在线判题系统（Online Judge）。页面由服务端用 ctemplate 渲染，
+样式与前端交互自行实现；调度服务与编译运行服务分离，通过 HTTP 通信，支持多台判题机负载均衡与异步判题。
 
-#### 软件架构
-软件架构说明
+系统内置 **140 道题**（12 道函数式题 + 128 道 ACM 题），提供完整的用户体系、提交记录、管理后台、
+运行沙箱、离线回归测试与 systemd 部署方案。
 
+- **调度层**：`oj_server/` —— 题库、用户、提交、管理端、负载均衡、异步队列
+- **执行层**：`compile_server/` —— 编译用户代码、在受限子进程中运行、回传结果
+- **公共层**：`comm/` —— 日志、工具、PBKDF2、JWT、判题机口令、header-only HTTP 库
 
-#### 安装教程
+## 功能概览
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+| 模块 | 能力 |
+| --- | --- |
+| 题库 | 140 道题；函数式（服务端拼接测试用例）与 ACM（标准输入输出、逐组比对）两种模式；按题号/标题/难度/标签筛选，服务端分页 |
+| 判题 | AC / WA / CE / TLE / MLE / RE / SE 七类结论；CPU 时间与峰值内存度量；单次提交多组用例一次编译、多次运行 |
+| 用户 | 用户名 + 邮箱（6 位验证码）注册；用户名或邮箱登录；忘记密码；登录态改密；PBKDF2 密码哈希；JWT 会话，改密/重置/强制下线后旧会话立即失效 |
+| 提交 | 异步判题（默认）与同步判题可切换；列表页筛选分页；详情页展示代码、输出、耗时、内存、失败原因与截断提示 |
+| 管理端 | 题库一致性自检、题目新增/编辑/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、判题机探活与恢复 |
+| 沙箱 | 独立系统用户身份、`RLIMIT_CPU/AS/FSIZE`、关闭继承 fd、`umask`、`NO_NEW_PRIVS`、Landlock 文件系统白名单 |
+| 运维 | 多判题机最小负载调度、故障摘除与自动恢复、共享 token 鉴权、systemd 加固单元、指标 JSON |
 
-#### 使用说明
+## 系统架构
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+```
+                         ┌─────────────────────────────┐
+   浏览器 ──HTTP :8080──►│ oj_server（调度层）          │
+                         │  题库 / 用户 / 提交 / 管理端  │
+                         │  异步队列 / 负载均衡          │
+                         └───────┬─────────────┬───────┘
+                                 │             │
+                       HTTP :8081│             │HTTP :8082
+                    X-Judge-Token│             │
+                                 ▼             ▼
+                    ┌──────────────────────────────────┐
+                    │ compile_server（执行层，可多台）  │
+                    │  g++ 编译 → 沙箱运行 → 回传结果   │
+                    └──────────────────────────────────┘
+                                     
+        oj_server ──TCP :3306──► MySQL（l_oj 库）
+```
 
-#### 参与贡献
+一次提交的完整链路：
 
-1.  Fork 本仓库
-2.  新建 Feat_xxx 分支
-3.  提交代码
-4.  新建 Pull Request
+1. 浏览器 `POST /judge/{题号}` 携带代码（可选自定义输入）；
+2. `oj_server` 校验登录、封禁、邮箱验证状态与代码长度，把提交写入 `submission` 表（`state=pending`）；
+3. 异步 worker 认领任务，按最少负载选一台判题机，调用 `/compile_and_run_batch`；
+4. `compile_server` 编译一次，在受限子进程中逐组运行，回传每组状态、stdout、耗时与内存；
+5. `oj_server` 汇总成 verdict，落库（`state=done`），前端轮询 `/submission/{id}/status` 更新页面。
 
+更细的进程模型、状态机、存储布局与一致性设计见 [`docs/architecture.md`](docs/architecture.md)。
 
-#### 特技
+## 目录结构
 
-1.  使用 Readme\_XXX.md 来支持不同的语言，例如 Readme\_en.md, Readme\_zh.md
-2.  Gitee 官方博客 [blog.gitee.com](https://blog.gitee.com)
-3.  你可以 [https://gitee.com/explore](https://gitee.com/explore) 这个地址来了解 Gitee 上的优秀开源项目
-4.  [GVP](https://gitee.com/gvp) 全称是 Gitee 最有价值开源项目，是综合评定出的优秀开源项目
-5.  Gitee 官方提供的使用手册 [https://gitee.com/help](https://gitee.com/help)
-6.  Gitee 封面人物是一档用来展示 Gitee 会员风采的栏目 [https://gitee.com/gitee-stars/](https://gitee.com/gitee-stars/)
+```
+MyOnlineJudge/
+├── README.md                    本文件
+├── docs/
+│   ├── architecture.md          架构、判题链路、沙箱、数据模型
+│   └── api.md                   HTTP 接口与错误码
+├── OnlineJudge/
+│   ├── comm/                    公共模块（Log / Util / Crypto / Jwt / JudgeToken / httplib）
+│   ├── compile_server/          编译运行服务
+│   │   ├── compile_server.cc    HTTP 入口
+│   │   ├── compile.hpp          编译
+│   │   ├── run.hpp              沙箱运行
+│   │   ├── compile_run.hpp      编排与结果 JSON
+│   │   ├── sandbox.hpp          Landlock 封装
+│   │   └── conf/judge_token     判题机共享口令
+│   ├── oj_server/               调度服务
+│   │   ├── oj_server.cc         路由入口
+│   │   ├── oj_control.hpp       判题编排 / 负载均衡 / 异步 worker
+│   │   ├── oj_model.hpp         题库组装
+│   │   ├── oj_view.hpp          ctemplate 渲染
+│   │   ├── problem_model.hpp    题目元数据
+│   │   ├── submission_model.hpp 提交落库 / 队列 / 详情
+│   │   ├── user_model.hpp       用户与身份
+│   │   ├── user_control.hpp     注册 / 登录 / 改密 / 会话
+│   │   ├── email_model.hpp      邮箱验证码
+│   │   ├── mail_sender.hpp      发信（log / curl）
+│   │   ├── admin_control.hpp    管理端
+│   │   ├── admin_model.hpp      题库一致性自检与用例管理
+│   │   ├── admin_log_model.hpp  审计日志
+│   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
+│   │   ├── templatehtml/        服务端模板
+│   │   ├── wwwroot/             静态页面、样式与本地 ACE/jQuery
+│   │   └── conf/                判题机列表、口令、发信配置
+│   ├── dp/                      数据库脚本（建库与增量升级）
+│   ├── deploy/                  systemd 单元与部署脚本
+│   ├── test/                    回归脚本与数据层单测
+│   ├── tools/gen_bank/          题库生成与校验工具
+│   ├── FRONTEND_STYLE.md        前端设计约定
+│   ├── DEVLOG.md                开发记录
+│   └── ROADMAP.md               拓展路线
+└── third_path/                  第三方源码（ctemplate、httplib 参考副本）
+```
+
+## 依赖
+
+| 依赖 | 版本/说明 | 用途 |
+| --- | --- | --- |
+| g++ | 支持 C++11 | 编译项目与用户代码 |
+| MySQL | 5.7+ / 8.x | 用户、提交、题目元数据、审计、验证码 |
+| jsoncpp | `-ljsoncpp` | 请求/响应 JSON |
+| ctemplate | `-lctemplate` | 服务端模板渲染 |
+| libmysqlclient | `-lmysqlclient` | 数据库访问 |
+| OpenSSL | `-lcrypto` | PBKDF2、HMAC-SHA256 |
+| curl | 命令行工具 | 可选，`curl` 发信后端 |
+| systemd | 可选 | 以专用用户运行判题机 |
+
+Ubuntu / Debian 安装示例：
+
+```bash
+sudo apt update
+sudo apt install -y build-essential default-libmysqlclient-dev \
+    libjsoncpp-dev libctemplate-dev libssl-dev mysql-server curl
+```
+
+## 快速开始
+
+### 1. 初始化数据库
+
+```bash
+cd OnlineJudge
+
+# 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
+sudo mysql < dp/001_create_l_oj.sql
+
+# 其余升级脚本按编号顺序执行（002–012）
+for f in dp/00[2-9]_*.sql dp/01[0-2]_*.sql; do
+    mysql -uoj -poj123456 -D l_oj < "$f"
+done
+```
+
+> `dp/007` 是历史时区数据的修正脚本、`dp/008` 是初始标签种子，全新库执行不影响结果。
+> 数据库连接参数在 `oj_server/db_conf.hpp`，默认 `127.0.0.1 / oj / oj123456 / l_oj`。
+
+### 2. 编译
+
+```bash
+cd OnlineJudge/compile_server && make
+cd ../oj_server && make
+```
+
+> `oj_server/Makefile` 只把 `oj_server.cc` 当源文件，改了任意 `.hpp` 必须 `make clean && make`，
+> 否则链接到的还是旧实现。
+
+### 3. 配置
+
+1. **判题机列表**：`oj_server/conf/service_machine.conf`，每行 `IP: 端口`：
+
+   ```
+   127.0.0.1: 8081
+   ```
+
+2. **判题机口令**（多机部署必配）：把同一个随机串分别写入
+   `compile_server/conf/judge_token` 与 `oj_server/conf/judge_token`，权限 `600`/`640`。
+   两边都为空时表示单机开发模式、不校验口令。
+
+3. **发信**（注册与找回密码需要）：复制模板并填写 SMTP 参数：
+
+   ```bash
+   cp oj_server/conf/mail.conf.example oj_server/conf/mail.conf
+   chmod 600 oj_server/conf/mail.conf
+   ```
+
+   本地开发可把 `backend` 设为 `log`，验证码会写进 `oj_server` 日志；生产使用 `curl` 后端。
+   QQ / 网易邮箱需要在邮箱设置里开启 SMTP 并使用授权码。
+
+4. **JWT 密钥**：修改 `oj_server/user_control.hpp` 中的 `token_secret` 后再编译，生产环境不要使用默认值。
+
+### 4. 启动
+
+```bash
+# 判题机（端口作为参数；多台就多开几个端口并写进 service_machine.conf）
+cd OnlineJudge/compile_server && ./compile_server 8081
+
+# 调度服务（监听 8080）
+cd ../oj_server && ./oj_server
+```
+
+打开 <http://127.0.0.1:8080> 即可使用。
+
+### 5. 创建管理员
+
+先通过页面注册一个账号，然后在数据库里提升为管理员：
+
+```bash
+mysql -uoj -poj123456 -D l_oj -e "UPDATE user SET role=1 WHERE username='你的用户名';"
+```
+
+重新登录后，导航栏会出现「管理」入口。
+
+## 配置参考
+
+| 配置 | 位置 | 说明 |
+| --- | --- | --- |
+| `OJ_ASYNC_JUDGE` | 环境变量 | 默认异步；设为 `0` 退回同步判题（排查链路时用） |
+| `OJ_MAX_CONCURRENT` | 环境变量，默认 `4` | 单台判题机并发上限，超出返回「判题机繁忙」 |
+| `OJ_JUDGE_TOKEN` | 环境变量 / `conf/judge_token` | 判题机共享口令，环境变量优先 |
+| `OJ_LANDLOCK` | 环境变量 | 设为 `0` 临时关闭 Landlock（内核不支持时自动退化） |
+| `OJ_MAIL_BACKEND` / `OJ_SMTP_URL` / `OJ_SMTP_USER` / `OJ_SMTP_PASS` / `OJ_MAIL_FROM` / `OJ_BASE_URL` | 环境变量 | 覆盖 `oj_server/conf/mail.conf` 中的同名配置 |
+| `OJ_MAIL_ECHO` | 环境变量 | `1` 时 `curl` 后端把邮件正文也写进日志（调试用，默认关） |
+| 数据库 | `oj_server/db_conf.hpp` | 主机、账号、库名 |
+| 判题机列表 | `oj_server/conf/service_machine.conf` | 每行 `IP: 端口` |
+| 题目元数据 | MySQL `l_oj.problem` | 题号、标题、难度、时限、内存限制、模式、上下线、标签 |
+| 题目正文 | `oj_server/questions/{题号}/` | `desc.txt`、`header.cpp`、`tail.cpp`；ACM 题另有 `cases/N.in`、`cases/N.out` |
+
+## 判题结果
+
+| verdict | 含义 | status 约定 |
+| --- | --- | --- |
+| `AC` | 通过 | `0` |
+| `WA` | 答案错误 | `1`（函数式题由 `tail.cpp` 返回 1） |
+| `CE` | 编译错误 | `-3`；代码超长 `-4` |
+| `TLE` | 超时 | `152`（`128 + SIGXCPU`） |
+| `MLE` | 内存超限 | `134`（`128 + SIGABRT`） |
+| `RE` | 运行错误 | `2–127`；被信号杀死为 `128 + 信号值` |
+| `SE` | 系统错误 | `-1` 请求/题目问题；`-2` 判题机不可用或繁忙 |
+| `PENDING` | 排队中（异步模式） | `0` |
+
+单条提交的输入输出上限：代码 64 KB；判题机单次回传 stdout/stderr 各 1 MB；
+落库保留前 16 KB（超出会在详情页提示"输出过长"）。
+
+## 运行沙箱
+
+判题机不信任任何用户代码，运行时叠加多层约束：
+
+1. **身份**：生产环境由 systemd 以专用用户 `ojrun` 启动，用户代码继承该低权限身份；
+2. **资源**：`RLIMIT_CPU`（按题目时限加余量）、`RLIMIT_AS`、`RLIMIT_FSIZE`、输出 1 MB 上限；
+3. **进程**：`fork` 后关闭继承 fd、`umask 0077`、切换到本次运行的临时目录、`PR_SET_NO_NEW_PRIVS`；
+4. **文件系统**：Landlock 白名单——只读 `/usr /bin /sbin /lib /lib64 /etc`，只写本次 `temp/`，
+   `/proc`、`/tmp`、题库源码与 `judge_token` 一律拒绝；
+5. **systemd 兜底**：`NoNewPrivileges`、`ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices`、
+   仅开放 `temp/` 可写、限制地址族。
+
+启动日志会打印 `[INFO] 文件系统沙箱: landlock(abi=1)`；内核不支持时打印 `[WARN]` 并退化为
+uid + 目录权限隔离。排查问题时可临时用 `OJ_LANDLOCK=0` 关闭。
+
+## 部署
+
+### systemd（推荐）
+
+```bash
+sudo OnlineJudge/deploy/switch_to_ojrun.sh
+```
+
+脚本会创建/确认 `ojrun` 用户与目录权限，安装 `compile_server.service` 并启动，最后做一次健康检查。
+单元文件已经带上 `NoNewPrivileges`、`ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices` 等加固项。
+
+### 多判题机
+
+```bash
+sudo cp OnlineJudge/deploy/compile_server@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now compile_server@8082   # 实例名即端口
+```
+
+把新机器写进 `oj_server/conf/service_machine.conf` 后重启 `oj_server`。调度按"当前负载最少"选择机器，
+单台并发由 `OJ_MAX_CONCURRENT` 控制；机器故障会被摘除，恢复后由 5 秒一次的探活自动放回调度池。
+在线状态与队列积压可在 `/admin/machines`、`/admin/metrics` 查看。
+
+### 运行指标
+
+- `/admin/metrics`：队列积压、近一小时判题耗时/内存、判题机在线状态；
+- `/admin/metrics.json`：同一份数据的 JSON 版本，便于接监控；
+- `/admin/logs`：按动作、管理员、对象、日期筛选的操作审计。
+
+## 测试
+
+所有脚本都在 `OnlineJudge/test/` 下，直接执行，无需额外框架。
+
+| 脚本 | 项数 | 说明 |
+| --- | --- | --- |
+| `judge_regression.sh` | 77 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
+| `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"；可用 `OJ_START_CMD` 指定重启判题机的方式 |
+| `async_regression.sh` | 22 | 异步链路：入队、排队、回填、轮询、"判题中"页面 |
+| `admin_regression.sh` | 148 | 管理端：鉴权矩阵、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签；脚本自建 `admin01` |
+| `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
+| `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 `backend=log` |
+| `account_regression.sh` | 32 | 找回密码与改密：防枚举、冷却、重置、旧会话失效、改密换发 Cookie；需要 `backend=log` |
+| `queue_model_test` | 8 | 提交队列数据层单测，编译方式见脚本注释 |
+
+```bash
+cd OnlineJudge
+./test/async_regression.sh
+./test/admin_regression.sh
+./test/offline_regression.sh
+```
+
+扩容自检（需同步模式，异步是单 worker、看不到分流）：
+
+```bash
+cd oj_server && OJ_ASYNC_JUDGE=0 ./oj_server &
+cd .. && ./test/scale_check.sh     # 起临时 8082 → 分流 → 杀进程 → 自动恢复 → 清理
+```
+
+题库维护工具：
+
+```bash
+python3 tools/gen_bank/check_batch.py tools/gen_bank/batch_XX.py   # 单批自检
+python3 tools/gen_bank/build_bank.py --write --sql --insert        # 生成并写入题库
+python3 tools/gen_bank/bank_verify.py                              # 提交参考答案，要求全部 AC
+```
+
+## 文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [`docs/architecture.md`](docs/architecture.md) | 进程模型、判题状态机、存储布局、沙箱分层、一致性与故障恢复 |
+| [`docs/api.md`](docs/api.md) | 页面与接口清单、请求/响应格式、业务错误码 |
+| [`OnlineJudge/FRONTEND_STYLE.md`](OnlineJudge/FRONTEND_STYLE.md) | 前端设计系统：色板、组件、页面结构约定 |
+| [`OnlineJudge/DEVLOG.md`](OnlineJudge/DEVLOG.md) | 开发过程中的设计取舍与问题记录 |
+| [`OnlineJudge/ROADMAP.md`](OnlineJudge/ROADMAP.md) | 项目拓展轨迹与阶段划分 |
+
+## 常见问题
+
+**页面改了但浏览器里没变化？** ctemplate 按文件名缓存已解析的模板，改完模板需要重启 `oj_server`。
+
+**改了 `.hpp` 后行为没变？** `oj_server/Makefile` 不跟踪头文件依赖，执行 `make clean && make`。
+
+**两个 `oj_server` 能同时监听 8080？** httplib 设置了 `SO_REUSEPORT`，同端口会被两个进程共同接连接，
+表现为随机 500 或 `-2`。排查时确认只跑了一个实例。
+
+**注册收不到验证码？** 本地把 `backend` 设为 `log` 并从 `oj_server` 日志里取 6 位码；生产确认
+SMTP 地址、授权码与 `from` 一致，QQ/网易邮箱必须开启 SMTP 并使用授权码。
+
+**判题一直"判题中"？** 检查 `compile_server` 是否在线、两侧 `judge_token` 是否一致、`service_machine.conf`
+地址是否可达；`/admin/machines` 会显示每台机器的探活结果。

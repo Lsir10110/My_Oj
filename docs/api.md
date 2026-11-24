@@ -1,0 +1,204 @@
+# 接口参考
+
+系统对外提供两类接口：
+
+- **页面与业务接口**（`oj_server`，端口 8080）：返回 HTML 页面，或返回 `{"code","msg","data"}` 结构的 JSON；
+- **判题机内部接口**（`compile_server`，端口由启动参数决定）：只接受带 `X-Judge-Token` 的请求，返回扁平 JSON。
+
+## 约定
+
+- 认证：登录成功后下发 `oj_token` Cookie（`HttpOnly`、`SameSite=Lax`，有效期 2 小时），
+  需要登录的接口直接带 Cookie 即可，没有 `Authorization` 头。
+- 业务响应（用户/账号类接口）：
+
+  ```json
+  { "code": 0, "msg": "登录成功", "data": { } }
+  ```
+
+  `code=0` 表示成功；非 0 为业务错误码（见文末），HTTP 状态码同时会反映大类（400/401/403/429/502）。
+- 判题接口 `/judge/{题号}` 返回**扁平 JSON**，没有 `code` 包裹，字段见下文。
+- 管理端页面与表单提交返回 HTML；表单成功时 `302` 跳回列表页，失败时 `400` 并直接在页面顶部显示原因。
+- 所有写接口接受 `application/x-www-form-urlencoded`（管理端表单）或 `application/json;charset=utf-8`（前端 JS）。
+
+## 页面路由
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/` | 首页：题目推荐、最近提交 |
+| GET | `/all_questions?q=&star=&tag=&p=` | 题库列表，服务端筛选与分页 |
+| GET | `/question/{题号}` | 作答页（ACE 编辑器） |
+| GET | `/submissions?q=&star=&p=` | 提交记录，服务端分页 |
+| GET | `/submission/{id}` | 提交详情：代码、输出、耗时、内存、失败原因 |
+| GET | `/login.html` / `/register.html` | 登录 / 注册页 |
+| GET | `/reset.html` / `/account_password.html` | 找回密码 / 修改密码页 |
+| GET | `/logout` | 清 Cookie 并跳回首页 |
+| GET | `/me` | 当前登录用户信息（导航栏使用） |
+
+## 账号接口
+
+| 方法 | 路径 | 请求体 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/register/send-code` | `{"email":"a@b.com"}` | 发送注册验证码；60 秒冷却、单邮箱 10 封/天、单 IP 20 封/时 |
+| POST | `/register` | `{"username","password","email","code"}` | 注册；验证码正确即视为邮箱已验证 |
+| POST | `/login` | `{"account","password"}` | `account` 可以是用户名或邮箱；成功下发 Cookie |
+| POST | `/reset/send-code` | `{"email"}` | 发送找回密码验证码；未注册邮箱也返回成功话术（防枚举） |
+| POST | `/reset` | `{"email","code","password"}` | 用验证码重置密码；成功后该用户所有旧会话失效 |
+| POST | `/account/password` | `{"old_password","new_password"}` | 登录态改密；成功后重签 Cookie，其它设备的旧会话失效 |
+| GET | `/verify-email?token=...` | — | 补验证链接（存量未验证账号）；一次性 |
+| POST | `/resend-verify` | 空 body | 给当前登录用户重发验证邮件 |
+
+注册/登录/发码均有限流：登录同账号+IP 连错 5 次锁定 10 分钟；验证码 10 分钟有效、错 5 次作废。
+
+## 判题接口
+
+### POST `/judge/{题号}`
+
+需要登录，且账号未被封禁、邮箱已验证。
+
+```json
+{ "code": "int main(){ ... }", "input": "可选，自定义输入" }
+```
+
+异步模式（默认）返回：
+
+```json
+{
+  "status": 0,
+  "verdict": "PENDING",
+  "state": "pending",
+  "submission_id": 123,
+  "reason": "已进入判题队列",
+  "stdout": "", "stderr": "", "time": 0, "memory": 0
+}
+```
+
+同步模式（`OJ_ASYNC_JUDGE=0`）返回最终结果，另含 `verdict / reason / stdout / stderr / time / memory`：
+
+```json
+{ "status": 0, "verdict": "AC", "reason": "答案正确", "stdout": "", "stderr": "", "time": 3, "memory": 1560 }
+```
+
+错误示例：
+
+| 场景 | HTTP | body |
+| --- | --- | --- |
+| 未登录 | 401 | `{"code":4001,"msg":"请先登录后再提交代码","data":null}` |
+| 账号被封禁 | 403 | `{"code":4003,"msg":"账号已被封禁，请联系管理员","data":null}` |
+| 邮箱未验证 | 403 | `{"code":4004,"msg":"请先完成邮箱验证后再提交代码","data":null}` |
+| 代码超过 64 KB | 200 | `{"status":-4,"verdict":"CE","reason":"提交的代码过长（上限 64KB）",...}` |
+| 题目不存在 | 200 | `{"status":-1,"verdict":"SE","reason":"题目 999 不存在",...}` |
+
+### GET `/submission/{id}/status`
+
+前端轮询用。`state=done` 时一并返回 stdout/stderr、耗时与内存：
+
+```json
+{
+  "state": "done",
+  "verdict": "WA",
+  "status": 1,
+  "reason": "答案错误：第 2 组测试用例未通过",
+  "stdout": "...", "stderr": "",
+  "time": 12, "memory": 2048
+}
+```
+
+## 管理端接口
+
+管理端全部要求 `user.role=1`，权限与封禁状态每次现查库（不信 JWT 快照）。
+未登录返回 401，非管理员返回 403。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/admin` | 管理首页 |
+| GET | `/admin/problems` | 题库列表 + 一致性自检 |
+| GET | `/admin/problems/new` | 新增题表单 |
+| POST | `/admin/problems/create` | 新增题（先写暂存区，失败回滚） |
+| GET | `/admin/problems/{题号}/edit` | 编辑题表单 |
+| POST | `/admin/problems/{题号}/update` | 保存编辑 |
+| POST | `/admin/problems/{题号}/offline` | 下线并归档到 `_deleted/` |
+| POST | `/admin/problems/{题号}/restore` | 从归档恢复 |
+| GET | `/admin/problems/{题号}/cases` | ACM 用例列表 |
+| POST | `/admin/problems/{题号}/cases/add` | 新增一组用例（≤64 KB，≤200 组） |
+| POST | `/admin/problems/{题号}/cases/{序号}/update` | 修改一组用例 |
+| POST | `/admin/problems/{题号}/cases/{序号}/delete` | 删除一组用例 |
+| POST | `/admin/problems/clean-orphans` | 归档"磁盘有、库里无"的孤儿目录 |
+| POST | `/admin/reload` | 重新加载题库（改完题目/模板后用） |
+| GET | `/admin/users?q=&status=&p=` | 用户列表（搜索、状态筛选、分页） |
+| POST | `/admin/users/{id}/role` | 调整角色（不能改自己、不能降最后一个管理员） |
+| POST | `/admin/users/{id}/status` | 封禁/解封（不能封自己、不能封最后一个管理员） |
+| POST | `/admin/users/{id}/kick` | 强制下线：递增 `token_version`，旧会话立即失效，账号不受影响 |
+| GET | `/admin/machines` | 判题机在线状态与负载 |
+| POST | `/admin/recovery` | 手动触发离线判题机恢复探测 |
+| GET | `/admin/metrics` | 运行指标页面 |
+| GET | `/admin/metrics.json` | 同一份指标的 JSON |
+| GET | `/admin/logs?action=&admin=&target=&date=&p=` | 审计日志筛选与分页 |
+
+`curl` 示例：
+
+```bash
+# 登录并保存 Cookie
+curl -s -c /tmp/oj.cookie -X POST http://127.0.0.1:8080/login \
+     -H 'Content-Type: application/json' \
+     -d '{"account":"alice","password":"Passw0rd123"}'
+
+# 异步提交，拿 submission_id
+curl -s -b /tmp/oj.cookie -X POST http://127.0.0.1:8080/judge/13 \
+     -H 'Content-Type: application/json' \
+     -d '{"code":"#include <iostream>\nint main(){std::cout<<1;}"}'
+
+# 轮询状态
+curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
+```
+
+## 判题机接口（内部）
+
+所有请求需带 `X-Judge-Token: <judge_token>`；两侧口令为空时不校验。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/hello` | 存活探测，返回 `{"status":0,...}` |
+| GET | `/ping` | 带 token 的探测；token 不匹配返回 401 |
+| POST | `/compile_and_run` | 编译并运行一次（函数式题） |
+| POST | `/compile_and_run_batch` | 编译一次、运行多组输入（ACM 题） |
+
+`/compile_and_run_batch` 请求：
+
+```json
+{ "code": "...", "inputs": ["1 2\n", "3 4\n"] }
+```
+
+响应：
+
+```json
+{
+  "status": 0,
+  "reason": "编译成功",
+  "results": [
+    {"status": 0, "reason": "运行成功", "stdout": "3\n", "stderr": "", "truncated": false},
+    {"status": 1, "reason": "答案错误", "stdout": "", "stderr": "", "truncated": false}
+  ]
+}
+```
+
+`status=-2` 表示判题机繁忙（并发已达上限），调度层会把该次提交记为 `SE`。
+
+## 业务错误码
+
+| code | HTTP | 含义 |
+| --- | --- | --- |
+| `0` | 200 | 成功 |
+| `1001` | 400 | 参数缺失/格式错误、用户名或密码不符合规则 |
+| `1002` | 400 | 用户名已被注册 |
+| `1003` | 401 | 用户名或密码错误 |
+| `1004` | 429 | 登录失败次数过多，稍后再试 |
+| `1005` | 403 | 账号已被封禁 |
+| `1006` | 400 | 邮箱已被注册 |
+| `1007` | 429 | 验证码发送太频繁（60 秒冷却） |
+| `1008` | 429 | 验证码发送量已达上限 |
+| `1009` | 400 | 验证码缺失、错误、过期或已使用 |
+| `4001` | 401 | 未登录 / 账号不存在 |
+| `4003` | 403 | 提交时账号已被封禁 |
+| `4004` | 403 | 邮箱未验证，禁止提交 |
+| `5000` | 500 | 服务器内部错误（数据库等） |
+| `5001` | 502 | 验证码邮件发送失败 |
