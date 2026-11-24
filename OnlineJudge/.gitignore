@@ -9,3 +9,6 @@ oj_server/conf/judge_token
 
 # 测试用编译产物
 test/queue_model_test
+
+# Markdown 渲染器单测产物（源码在 test/markdown_test.cc）
+**/test/markdown_test
