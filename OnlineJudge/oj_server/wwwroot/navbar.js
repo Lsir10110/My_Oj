@@ -66,6 +66,7 @@
         var label = null;
         if (path === '/' || path === '/index.html') label = '首页';
         else if (path.indexOf('/all_questions') === 0 || path.indexOf('/question/') === 0) label = '题库';
+        else if (path.indexOf('/forum') === 0) label = '论坛';
         else if (path.indexOf('/submission') === 0) label = '提交记录';
         else if (path.indexOf('/admin') === 0) label = '管理';
         if (!label) return;

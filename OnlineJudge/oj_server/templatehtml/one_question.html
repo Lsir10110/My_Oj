@@ -58,6 +58,7 @@
             <nav class="nav" aria-label="主导航">
                 <a class="nav-btn" href="/">首页</a>
                 <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/forum">论坛</a>
                 <a class="nav-btn" href="/submissions">提交记录</a>
             </nav>
             <a class="login" id="login_entry" href="/login.html">登录</a>
@@ -75,6 +76,7 @@
                     <span class="pill level" data-level="{{star}}">{{star}}</span>
                     <span>{{mode_text}}</span>
                     {{#tags}}<a class="tag" href="{{href}}">{{name}}</a>{{/tags}}
+                    <a class="tag" href="/forum/q/{{number}}">讨论区</a>
                 </div>
             </div>
             <span class="limits">时间 {{cpu_limit}}s · 内存 {{mem_limit}}KB</span>

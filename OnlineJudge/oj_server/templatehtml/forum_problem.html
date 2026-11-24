@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题目 {{number}} 讨论 · OnlineJudge</title>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/forum">论坛</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <main class="wrap">
+        <div class="crumb"><a href="/forum">论坛</a><span aria-hidden="true">/</span><span>题目讨论</span></div>
+
+        <section class="hero forum-hero">
+            <div>
+                <p class="eyebrow">FORUM / PROBLEM {{number}}</p>
+                <h1>题目 {{number}} · {{title}}</h1>
+                <p class="desc">围绕这道题的提问、思路与题解。题解需要先通过本题才能发布。</p>
+            </div>
+            <a class="btn" href="/question/{{number}}">查看题目</a>
+        </section>
+
+        <section class="board">
+            <form class="toolbar forum-toolbar" method="GET" action="/forum/q/{{number}}">
+                <div class="forum-tabs">
+                    <a class="{{kind_all_class}}" href="/forum/q/{{number}}?sort={{sort_value}}&kind=all">全部</a>
+                    <a class="{{kind_solution_class}}"
+                        href="/forum/q/{{number}}?sort={{sort_value}}&kind=solution">只看题解</a>
+                </div>
+                <div class="forum-tabs">
+                    <a class="{{sort_latest_class}}" href="/forum/q/{{number}}?sort=latest&kind={{kind_value}}">最新</a>
+                    <a class="{{sort_hot_class}}" href="/forum/q/{{number}}?sort=hot&kind={{kind_value}}">最热</a>
+                </div>
+            </form>
+
+            <div class="post-list">
+                {{#posts}}
+                <div class="post-row">
+                    <div class="post-main">
+                        <div class="post-heading">
+                            <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
+                            {{#pinned}}<span class="badge pin">置顶</span>{{/pinned}}
+                            {{#featured}}<span class="badge feat">精华</span>{{/featured}}
+                            {{#solution}}<span class="badge sol">题解</span>{{/solution}}
+                            {{#accepted}}<span class="badge ok">已解决</span>{{/accepted}}
+                        </div>
+                        <div class="post-sub">
+                            <span>{{author}}</span><span aria-hidden="true">·</span>
+                            <span>{{last_active_time}}</span>
+                        </div>
+                    </div>
+                    <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
+                </div>
+                {{/posts}}
+            </div>
+
+            {{#empty}}
+            <div class="empty"><strong>这道题还没有讨论</strong>
+                <p>卡住的时候，把你的思路和卡点写下来，通常比只贴代码更容易得到帮助。</p>
+            </div>
+            {{/empty}}
+
+            <div class="board-foot">
+                <span>共 {{total}} 个主题</span>
+                {{pager_html}}
+            </div>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 论坛</span>
+        <span>C++11 · GNU G++</span>
+    </footer>
+
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+    <script src="/pager.js"></script>
+</body>
+
+</html>

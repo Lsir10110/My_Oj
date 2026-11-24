@@ -7,6 +7,7 @@
 #include "oj_control.hpp"
 #include "user_control.hpp"
 #include "admin_control.hpp"
+#include "forum_control.hpp"
 using namespace httplib;
 using namespace ns_control;
 using namespace ns_user_control;
@@ -29,6 +30,8 @@ int main()
     ns_admin_control::AdminControl admin_ctrl(&user_ctrl,
                                               [&ctrl]() { return ctrl.ReloadQuestions(); },
                                               [&ctrl]() { return ctrl.MetricsJson(); });
+    // 论坛（F1 只读）：独立的 MySQL 连接，进程内随 main 生命周期存在
+    ns_forum_control::ForumControl forum_ctrl;
 
     // 异步判题默认开启（S12）：提交入队立刻返回，后台 worker 判完回填。
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
@@ -147,6 +150,57 @@ int main()
                                     "text/html;charset=utf-8");
                     return;
                 }
+                res.set_content(html, "text/html;charset=utf-8"); });
+
+    // ---------------- 论坛路由（F1 只读） ----------------
+    svr.Get("/forum", [&forum_ctrl](const Request &req, Response &res)
+            {
+                std::string html;
+                int code = 500;
+                forum_ctrl.Index(&html, &code);
+                res.status = code;
+                if (html.empty())
+                    html = "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+                res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get(R"(/forum/b/([A-Za-z0-9-]+))", [&forum_ctrl](const Request &req, Response &res)
+            {
+                std::string html;
+                int code = 500;
+                const std::string sort = req.has_param("sort") ? req.get_param_value("sort") : "";
+                const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+                forum_ctrl.BoardPage(req.matches[1], page, sort, &html, &code);
+                res.status = code;
+                if (html.empty())
+                    html = (code == 404) ? "<h2>404</h2><p>版块不存在。</p>"
+                                         : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+                res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get(R"(/forum/q/(\d+))", [&forum_ctrl](const Request &req, Response &res)
+            {
+                std::string html;
+                int code = 500;
+                const std::string sort = req.has_param("sort") ? req.get_param_value("sort") : "";
+                const std::string kind = req.has_param("kind") ? req.get_param_value("kind") : "";
+                const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+                forum_ctrl.ProblemPage(req.matches[1], page, sort, kind, &html, &code);
+                res.status = code;
+                if (html.empty())
+                    html = (code == 404) ? "<h2>404</h2><p>这道题不存在或已下线。</p>"
+                                         : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+                res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get(R"(/forum/p/(\d+))", [&forum_ctrl](const Request &req, Response &res)
+            {
+                std::string html;
+                int code = 500;
+                const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+                forum_ctrl.PostPage((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
+                                    page, &html, &code);
+                res.status = code;
+                if (html.empty())
+                    html = (code == 404) ? "<h2>404</h2><p>主题不存在或已隐藏。</p>"
+                                         : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
                 res.set_content(html, "text/html;charset=utf-8"); });
 
     // ---------------- 用户系统路由 ----------------

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{title}} · 论坛 · OnlineJudge</title>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/forum">论坛</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <main class="wrap">
+        <div class="crumb">
+            <a href="/forum">论坛</a><span aria-hidden="true">/</span>
+            {{#board_ctx}}<a href="/forum/b/{{slug}}">{{name}}</a>{{/board_ctx}}
+            {{#question_ctx}}<a href="/forum/q/{{number}}">题目 #{{number}}</a>{{/question_ctx}}
+            <span aria-hidden="true">/</span><span>主题</span>
+        </div>
+
+        <article class="board forum-post">
+            <header class="forum-post-head">
+                <div class="post-heading">
+                    <h1>{{title}}</h1>
+                    {{#badge_pinned}}<span class="badge pin">置顶</span>{{/badge_pinned}}
+                    {{#badge_featured}}<span class="badge feat">精华</span>{{/badge_featured}}
+                    {{#badge_solution}}<span class="badge sol">题解</span>{{/badge_solution}}
+                </div>
+                <div class="post-meta">
+                    <span>{{author}}</span><span aria-hidden="true">·</span>
+                    <span>{{create_time}}</span><span aria-hidden="true">·</span>
+                    <span>{{reply_count}} 回复</span><span aria-hidden="true">·</span>
+                    <span>{{like_count}} 赞</span><span aria-hidden="true">·</span>
+                    <span>{{view_count}} 浏览</span>
+                </div>
+                {{#question_ctx}}
+                <p class="forum-context">题目：<a href="/question/{{number}}">{{question_title}}</a></p>
+                {{/question_ctx}}
+            </header>
+            <div class="copy md forum-body">{{body_html}}</div>
+        </article>
+
+        <section class="board forum-replies">
+            <div class="panel-head">
+                <h2>回复</h2>
+                <span class="count">共 {{reply_total}} 条</span>
+            </div>
+
+            {{#replies}}
+            <div class="reply-item">
+                <div class="reply-head">
+                    <span class="tile" aria-hidden="true">{{floor}}</span>
+                    <strong>{{author}}</strong>
+                    <span class="reply-time">{{create_time}}</span>
+                    {{#accepted}}<span class="badge ok">已采纳</span>{{/accepted}}
+                    <span class="reply-likes">{{like_count}} 赞</span>
+                </div>
+                <div class="reply-body md">{{body_html}}</div>
+            </div>
+            {{/replies}}
+
+            {{#no_replies}}
+            <div class="empty"><strong>还没有回复</strong>
+                <p>成为第一个回复的人。</p>
+            </div>
+            {{/no_replies}}
+
+            <div class="board-foot">
+                <span>共 {{reply_total}} 条回复</span>
+                {{pager_html}}
+            </div>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 论坛</span>
+        <span>C++11 · GNU G++</span>
+    </footer>
+
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+    <script src="/pager.js"></script>
+</body>
+
+</html>

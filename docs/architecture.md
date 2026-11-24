@@ -156,8 +156,17 @@ oj_server/questions/
 | `problem` | `number`(唯一)、`title`、`star`(难度)、`time_limit`、`mem_limit`、`mode`(func/acm)、`status`、`tags` | 题目元数据 |
 | `admin_log` | `admin_id`、`admin_name`、`action`、`target`、`detail`、`ip`、`create_time` | 管理操作审计 |
 | `email_token` | `email`、`token_hash`、`purpose`、`used`、`expires_at`、`attempts`、`ip` | 只存哈希；注册/重置/补验证三种用途 |
+| `forum_board` | `slug`(唯一)、`name`、`min_role`、`sort_order`、`status` | 论坛版块；种子为公告/求助/闲聊 |
+| `forum_post` | `board_id`(0 表示题目讨论)、`question_number`、`kind`(0 讨论/1 题解)、`title`、`body`、`author_id`、`status`、`reply_count`、`like_count`、`accepted_reply_id` | 主题与题解同表；计数冗余在行上 |
+| `forum_reply` | `post_id`、`author_id`、`body`、`status`、`like_count` | 回复，按 `post_id` 分页 |
+| `forum_like` | `user_id`、`target_type`、`target_id`、`UNIQUE(user_id,target_type,target_id)` | 点赞幂等 |
+| `forum_report` | `target_type`、`target_id`、`reporter_id`、`reason`、`status`、`handler_id` | 举报与处理记录 |
 
-升级脚本在 `dp/` 下按编号排列，`001` 建库建账号，`002–012` 为增量。
+升级脚本在 `dp/` 下按编号排列，`001` 建库建账号，`002–013` 为增量。
+
+论坛（F1）目前是只读模块：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、
+帖子详情与回复列表；`forum_control.hpp` 负责 slug/题号校验、页码夹取与 404/500；
+`forum_view.hpp` 复用 `markdown.hpp` 渲染帖子正文。写接口、点赞、采纳与举报在后续阶段接入。
 
 ## 8. 一致性与会话
 

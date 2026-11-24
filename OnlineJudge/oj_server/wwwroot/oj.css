@@ -737,3 +737,65 @@ a.tag:hover { background: #e4dcff; color: #3f2f8f; }
     margin-top: 10px; padding: 14px 16px; border: 1px dashed var(--oj-line);
     border-radius: 8px; background: #fbfbfe; max-height: 420px; overflow: auto;
 }
+
+/* ---------- 论坛（F1 只读） ---------- */
+.forum-hero { min-height: 0; padding: 26px 30px; align-items: center; }
+.forum-hero h1 { font-size: clamp(24px, 3vw, 32px); }
+.forum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.forum-board-card {
+    display: flex; flex-direction: column; gap: 6px; padding: 18px 20px;
+    background: var(--oj-surface); border: 1px solid var(--oj-line); border-radius: 14px;
+    color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s;
+}
+.forum-board-card:hover { border-color: #c9bdf5; box-shadow: 0 6px 18px #26254c0d; }
+.forum-board-card h3 { margin: 0; font-size: 16px; letter-spacing: -.01em; }
+.forum-board-card p { margin: 0; color: var(--oj-muted); font-size: 13px; line-height: 1.65; min-height: 42px; }
+.forum-board-meta { margin-top: 8px; color: var(--oj-muted); font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+
+.forum-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--oj-line); margin: 0; }
+.forum-tabs { display: flex; gap: 6px; }
+.forum-tab { padding: 6px 12px; border-radius: 8px; color: var(--oj-muted); font-size: 13px; font-weight: 650; text-decoration: none; }
+.forum-tab:hover { background: #f4f2fb; color: var(--oj-accent); }
+.forum-tab.active { background: var(--oj-soft); color: var(--oj-accent); }
+.forum-toolbar .count { margin-left: auto; }
+
+.post-list { display: block; }
+.post-row { display: flex; gap: 14px; align-items: center; padding: 14px 18px; }
+.post-row + .post-row { border-top: 1px solid #edf0f6; }
+.post-row:hover { background: #faf9ff; }
+.post-main { min-width: 0; flex: 1; }
+.post-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.post-title { font-weight: 650; font-size: 14px; color: var(--oj-ink); text-decoration: none; }
+.post-title:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
+.post-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 5px; color: var(--oj-muted); font-size: 12px; }
+.post-sub a { color: var(--oj-muted); text-decoration: none; }
+.post-sub a:hover { color: var(--oj-accent); }
+.post-stats { display: flex; gap: 12px; color: var(--oj-muted); font-size: 12px; white-space: nowrap; }
+
+.badge { display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: 5px; font-size: 11px; font-weight: 700; }
+.badge.pin { background: #fff4db; color: #8a5a00; }
+.badge.feat { background: var(--oj-soft); color: var(--oj-accent); }
+.badge.sol, .badge.ok { background: #e8f7ee; color: var(--oj-good); }
+
+.forum-post { padding: 0; }
+.forum-post-head { padding: 24px 28px 16px; border-bottom: 1px solid var(--oj-line); }
+.forum-post-head h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.02em; }
+.forum-post-head .post-heading { margin-bottom: 8px; }
+.forum-post-head .post-meta { color: var(--oj-muted); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.forum-context { margin: 10px 0 0; font-size: 12.5px; color: var(--oj-muted); }
+.forum-body { padding: 20px 28px 26px; }
+
+.forum-replies { margin-top: 16px; }
+.reply-item { padding: 16px 20px; }
+.reply-item + .reply-item { border-top: 1px solid #edf0f6; }
+.reply-head { display: flex; align-items: center; gap: 9px; color: var(--oj-muted); font-size: 12.5px; }
+.reply-head strong { color: var(--oj-ink); font-size: 13px; }
+.reply-head .tile { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--oj-soft); color: var(--oj-accent); font: 12px var(--oj-mono); }
+.reply-time { color: var(--oj-muted); }
+.reply-likes { margin-left: auto; }
+.reply-body { margin-top: 10px; font-size: 14px; }
+
+@media (max-width: 640px) {
+    .post-stats { display: none; }
+    .forum-post-head, .forum-body { padding-left: 18px; padding-right: 18px; }
+}

@@ -152,6 +152,20 @@ curl -s -b /tmp/oj.cookie -X POST http://127.0.0.1:8080/judge/13 \
 curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 ```
 
+## 论坛接口
+
+论坛页面同样由服务端渲染 HTML，未登录可读；写接口在后续阶段接入。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/forum` | 论坛首页：版块列表、最新讨论、热门讨论 |
+| `GET` | `/forum/b/{slug}?sort=latest\|hot&p={page}` | 版块主题列表；`slug` 只允许小写字母、数字、短横线 |
+| `GET` | `/forum/q/{number}?kind=all\|solution&sort=latest\|hot&p={page}` | 题目讨论区；`kind=solution` 只看题解 |
+| `GET` | `/forum/p/{id}?p={page}` | 帖子详情与回复分页 |
+
+版块、题目或帖子不存在返回 `404`；数据库或模板异常返回 `500`。页码越界会夹到最后一页，
+`p<=0` 按第 1 页处理。
+
 ## 判题机接口（内部）
 
 所有请求需带 `X-Judge-Token: <judge_token>`；两侧口令为空时不校验。

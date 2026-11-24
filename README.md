@@ -19,6 +19,7 @@
 | 用户 | 用户名 + 邮箱（6 位验证码）注册；用户名或邮箱登录；忘记密码；登录态改密；PBKDF2 密码哈希；JWT 会话，改密/重置/强制下线后旧会话立即失效 |
 | 提交 | 异步判题（默认）与同步判题可切换；列表页筛选分页；详情页展示代码、输出、耗时、内存、失败原因与截断提示 |
 | 管理端 | 题库一致性自检、题目新增/编辑（题面 Markdown 预览）/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、判题机探活与恢复 |
+| 论坛 | 版块（站务公告 / 提问求助 / 闲聊灌水）与每道题的讨论区；最新/最热排序、只看题解筛选、服务端分页；帖子详情 Markdown 渲染（代码块、加粗、链接）与回复楼层 |
 | 沙箱 | 独立系统用户身份、`RLIMIT_CPU/AS/FSIZE`、关闭继承 fd、`umask`、`NO_NEW_PRIVS`、Landlock 文件系统白名单 |
 | 运维 | 多判题机最小负载调度、故障摘除与自动恢复、共享 token 鉴权、systemd 加固单元、指标 JSON |
 
@@ -59,7 +60,8 @@ MyOnlineJudge/
 ├── README.md                    本文件
 ├── docs/
 │   ├── architecture.md          架构、判题链路、沙箱、数据模型
-│   └── api.md                   HTTP 接口与错误码
+│   ├── api.md                   HTTP 接口与错误码
+│   └── forum-design.md          论坛设计：边界、数据模型、分阶段计划
 ├── OnlineJudge/
 │   ├── comm/                    公共模块（Log / Util / Crypto / Jwt / JudgeToken / httplib）
 │   ├── compile_server/          编译运行服务
@@ -84,6 +86,9 @@ MyOnlineJudge/
 │   │   ├── admin_control.hpp    管理端
 │   │   ├── admin_model.hpp      题库一致性自检与用例管理
 │   │   ├── admin_log_model.hpp  审计日志
+│   │   ├── forum_model.hpp      论坛数据访问（版块/帖子/回复）
+│   │   ├── forum_control.hpp    论坛只读编排与分页
+│   │   ├── forum_view.hpp       论坛页面渲染
 │   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
 │   │   ├── templatehtml/        服务端模板
 │   │   ├── wwwroot/             静态页面、样式与本地 ACE/jQuery
@@ -127,8 +132,8 @@ cd OnlineJudge
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < dp/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–012）
-for f in dp/00[2-9]_*.sql dp/01[0-2]_*.sql; do
+# 其余升级脚本按编号顺序执行（002–013）
+for f in dp/00[2-9]_*.sql dp/01[0-3]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
 ```
@@ -280,6 +285,7 @@ sudo systemctl enable --now compile_server@8082   # 实例名即端口
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 `backend=log` |
 | `account_regression.sh` | 32 | 找回密码与改密：防枚举、冷却、重置、旧会话失效、改密换发 Cookie；需要 `backend=log` |
+| `forum_regression.sh` | 31 | 论坛只读：首页/版块/题目讨论/帖子详情、空状态、筛选排序、分页夹取、XSS 转义、导航入口 |
 | `queue_model_test` | 8 | 提交队列数据层单测，编译方式见脚本注释 |
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
 
