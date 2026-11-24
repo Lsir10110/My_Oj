@@ -57,14 +57,7 @@
             <form class="filterbar" method="GET" action="/admin/logs">
                 <div class="field-row">
                     <span class="label">动作</span>
-                    <input name="action" type="text" list="action-list" value="{{f_action}}" placeholder="例如 offline">
-                    <datalist id="action-list">
-                        <option value="create"></option><option value="update"></option>
-                        <option value="offline"></option><option value="restore"></option>
-                        <option value="case_add"></option><option value="case_update"></option>
-                        <option value="case_delete"></option><option value="user_role"></option>
-                        <option value="user_status"></option><option value="recovery"></option>
-                    </datalist>
+                    <select name="action">{{action_options}}</select>
                 </div>
                 <div class="field-row">
                     <span class="label">管理员</span>
@@ -125,11 +118,7 @@
 
             <div class="board-foot">
                 <span>第 {{page}} / {{max_page}} 页 · 共 {{total}} 条</span>
-                <span class="pager">
-                    {{#has_prev}}<a href="/admin/logs?p={{prev_page}}{{query_suffix}}">← 上一页</a>{{/has_prev}}
-                    <span class="cur">{{page}}</span>
-                    {{#has_next}}<a href="/admin/logs?p={{next_page}}{{query_suffix}}">下一页 →</a>{{/has_next}}
-                </span>
+                {{pager_html}}
             </div>
         </section>
     </main>
@@ -141,6 +130,7 @@
 
     <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
+    <script src="/pager.js"></script>
 </body>
 
 </html>

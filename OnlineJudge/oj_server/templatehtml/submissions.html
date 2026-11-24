@@ -23,10 +23,6 @@
         .cverdict { width: 120px; } .climit { width: 160px; } .ctime { width: 170px; }
         .idlink { font-family: var(--oj-mono); font-weight: 650; }
         .idlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
-        .pager { display: inline-flex; align-items: center; gap: 10px; }
-        .pager .cur { font: 700 12.5px var(--oj-mono); color: var(--oj-accent); }
-        .pager a { color: var(--oj-accent); font-size: 12.5px; }
-        .pager a:hover { text-decoration: underline; text-underline-offset: 3px; }
         @media (max-width: 900px) { .scroll-note { display: block; } }
     </style>
     <link rel="stylesheet" href="/oj.css">
@@ -136,11 +132,7 @@
 
             <div class="board-foot">
                 <span role="status" aria-live="polite">第 {{page}} / {{max_page}} 页 · 共 {{total}} 条</span>
-                <span class="pager">
-                    {{#has_prev}}<a href="/submissions?p={{prev_page}}&verdict={{verdict_value}}&q={{keyword}}">← 上一页</a>{{/has_prev}}
-                    <span class="cur">{{page}}</span>
-                    {{#has_next}}<a href="/submissions?p={{next_page}}&verdict={{verdict_value}}&q={{keyword}}">下一页 →</a>{{/has_next}}
-                </span>
+                {{pager_html}}
             </div>
         </section>
     </main>
@@ -152,6 +144,7 @@
 
     <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
+    <script src="/pager.js"></script>
     <script>
         // 服务端已经按结论过滤，这里只负责把下拉框回填成当前值
         (function () {

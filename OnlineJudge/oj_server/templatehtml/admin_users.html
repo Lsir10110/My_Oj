@@ -131,11 +131,7 @@
 
             <div class="board-foot">
                 <span>第 {{page}} / {{max_page}} 页 · 共 {{total}} 个用户</span>
-                <span class="pager">
-                    {{#has_prev}}<a href="/admin/users?q={{keyword}}&status={{status_value}}&p={{prev_page}}">← 上一页</a>{{/has_prev}}
-                    <span class="cur">{{page}}</span>
-                    {{#has_next}}<a href="/admin/users?q={{keyword}}&status={{status_value}}&p={{next_page}}">下一页 →</a>{{/has_next}}
-                </span>
+                {{pager_html}}
             </div>
         </section>
     </main>
@@ -147,6 +143,7 @@
 
     <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
+    <script src="/pager.js"></script>
 </body>
 
 </html>

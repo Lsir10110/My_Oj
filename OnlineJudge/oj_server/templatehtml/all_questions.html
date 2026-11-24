@@ -13,8 +13,6 @@
         .morecol { width: 50px; }
         .tagcol { width: 220px; }
         .tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-        .pager { display: inline-flex; gap: 12px; }
-        .pager a { color: var(--oj-accent); }
         .qlink { font-weight: 650; }
         .qlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
         .go { color: #8b8ea6; text-align: center; }
@@ -130,10 +128,7 @@
 
                 <div class="board-foot">
                     <span id="result" role="status" aria-live="polite">第 {{page}} / {{max_page}} 页</span>
-                    <span class="pager">
-                        {{#has_prev}}<a href="/all_questions?p={{prev_page}}{{query_suffix}}">上一页</a>{{/has_prev}}
-                        {{#has_next}}<a href="/all_questions?p={{next_page}}{{query_suffix}}">下一页</a>{{/has_next}}
-                    </span>
+                    {{pager_html}}
                 </div>
             </div>
         </section>
@@ -146,6 +141,7 @@
 
     <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
+    <script src="/pager.js"></script>
     <script>
         (function () {
             // 筛选和分页都在服务端完成（URL 里带 q/star/tag/p），这里只保留两件交互：

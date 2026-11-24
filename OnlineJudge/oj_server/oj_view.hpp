@@ -83,6 +83,94 @@ namespace ns_view
         ~View()
         {
         }
+
+        // P12：统一的右下角分页控件。
+        // path 形如 "/all_questions"，params 是已经 URL 编码好的过滤条件（"q=..&star=..&"，
+        // 没有条件就是空串）。页码越界一律夹到 [1, max_page]，前端输入框再由 pager.js
+        // 做一次夹取，保证不会跳到不存在的页。
+        static std::string PagerHtml(const std::string &path, const std::string &params,
+                                     int page, int max_page)
+        {
+            if (max_page < 1)
+                max_page = 1;
+            if (page < 1)
+                page = 1;
+            if (page > max_page)
+                page = max_page;
+            // 只有一页时不渲染整套翻页控件，避免一排禁用按钮和无效的页码输入
+            if (max_page <= 1)
+                return "";
+            const std::string base = HtmlEscape(path + "?" + params);
+            std::string out;
+            out += "<nav class=\"pager\" aria-label=\"分页\">";
+
+            if (page > 1)
+            {
+                out += "<a class=\"pg-edge\" href=\"" + base + "p=1\">首页</a>";
+                out += "<a class=\"pg-step\" href=\"" + base + "p=" + std::to_string(page - 1) + "\">上一页</a>";
+            }
+            else
+            {
+                out += "<span class=\"pg-edge disabled\" aria-disabled=\"true\">首页</span>";
+                out += "<span class=\"pg-step disabled\" aria-disabled=\"true\">上一页</span>";
+            }
+
+            out += "<form class=\"pg-jump\" data-base=\"" + base + "\" data-max=\"" +
+                   std::to_string(max_page) + "\">";
+            out += "<span class=\"pg-label\">第</span>";
+            out += "<input class=\"pg-input\" type=\"number\" inputmode=\"numeric\" min=\"1\" max=\"" +
+                   std::to_string(max_page) + "\" value=\"" + std::to_string(page) +
+                   "\" aria-label=\"跳转到页码\">";
+            out += "<span class=\"pg-label\">/ " + std::to_string(max_page) + " 页</span>";
+            out += "<button class=\"pg-go\" type=\"submit\">跳转</button>";
+            out += "</form>";
+
+            if (page < max_page)
+            {
+                out += "<a class=\"pg-step\" href=\"" + base + "p=" + std::to_string(page + 1) + "\">下一页</a>";
+                out += "<a class=\"pg-edge\" href=\"" + base + "p=" + std::to_string(max_page) + "\">尾页</a>";
+            }
+            else
+            {
+                out += "<span class=\"pg-step disabled\" aria-disabled=\"true\">下一页</span>";
+                out += "<span class=\"pg-edge disabled\" aria-disabled=\"true\">尾页</span>";
+            }
+            out += "</nav>";
+            return out;
+        }
+
+        // 审计日志的"动作"下拉：固定动作 + 全部；历史/未知动作也保留成一项，
+        // 避免筛选后下拉框里显示不出当前条件。
+        static std::string ActionOptions(const std::string &current)
+        {
+            static const char *actions[] = {
+                "create", "update", "offline", "restore",
+                "case_add", "case_update", "case_delete",
+                "user_role", "user_status", "user_kick",
+                "recovery", "clean_orphans"};
+            const int n = static_cast<int>(sizeof(actions) / sizeof(actions[0]));
+            bool known = current.empty();
+            for (int i = 0; i < n; ++i)
+                if (current == actions[i])
+                    known = true;
+
+            std::string out = "<option value=\"\"";
+            if (current.empty())
+                out += " selected";
+            out += ">全部动作</option>";
+            for (int i = 0; i < n; ++i)
+            {
+                std::string a = actions[i];
+                out += "<option value=\"" + a + "\"";
+                if (current == a)
+                    out += " selected";
+                out += ">" + a + "</option>";
+            }
+            if (!known)
+                out += "<option value=\"" + HtmlEscape(current) + "\" selected>" +
+                       HtmlEscape(current) + "（当前条件）</option>";
+            return out;
+        }
         // N5：题库页改成服务端筛选 + 分页，所以这里要把"当前筛选条件"回填到表单，
         // 并且翻页链接必须带上同样的条件（query_suffix），否则翻到第 2 页就变回全量了。
         void AllExpandHtml(const std::vector<Question> &rows,
@@ -97,18 +185,14 @@ namespace ns_view
             root.SetValue("max_page", std::to_string(max_page));
             root.SetValue("keyword", HtmlEscape(keyword));
 
-            std::string suffix;
+            std::string params;
             if (!keyword.empty())
-                suffix += "&q=" + UrlEncode(keyword);
+                params += "q=" + UrlEncode(keyword) + "&";
             if (!star.empty())
-                suffix += "&star=" + UrlEncode(star);
+                params += "star=" + UrlEncode(star) + "&";
             if (!tag.empty())
-                suffix += "&tag=" + UrlEncode(tag);
-            root.SetValue("query_suffix", suffix);
-            if (page > 1)
-                root.AddSectionDictionary("has_prev")->SetValue("prev_page", std::to_string(page - 1));
-            if (page < max_page)
-                root.AddSectionDictionary("has_next")->SetValue("next_page", std::to_string(page + 1));
+                params += "tag=" + UrlEncode(tag) + "&";
+            root.SetValue("pager_html", PagerHtml("/all_questions", params, page, max_page));
 
             // 难度下拉的选中项：ctemplate 没法定向设置 <option selected>，只能每种状态一个正向 section
             root.AddSectionDictionary(star == "简单" ? "sel_easy"
@@ -170,12 +254,12 @@ namespace ns_view
             root.SetValue("total", std::to_string(total));
             root.SetValue("page", std::to_string(page));
             root.SetValue("max_page", std::to_string(max_page > 0 ? max_page : 1));
-            root.SetValue("prev_page", std::to_string(page > 1 ? page - 1 : 1));
-            root.SetValue("next_page", std::to_string(page < max_page ? page + 1 : (max_page > 0 ? max_page : 1)));
-            if (page > 1)
-                root.AddSectionDictionary("has_prev");
-            if (page < max_page)
-                root.AddSectionDictionary("has_next");
+            std::string params;
+            if (!verdict_filter.empty())
+                params += "verdict=" + UrlEncode(verdict_filter) + "&";
+            if (!keyword.empty())
+                params += "q=" + UrlEncode(keyword) + "&";
+            root.SetValue("pager_html", PagerHtml("/submissions", params, page, max_page));
             for (auto &r : rows)
             {
                 ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("submission_list");
@@ -287,12 +371,12 @@ namespace ns_view
             root.SetValue("total", std::to_string(total));
             root.SetValue("page", std::to_string(page));
             root.SetValue("max_page", std::to_string(max_page));
-            root.SetValue("prev_page", std::to_string(page > 1 ? page - 1 : 1));
-            root.SetValue("next_page", std::to_string(page < max_page ? page + 1 : max_page));
-            if (page > 1)
-                root.AddSectionDictionary("has_prev");
-            if (page < max_page)
-                root.AddSectionDictionary("has_next");
+            std::string params;
+            if (!keyword.empty())
+                params += "q=" + UrlEncode(keyword) + "&";
+            if (status_filter >= 0)
+                params += "status=" + std::to_string(status_filter) + "&";
+            root.SetValue("pager_html", PagerHtml("/admin/users", params, page, max_page));
             // 状态筛选：下拉框用 section 标出当前选中项（ctemplate 没法定向设置 option）
             root.SetValue("status_value", std::to_string(status_filter));
             root.SetValue("status_label", status_filter == 0 ? "只看正常" : (status_filter == 1 ? "只看已封禁" : "全部状态"));
@@ -408,24 +492,19 @@ namespace ns_view
             root.SetValue("page", std::to_string(page));
             root.SetValue("max_page", std::to_string(max_page));
             // 翻页链接要把当前过滤条件一起带上，否则"第 2 页"会跳回全量
-            std::string qs;
+            std::string params;
             if (!q.action.empty())
-                qs += "&action=" + UrlEncode(q.action);
+                params += "action=" + UrlEncode(q.action) + "&";
             if (!q.admin_name.empty())
-                qs += "&admin=" + UrlEncode(q.admin_name);
+                params += "admin=" + UrlEncode(q.admin_name) + "&";
             if (!q.target.empty())
-                qs += "&target=" + UrlEncode(q.target);
+                params += "target=" + UrlEncode(q.target) + "&";
             if (!q.from_date.empty())
-                qs += "&from=" + UrlEncode(q.from_date);
+                params += "from=" + UrlEncode(q.from_date) + "&";
             if (!q.to_date.empty())
-                qs += "&to=" + UrlEncode(q.to_date);
-            root.SetValue("query_suffix", qs);
-            root.SetValue("prev_page", std::to_string(page > 1 ? page - 1 : 1));
-            root.SetValue("next_page", std::to_string(page < max_page ? page + 1 : max_page));
-            if (page > 1)
-                root.AddSectionDictionary("has_prev");
-            if (page < max_page)
-                root.AddSectionDictionary("has_next");
+                params += "to=" + UrlEncode(q.to_date) + "&";
+            root.SetValue("pager_html", PagerHtml("/admin/logs", params, page, max_page));
+            root.SetValue("action_options", ActionOptions(q.action));
             for (const auto &e : rows)
             {
                 ctemplate::TemplateDictionary *d = root.AddSectionDictionary("logs");

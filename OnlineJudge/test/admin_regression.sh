@@ -637,7 +637,8 @@ if [ -n "$cnt" ] && [ "$cnt" -gt 0 ] 2>/dev/null; then
 else
     bad "按动作筛选结果异常（cnt=${cnt:-空}）"
 fi
-case "$logf" in *"user_role"*"user_role"*) bad "按动作筛选没生效（日志里混进了别的动作）";; *) ok "按动作筛选没混入其他动作";; esac
+tbody=$(printf '%s' "$logf" | sed -n '/<tbody>/,/<\/tbody>/p')
+case "$tbody" in *"user_role"*) bad "按动作筛选没生效（日志里混进了别的动作）";; *) ok "按动作筛选没混入其他动作";; esac
 
 logf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs?from=2099-01-01")
 case "$logf" in *"共 0 条"*) ok "起始日期过滤生效（未来日期 = 0 条）";; *) bad "日期过滤没有生效";; esac
