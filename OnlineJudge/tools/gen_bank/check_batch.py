@@ -4,6 +4,7 @@
 用法：python3 tools/gen_bank/check_batch.py tools/gen_bank/batch_01.py
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -82,12 +83,27 @@ def check_one(i, prob):
     if prob["mem_limit"] != 30000:
         errs.append("mem_limit 固定 30000")
     desc = prob["desc"]
-    for section in ("输入格式:", "输出格式:", "示例:"):
+    for section in ("## 输入格式", "## 输出格式"):
         if section not in desc:
             errs.append("desc 缺少「%s」段" % section)
-    for bad in ("<div", "<p>", "```", "**"):
+    if not re.search(r"^## (示例|样例)", desc, re.M):
+        errs.append("desc 缺少「## 示例」段")
+    if "```input" not in desc or "```output" not in desc:
+        errs.append("示例要用 ```input / ```output 围栏")
+    for bad in ("<div", "<p>", "<script", "**"):
         if bad in desc:
-            errs.append("desc 里不要出现 Markdown/HTML：%s" % bad)
+            errs.append("desc 里不要出现 HTML/加粗标记：%s" % bad)
+    # 围栏里的第一组样例必须与 sample_in / sample_out 一致，防止两处各写一份后漂移
+    if not errs:
+        m_in = re.search(r"^```input[ \t]*\n(.*?)^```", desc, re.S | re.M)
+        m_out = re.search(r"^```output[ \t]*\n(.*?)^```", desc, re.S | re.M)
+        if not m_in or not m_out:
+            errs.append("找不到完整的 ```input / ```output 围栏")
+        else:
+            if norm(m_in.group(1)) != norm(prob["sample_in"]):
+                errs.append("```input 的内容与 sample_in 不一致")
+            if norm(m_out.group(1)) != norm(prob["sample_out"]):
+                errs.append("```output 的内容与 sample_out 不一致")
     cases = prob["cases"]
     if not isinstance(cases, list) or not (3 <= len(cases) <= 6):
         errs.append("cases 需要 3~6 组")
