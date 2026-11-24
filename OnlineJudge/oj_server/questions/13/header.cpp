@@ -1,11 +1,8 @@
-#include <iostream>
+#include <bits/stdc++.h>
 using namespace std;
 
 int main()
 {
-    // ACM 模式：读标准输入、写标准输出，不需要写 Solution 类
-    long long a = 0, b = 0;
-    cin >> a >> b;
-    cout << a + b << endl;
+    // ACM 模式：从标准输入读、向标准输出写，直接在这里写完整程序
     return 0;
 }
