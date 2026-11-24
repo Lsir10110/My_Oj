@@ -9,6 +9,7 @@
 #include "../comm/Log.hpp"
 #include "../comm/Util.hpp"
 #include "problem_model.hpp"
+#include "markdown.hpp"
 namespace ns_model
 {
     using namespace ns_util;
@@ -21,6 +22,8 @@ namespace ns_model
         int cpu_limit;
         int mem_limit;
         std::string desc;
+        // K2：题面渲染好的 HTML（Markdown 子集，服务端渲染一次、随题库缓存）
+        std::string desc_html;
         std::string hander;
         std::string tail;
         // 判题模式：func（函数式，默认，尾部拼 tail.cpp 里的测试）/ acm（程序式，读 stdin、比标准输出）
@@ -68,6 +71,7 @@ namespace ns_model
                 // 但要把日志打出来，管理端 P3 的一致性自检也会标红。
                 if (!FileUtil::ReadFile(path + "desc.txt", &(q.desc), true))
                     LOG(WARNING) << "题面缺失: " << path << "desc.txt\n";
+                q.desc_html = ns_markdown::Renderer::ToHtml(q.desc);
                 if (!FileUtil::ReadFile(path + "header.cpp", &(q.hander), true))
                     LOG(WARNING) << "模板 header 缺失: " << path << "header.cpp\n";
                 // 只有函数式判题才拼 tail；ACM 题没有 tail.cpp 是正常的，不该刷警告

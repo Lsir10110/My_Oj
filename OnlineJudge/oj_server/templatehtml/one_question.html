@@ -16,7 +16,6 @@
         .hero .limits { margin-left: auto; color: var(--oj-muted); font: 12.5px var(--oj-mono); white-space: nowrap; }
         .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 16px; margin-top: 16px; align-items: start; }
         .copy { padding: 16px 18px; line-height: 1.85; }
-        .copy pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 
         /* 编辑器：宽高都固定，不提供拖动 */
         .editor-shell { padding: 12px; }
@@ -86,7 +85,7 @@
                 <div class="card-top">
                     <h2>题目描述</h2>
                 </div>
-                <div class="copy"><pre>{{desc}}</pre></div>
+                <div class="copy md">{{desc_html}}</div>
             </section>
 
             <section class="card">

@@ -682,7 +682,7 @@ namespace ns_view
             root.SetValue("number", q.number);
             root.SetValue("title", q.title);
             root.SetValue("star", q.star);
-            root.SetValue("desc", q.desc);
+            root.SetValue("desc_html", q.desc_html);
             root.SetValue("pre_code", q.hander);
             root.SetValue("cpu_limit", std::to_string(q.cpu_limit));
             root.SetValue("mem_limit", std::to_string(q.mem_limit));

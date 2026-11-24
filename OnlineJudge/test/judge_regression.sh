@@ -521,6 +521,15 @@ check "ACM 运行超时"   13 "$TMPD/acm_tle.json" TLE 152
 check "ACM 退出码 1"   13 "$TMPD/acm_exit1.json" RE 1
 check "ACM 行尾空白"   13 "$TMPD/acm_ws.json"  AC 0
 
+# K2：题面走 Markdown 渲染（第 14 题含 "<=" 文本，可顺带验证转义）
+md_page=$(curl -s "$OJ/question/14")
+echo "$md_page" | grep -q 'class="copy md"' && ok "题面用 Markdown 容器渲染" \
+    || bad "题面没有 Markdown 容器"
+echo "$md_page" | grep -q '<p>给定一个长度为 n 的整数数组' && ok "题面段落被渲染成 <p>" \
+    || bad "题面段落没有渲染成 <p>"
+echo "$md_page" | grep -q '1 &lt;= n' && ok "题面里的 < 被转义（防注入）" \
+    || bad "题面里的 < 没有被转义"
+
 # WA 的返回里应该带回"你的输出 / 期望输出"，方便用户自己对
 acm_diff=$(curl -s -m 30 -X POST "$OJ/judge/13" -b "$COOKIE" \
            -H 'Content-Type: application/json' --data-binary "@$TMPD/acm_wa.json" \
