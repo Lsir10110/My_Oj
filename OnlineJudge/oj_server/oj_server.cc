@@ -3,6 +3,7 @@
 #include <signal.h>
 #include <boost/algorithm/string.hpp>
 #include <jsoncpp/json/json.h>
+#include "markdown.hpp"
 #include "oj_control.hpp"
 #include "user_control.hpp"
 #include "admin_control.hpp"
@@ -279,6 +280,32 @@ int main()
                         "text/html;charset=utf-8");
         return false;
     };
+
+    // K4：题面 Markdown 预览（管理端编辑页用，和题目页走同一个渲染器）
+    svr.Post("/admin/markdown-preview", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        Json::Value in;
+        Json::Reader reader;
+        if (!reader.parse(req.body, in) || !in.isObject() || !in["text"].isString())
+        {
+            res.status = 400;
+            res.set_content("{\"status\":400,\"reason\":\"请求格式不正确\"}",
+                            "application/json;charset=utf-8");
+            return;
+        }
+        std::string text = in["text"].asString();
+        if (text.size() > 60000)
+            text.resize(60000);
+        Json::Value out;
+        out["status"] = 0;
+        out["html"] = ns_markdown::Renderer::ToHtml(text);
+        Json::StreamWriterBuilder builder;
+        builder["indentation"] = "";
+        res.set_content(Json::writeString(builder, out), "application/json;charset=utf-8");
+        res.set_header("Cache-Control", "no-store"); });
 
     svr.Get("/admin", [&](const Request &req, Response &res)
             {

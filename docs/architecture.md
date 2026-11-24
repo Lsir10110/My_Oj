@@ -124,7 +124,7 @@ Landlock 通过 `syscall(444/445/446)` 使用，ABI 1；规则在 `compile_serve
 ```
 oj_server/questions/
 ├── 1/                       函数式题
-│   ├── desc.txt             题面（纯文本）
+│   ├── desc.txt             题面（Markdown）
 │   ├── header.cpp           初始模板
 │   └── tail.cpp             测试用例（服务端拼接）
 ├── 13/                      ACM 题
@@ -138,6 +138,9 @@ oj_server/questions/
 ```
 
 - 题目元数据在 `problem` 表，正文在磁盘，两边以题号关联；
+- 题面是 Markdown，`Reload()` 时由 `markdown.hpp` 渲染成 HTML 存进 `Question.desc_html`，
+  页面直接输出；样例用 ```input / ```output 围栏，渲染成独立的输入/输出卡片；
+  管理端编辑页的"预览"调用同一渲染器，所见即所得；
 - 管理端新增/编辑走"暂存区 + 快照回滚"：先写 `.staging`，全部成功后再原子替换，
   中途失败按快照恢复，避免半道题；
 - 下线不删数据，整体移动到 `_deleted/{题号}-{时间戳}/`，可从管理端恢复；

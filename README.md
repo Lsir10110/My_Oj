@@ -14,11 +14,11 @@
 
 | 模块 | 能力 |
 | --- | --- |
-| 题库 | 140 道题；函数式（服务端拼接测试用例）与 ACM（标准输入输出、逐组比对）两种模式；按题号/标题/难度/标签筛选，服务端分页 |
+| 题库 | 140 道题；题面用 Markdown（服务端渲染，输入/输出样例独立成卡片）；函数式（服务端拼接测试用例）与 ACM（标准输入输出、逐组比对）两种模式；按题号/标题/难度/标签筛选，服务端分页 |
 | 判题 | AC / WA / CE / TLE / MLE / RE / SE 七类结论；CPU 时间与峰值内存度量；单次提交多组用例一次编译、多次运行 |
 | 用户 | 用户名 + 邮箱（6 位验证码）注册；用户名或邮箱登录；忘记密码；登录态改密；PBKDF2 密码哈希；JWT 会话，改密/重置/强制下线后旧会话立即失效 |
 | 提交 | 异步判题（默认）与同步判题可切换；列表页筛选分页；详情页展示代码、输出、耗时、内存、失败原因与截断提示 |
-| 管理端 | 题库一致性自检、题目新增/编辑/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、判题机探活与恢复 |
+| 管理端 | 题库一致性自检、题目新增/编辑（题面 Markdown 预览）/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、判题机探活与恢复 |
 | 沙箱 | 独立系统用户身份、`RLIMIT_CPU/AS/FSIZE`、关闭继承 fd、`umask`、`NO_NEW_PRIVS`、Landlock 文件系统白名单 |
 | 运维 | 多判题机最小负载调度、故障摘除与自动恢复、共享 token 鉴权、systemd 加固单元、指标 JSON |
 
@@ -72,7 +72,8 @@ MyOnlineJudge/
 │   ├── oj_server/               调度服务
 │   │   ├── oj_server.cc         路由入口
 │   │   ├── oj_control.hpp       判题编排 / 负载均衡 / 异步 worker
-│   │   ├── oj_model.hpp         题库组装
+│   │   ├── oj_model.hpp         题库组装（Reload 时渲染 desc_html）
+│   │   ├── markdown.hpp         题面 Markdown 渲染（header-only）
 │   │   ├── oj_view.hpp          ctemplate 渲染
 │   │   ├── problem_model.hpp    题目元数据
 │   │   ├── submission_model.hpp 提交落库 / 队列 / 详情
@@ -272,14 +273,15 @@ sudo systemctl enable --now compile_server@8082   # 实例名即端口
 
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
-| `judge_regression.sh` | 77 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
+| `judge_regression.sh` | 80 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 22 | 异步链路：入队、排队、回填、轮询、"判题中"页面 |
-| `admin_regression.sh` | 148 | 管理端：鉴权矩阵、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签；脚本自建 `admin01` |
+| `admin_regression.sh` | 151 | 管理端：鉴权矩阵、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 `backend=log` |
 | `account_regression.sh` | 32 | 找回密码与改密：防枚举、冷却、重置、旧会话失效、改密换发 Cookie；需要 `backend=log` |
 | `queue_model_test` | 8 | 提交队列数据层单测，编译方式见脚本注释 |
+| `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
 
 ```bash
 cd OnlineJudge
@@ -299,6 +301,7 @@ cd .. && ./test/scale_check.sh     # 起临时 8082 → 分流 → 杀进程 →
 
 ```bash
 python3 tools/gen_bank/check_batch.py tools/gen_bank/batch_XX.py   # 单批自检
+python3 tools/gen_bank/desc_to_md.py                              # 旧题面转 Markdown（干跑，加 --write 落盘）
 python3 tools/gen_bank/build_bank.py --write --sql --insert        # 生成并写入题库
 python3 tools/gen_bank/bank_verify.py                              # 提交参考答案，要求全部 AC
 ```

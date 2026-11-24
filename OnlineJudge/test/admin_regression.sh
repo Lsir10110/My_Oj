@@ -815,6 +815,32 @@ if grep -q "过长" /tmp/oj_tag_err.html; then ok "超长标签给出了明确�
 sql "UPDATE problem SET tags='$tags_before' WHERE number=12" >/dev/null
 rm -f /tmp/oj_tag_err.html
 
+# ---------- 13. 题面 Markdown 预览（K4） ----------
+echo "== 13. 题面 Markdown 预览 =="
+code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -X POST "$OJ/admin/markdown-preview" \
+    -H 'Content-Type: application/json' -d '{"text":"# x"}')
+[ "$code" = "401" ] && ok "未登录不能调用预览接口（401）" || bad "预览接口未鉴权，返回 $code"
+
+resp=$(curl -s -m 10 -b "$ADMIN_COOKIE" -X POST "$OJ/admin/markdown-preview" \
+    -H 'Content-Type: application/json' \
+    -d '{"text":"## 输入格式\n\n一行两个整数\n\n## 示例\n\n```input\n3 4\n```\n\n```output\n7\n```\n\n<script>alert(1)</script>"}')
+preview=$(printf '%s' "$resp" | python3 -c '
+import json,sys
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    print("PARSE_ERROR"); sys.exit()
+html=d.get("html","")
+print("%s|%s|%s|%s" % (d.get("status"), "<h2>输入格式</h2>" in html,
+      "md-sample-input" in html, ("&lt;script>" in html and "<script>" not in html)))
+')
+[ "$preview" = "0|True|True|True" ] && ok "预览返回渲染后的 HTML，脚本被转义" \
+    || bad "预览结果不对：$preview"
+
+code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "$OJ/admin/markdown-preview" \
+    -H 'Content-Type: application/json' -d '{"x":1}')
+[ "$code" = "400" ] && ok "预览接口拒绝非法请求体（400）" || bad "非法请求体返回 $code"
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

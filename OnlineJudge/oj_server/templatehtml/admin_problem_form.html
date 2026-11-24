@@ -99,7 +99,13 @@
                 <div class="field-row wide">
                     <label for="desc">题面</label>
                     <textarea id="desc" name="desc" maxlength="60000" placeholder="题目描述、输入输出格式、数据范围…">{{f_desc}}</textarea>
-                    <p class="hint">纯文本，换行会原样保留。</p>
+                    <p class="hint">支持 Markdown：<code>## 输入格式</code>、<code>## 示例</code>；样例用 <code>```input</code> 与
+                        <code>```output</code> 围栏。渲染在服务端完成，页面与预览效果一致。</p>
+                    <div class="desc-actions">
+                        <button class="btn" type="button" id="desc_preview_btn">预览题面</button>
+                        <span class="hint">预览不会保存，保存前仍会做语法检查。</span>
+                    </div>
+                    <div class="md desc-preview" id="desc_preview" hidden></div>
                 </div>
 
                 <div class="field-row wide">
@@ -149,6 +155,32 @@
             }
             mode.addEventListener('change', sync);
             sync();
+            // K4：题面 Markdown 预览（服务端渲染，和题目页同一套逻辑）
+            var previewBtn = document.getElementById('desc_preview_btn');
+            var previewBox = document.getElementById('desc_preview');
+            previewBtn.addEventListener('click', function () {
+                previewBtn.disabled = true;
+                fetch('/admin/markdown-preview', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ text: document.getElementById('desc').value })
+                }).then(function (r) {
+                    return r.json().then(function (d) { return { ok: r.ok, data: d }; });
+                }).then(function (x) {
+                    previewBox.hidden = false;
+                    if (!x.ok || x.data.status !== 0) {
+                        previewBox.textContent = '预览失败：' + ((x.data && x.data.reason) || '请稍后重试');
+                    } else {
+                        previewBox.innerHTML = x.data.html;
+                    }
+                    previewBtn.disabled = false;
+                }).catch(function () {
+                    previewBox.hidden = false;
+                    previewBox.textContent = '预览失败，请检查网络或重新登录。';
+                    previewBtn.disabled = false;
+                });
+            });
             // 难度选中项：服务端只回填了 f_star 文本
             var star = document.getElementById('star');
             var want = "{{f_star}}";

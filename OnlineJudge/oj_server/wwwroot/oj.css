@@ -698,3 +698,10 @@ a.tag:hover { background: #e4dcff; color: #3f2f8f; }
     font-family: var(--oj-mono); font-size: 13px; line-height: 1.7;
     white-space: pre-wrap; overflow-wrap: anywhere;
 }
+
+/* 管理端题面预览（K4） */
+.desc-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.desc-preview {
+    margin-top: 10px; padding: 14px 16px; border: 1px dashed var(--oj-line);
+    border-radius: 8px; background: #fbfbfe; max-height: 420px; overflow: auto;
+}

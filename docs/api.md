@@ -124,6 +124,7 @@
 | POST | `/admin/problems/{题号}/cases/{序号}/delete` | 删除一组用例 |
 | POST | `/admin/problems/clean-orphans` | 归档"磁盘有、库里无"的孤儿目录 |
 | POST | `/admin/reload` | 重新加载题库（改完题目/模板后用） |
+| POST | `/admin/markdown-preview` | 题面 Markdown 预览：`{"text": "..."}` → `{"status":0,"html":"..."}` |
 | GET | `/admin/users?q=&status=&p=` | 用户列表（搜索、状态筛选、分页） |
 | POST | `/admin/users/{id}/role` | 调整角色（不能改自己、不能降最后一个管理员） |
 | POST | `/admin/users/{id}/status` | 封禁/解封（不能封自己、不能封最后一个管理员） |
