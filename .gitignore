@@ -29,3 +29,8 @@ OnlineJudge/oj_server/questions/.staging/
 
 # Python 缓存
 **/__pycache__/
+
+# 本地开发过程记录（只保留在工作区，不进版本库）
+OnlineJudge/DEVLOG.md
+OnlineJudge/ROADMAP.md
+OnlineJudge/PLAN_USER_ADMIN.md

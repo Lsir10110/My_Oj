@@ -91,9 +91,7 @@ MyOnlineJudge/
 │   ├── deploy/                  systemd 单元与部署脚本
 │   ├── test/                    回归脚本与数据层单测
 │   ├── tools/gen_bank/          题库生成与校验工具
-│   ├── FRONTEND_STYLE.md        前端设计约定
-│   ├── DEVLOG.md                开发记录
-│   └── ROADMAP.md               拓展路线
+│   └── FRONTEND_STYLE.md        前端设计约定
 └── third_path/                  第三方源码（ctemplate、httplib 参考副本）
 ```
 
@@ -312,8 +310,6 @@ python3 tools/gen_bank/bank_verify.py                              # 提交参�
 | [`docs/architecture.md`](docs/architecture.md) | 进程模型、判题状态机、存储布局、沙箱分层、一致性与故障恢复 |
 | [`docs/api.md`](docs/api.md) | 页面与接口清单、请求/响应格式、业务错误码 |
 | [`OnlineJudge/FRONTEND_STYLE.md`](OnlineJudge/FRONTEND_STYLE.md) | 前端设计系统：色板、组件、页面结构约定 |
-| [`OnlineJudge/DEVLOG.md`](OnlineJudge/DEVLOG.md) | 开发过程中的设计取舍与问题记录 |
-| [`OnlineJudge/ROADMAP.md`](OnlineJudge/ROADMAP.md) | 项目拓展轨迹与阶段划分 |
 
 ## 常见问题
 
