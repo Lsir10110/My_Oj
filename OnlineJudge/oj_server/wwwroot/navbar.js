@@ -16,6 +16,7 @@
         '.user-menu a{display:block;line-height:40px;padding:0 14px;border-radius:7px;' +
         'color:#171a31!important;font-size:14px;font-weight:500;text-decoration:none;}' +
         '.user-menu a:hover{background:#f0ecff;color:#5741bd!important;}' +
+        '.user-menu a.um-link::before{content:"🔒";margin-right:6px;font-size:12px;}' +
         '.user-menu a.um-quit::before{content:"⏻";margin-right:8px;}' +
         '.verify-bar{position:fixed;right:18px;bottom:18px;z-index:1000;max-width:340px;' +
         'background:#fff;border:1px solid #e5e7f0;border-left:3px solid #b45309;border-radius:10px;' +
@@ -42,6 +43,7 @@
         var r = $entry[0].getBoundingClientRect();
         menu = $('<div class="user-menu">' +
                  '<div class="um-head">当前用户：' + fullName + '</div>' +
+                 '<a class="um-link" href="/account_password.html">修改密码</a>' +
                  '<a class="um-quit" href="/logout">退出登录</a>' +
                  '</div>');
         $('body').append(menu);

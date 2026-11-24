@@ -4197,3 +4197,80 @@ ALTER TABLE email_token
   连续发信，走真 SMTP 会被 QQ 拒绝）。跑该脚本前把 `backend` 临时改 `log`，或直接用 env
   `OJ_MAIL_BACKEND=log` 启动。
 - `conf/mail.conf` 权限 600、已 gitignore；`mail.conf.example` 只有占位，可安全提交。
+
+## 49. 第 48 轮：账号闭环第二阶段（E2 找回密码 + 改密）
+
+### 49.1 为什么是这一步
+
+E1 交付后按"先核对再推进"的约定做了完整性检查：
+
+- 验证码注册、`/judge` 未验证闸门（403 `4004`）、`/resend-verify`、一次性验证链接都能走通；
+- 但回归脚本在 E1.5 改 OTP 之后把**链接流程漏掉了**——`/verify-email`、`/resend-verify` 只能手工验证，
+  等于存量未验证账号的补验证通路没有保护。先补 7 条断言（见 49.6），再进 E2。
+
+E2 的目标是补齐计划里的两个缺口：**忘记密码**（不受"是否登录"影响）和**登录态改密**，
+并且两件事都必须让旧会话立即失效，否则改完密码等于没改。
+
+### 49.2 设计决定
+
+| 问题 | 决定 | 理由 |
+|---|---|---|
+| 找回密码用什么凭据 | 邮箱 6 位验证码（`purpose='reset'`） | 与注册同一套 `email_token` 与用户体验；链接流程只保留给存量补验证 |
+| 未知邮箱怎么回 | 同样 200 + "如果该邮箱已注册，验证码会发送到邮箱"，**不写库不发信** | 否则这个接口就是"邮箱是否注册"的查询器 |
+| 冷却与配额 | 60 秒冷却 / 单邮箱 10 封每天 / 单 IP 20 封每小时 | 与注册一致，且都按库统计（重启不失效） |
+| 码的生命周期 | 600 秒、5 次尝试、成功即 `used=1` | 复用 `VerifyCode` 的"错 5 次作废"逻辑 |
+| 重置后旧会话 | `token_version + 1` | `CheckToken` 现查库比对 `tv`，旧 JWT 立即 401，且不用重启/黑名单 |
+| 改密后当前会话 | 立刻重签 JWT 并 `Set-Cookie` | 不把用户自己踢出；同时把旧 `jti` 拉黑 |
+| 改密校验 | 旧密码必须对；新密码不得与旧密码相同，且过强度校验 | 防"改密接口被 CSRF 直接接管账号"，也防手滑 |
+
+### 49.3 改动
+
+- `oj_server/email_model.hpp`：`InsertCode / VerifyCode / CountByEmail / CountByIp / InvalidateEmail`
+  增加 `purpose` 参数（默认 `"register"`），SQL 里不再写死用途；`reset` 复用同一张表。
+- `oj_server/user_model.hpp`：新增 `SetPassword(id, password_hash)`（`mysql_real_escape_string` 后更新）。
+- `oj_server/user_control.hpp`：
+  - `SendResetCode(in_json, client_ip, ...)`：格式校验 → IP 配额 → 查用户（不存在则"静默 200"）→
+    60 秒/10 封配额 → `SixDigitCode()` + `CodeHash(email, code)` → `InsertCode(..., "reset")` → 发信；
+    发信失败 `InvalidateEmail(email,"reset")` 并回 502 `5001`。
+  - `ResetPassword(in_json, ...)`：校验 → `VerifyCode(email, hash, "reset")` → `SetPassword` →
+    `BumpTokenVersion` → `InvalidateEmail(email,"reset")`。
+  - `ChangePassword(cookie, in_json, ...)`：`CheckToken` → 旧密码校验 → 强度/相同性校验 →
+    `SetPassword` + `BumpTokenVersion` + 拉黑旧 `jti` → 用新 `token_version` 重签 JWT、下发新 Cookie。
+  - 抽出 `IssueToken(u)` / `SessionCookie(token)`，与 `Login` 的 payload 格式保持一致（含 `tv`）。
+- `oj_server/oj_server.cc`：`POST /reset/send-code`、`POST /reset`、`POST /account/password`
+  （后两者 `Cache-Control: no-store`，改密成功回 `Set-Cookie`）。
+- 前端：新增 `wwwroot/reset.html`（邮箱 + 验证码 + 新密码，60 秒倒计时、toast、成功 1 秒跳登录）、
+  `wwwroot/account_password.html`（旧密码 + 新密码 + 确认，未登录自动跳登录页）；
+  `login.html` 加"忘记密码？"；`navbar.js` 下拉菜单加"修改密码"（`.um-link`，🔒 前缀）。
+
+### 49.4 踩坑
+
+1. **httplib 对无 body 的 POST 直接 400**：`curl -X POST /resend-verify` 不带 `-d ''` 根本到不了业务层，
+   测试里必须先加空 body，否则会误判成"接口坏了"。
+2. **从日志抽验证码要匹配全角冒号**：正文是 `本次验证码是：123456`，用半角 `:` 的 grep 永远空；
+   另外重置/注册两类邮件同时存在，必须先按行筛 `重置密码` 再取最后一条，否则会抽到注册码。
+3. **登录失败限流会干扰回归**：同一"账号+IP"连错 5 次锁 10 分钟，改密/重置用例里故意用错密码的次数要克制，
+   成功登录会清零计数。
+4. **验证"改密后仍登录"必须保存响应里的 Set-Cookie**：`curl -c` 指向新文件，否则下一个请求还用旧 cookie，
+   看到的 401 是"旧 cookie 生效"而不是"新 cookie 没下发"。
+5. `reset.html`/`account_password.html` 的 toast 与倒计时是从 `register.html` 复制的同一套实现——
+   目前没抽公共 JS，属于已知重复（见 49.6）。
+
+### 49.5 测试
+
+| 脚本 | 结果 | 说明 |
+|---|---|---|
+| `test/account_regression.sh`（新增） | **32/32** | 未知邮箱不泄露、冷却 1007、错码 1009、弱密码 1001、重置成功、旧密码/旧 cookie 失效、验证码一次性；改密未登录 401、旧密码错 1003、新旧相同 1001、成功换发 cookie、旧 cookie 401、新密码可登录 |
+| `test/email_regression.sh` | **34/34**（原 27，+7） | 补上 E1 链接流程：重发 200、日志取链接、链接 200 且提示验证成功、`verified=1`、链接一次性 400、补验证后可提交 |
+| `test/async_regression.sh` | 22/22 | 判题链路未受影响 |
+| `test/admin_regression.sh` | 140/140 | 用户管理/审计未受影响 |
+| `test/judge_regression.sh`（同步） | 77/77 | 同上 |
+
+跑完后已把 `conf/mail.conf` 改回 `backend = curl`、恢复默认异步启动。
+
+### 49.6 遗留
+
+- 换绑邮箱、手机号、发信重试队列、`/admin/mail-test` 自检仍未做（§10.8 backlog）。
+- 重置码与登录失败限流没有联动：攻击者可以每个码试 5 次，但受"单邮箱 10 封/天 + 10 分钟有效"约束。
+- 前端 toast/倒计时在两个页面重复，后续可抽到 `wwwroot/ui.js`。
+- 管理员目前不能强制某用户下线（`token_version` 已具备能力，缺一个管理端按钮与审计动作）。

@@ -191,6 +191,23 @@ namespace ns_user_model
             return mysql_affected_rows(&mysql_) > 0;
         }
 
+        // 改密/重置：写入新的密码哈希（调用方负责随后 BumpTokenVersion 踢掉旧会话）
+        bool SetPassword(uint64_t id, const std::string &password_hash)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            char esc_hash[512] = {0};
+            mysql_real_escape_string(&mysql_, esc_hash, password_hash.c_str(),
+                                     (unsigned long)password_hash.size());
+            std::string sql = "UPDATE user SET password_hash='" + std::string(esc_hash) +
+                              "' WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "更新密码失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return mysql_affected_rows(&mysql_) > 0;
+        }
+
         // 令牌版本 +1：改密/重置后旧 token 立即失效
         bool BumpTokenVersion(uint64_t id)
         {

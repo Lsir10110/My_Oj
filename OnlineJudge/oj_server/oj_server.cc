@@ -177,6 +177,36 @@ int main()
                  if (!set_cookie.empty())
                      res.set_header("Set-Cookie", set_cookie);
                  res.set_content(out, "application/json;charset=utf-8"); });
+    // ---------------- E2：找回密码 / 修改密码 ----------------
+    svr.Post("/reset/send-code", [](const Request &req, Response &res)
+             {
+                 int http_code = 500;
+                 std::string out;
+                 user_ctrl.SendResetCode(req.body, req.remote_addr, &http_code, &out);
+                 res.status = http_code;
+                 res.set_header("Cache-Control", "no-store");
+                 res.set_content(out, "application/json;charset=utf-8"); });
+    svr.Post("/reset", [](const Request &req, Response &res)
+             {
+                 int http_code = 500;
+                 std::string out;
+                 user_ctrl.ResetPassword(req.body, &http_code, &out);
+                 res.status = http_code;
+                 res.set_header("Cache-Control", "no-store");
+                 res.set_content(out, "application/json;charset=utf-8"); });
+    // 登录态改密：成功后重发 Cookie（token_version 变了，旧 token 立即失效）
+    svr.Post("/account/password", [](const Request &req, Response &res)
+             {
+                 int http_code = 500;
+                 std::string out, set_cookie;
+                 user_ctrl.ChangePassword(req.get_header_value("Cookie"), req.body,
+                                          &http_code, &out, &set_cookie);
+                 res.status = http_code;
+                 if (!set_cookie.empty())
+                     res.set_header("Set-Cookie", set_cookie);
+                 res.set_header("Cache-Control", "no-store");
+                 res.set_content(out, "application/json;charset=utf-8"); });
+
     // 注销：拉黑当前 token + 清 Cookie + 跳回首页
     svr.Get("/logout", [](const Request &req, Response &res)
             {

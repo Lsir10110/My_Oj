@@ -12,6 +12,8 @@
 > 第 37 轮把编辑器改为宽高固定、ACE 升级到 1.43.2（本地托管）、修正时间戳慢 8 小时的时区问题。
 > 第 46 轮回收了四条文档里记的遗留：提交详情页显示 `reason`、输出截断有提示、`MEDIUMTEXT` 里的 `\0` 不再截断、
 > 探活新增受 token 保护的 `/ping`（token 配错只告警不摘除）。
+> 第 47–48 轮完成账号闭环：E0 身份模型（`user_identity` + `token_version`）、E1 邮箱验证（6 位验证码注册、
+> 未验证禁提交、补验证链接）、E2 找回密码与改密（验证码重置 / 旧密码改密 / 旧会话立即失效）。
 > 第 47 轮进入账号闭环：**E0 身份模型**（`user_identity` + `token_version`，登录支持用户名或邮箱，改密/重置后旧会话立即失效）
 > 与 **E1 邮箱验证**（注册收邮箱、`Conf` 可配 log/curl 发信、验证链接一次性、未验证禁止提交）已完成。
 > 当前回归：`test/judge_regression.sh` **77** 项、`test/admin_regression.sh` **140** 项、
@@ -767,8 +769,8 @@ ALTER TABLE user DROP COLUMN email;
 |---|---|---|
 | E0 身份模型 | ✅ | `dp/010_add_identity.sql`；`user` 去 `email` 加 `token_version`；`user_model` 的 `Register` 改事务、单行查询收敛到 `FetchOneLocked`（LEFT JOIN `user_identity`）、新增 `SelectByAccount/EmailExists/BumpTokenVersion`；`user_control` 登录支持用户名或邮箱、JWT 带 `tv`、`CheckToken` 现查库比对 `token_version` |
 | E1 发信与验证 | ✅ | `comm/CryptoUtil::Sha256Hex`；`oj_server/mail_sender.hpp`（`log`/`curl` 两个后端，配置 环境变量 > `conf/mail.conf` > 默认）；`oj_server/email_model.hpp`（只存 sha256、`Consume` 原子防双花、`RecentCount` 冷却）；`dp/011_create_email_token.sql`；注册必填邮箱 + 验证邮件；`GET /verify-email`、`POST /resend-verify`；`/judge` 未验证 403 `4004`；`/me` 返回 `email/verified`；注册/登录页与导航栏提示 |
-| E2 找回/改密 | ⬜ 下一步 | `email_token.purpose='reset'`（30–60 分钟）+ 登录态改密（校验旧密码）+ 成功后 `BumpTokenVersion` 并作废旧令牌 |
-| E3 前端三页 | ⬜ | "忘记密码 / 重置密码"页面；注册补邮箱、登录改文案这两项已在 E1 顺带完成 |
+| E2 找回/改密 | ✅ | `email_model` 五个验证码接口加 `purpose` 参数；`user_model.SetPassword`；`user_control` 的 `SendResetCode`（未知邮箱静默 200 防枚举）/`ResetPassword`/`ChangePassword`（旧密码校验 + 重签 Cookie + 拉黑旧 jti）；`POST /reset/send-code`、`POST /reset`、`POST /account/password`；重置/改密后 `token_version+1` 旧会话立即失效 |
+| E3 前端三页 | ✅ | `wwwroot/reset.html`（邮箱验证码 + 新密码 + 60s 倒计时）、`wwwroot/account_password.html`（旧密码 + 新密码）；`login.html` 加"忘记密码？"、`navbar.js` 下拉加"修改密码"；注册补邮箱、登录改文案已在 E1 完成 |
 
 提交闸门放行规则（务必保持）：`email.empty() || verified || role == 1` —— 存量无邮箱账号与管理员不被锁死，
 新注册账号必有邮箱，不存在绕过口子。
@@ -851,8 +853,12 @@ ALTER TABLE user DROP COLUMN email;
 **顺带修正**：`OnlineJudge/.gitignore` 之前把路径写成 `OnlineJudge/...`（相对该目录变成
 `OnlineJudge/OnlineJudge/...`，实际没生效），已改为相对路径，`conf/mail.conf`、`_deleted/`、`.staging/` 现在真被忽略。
 
-**仍在 backlog**：E2 找回密码/改密码（`purpose=reset` + `token_version` 失效旧 token）、E3 前端重置页、
-换绑邮箱、手机号、发信重试队列、`/admin/mail-test` 配置自检。
+**E2 + E3 已完成（2026-11-24）**：找回密码（邮箱 6 位码，600 秒 / 5 次 / 一次性，未知邮箱同话术不落库）、
+登录态改密（校验旧密码、新旧不得相同、成功后 `token_version+1` 并重签当前 Cookie）；前端新增
+`reset.html`、`account_password.html`。回归：`account_regression.sh` 32 项、`email_regression.sh` 34 项
+（补回 E1 链接流程 7 项）、异步 22、管理端 140、同步判题 77 全绿。
+
+**仍在 backlog**：换绑邮箱、手机号、发信重试队列、`/admin/mail-test` 配置自检、管理员强制下线按钮。
 
 **2026-11-22 补充：SMTP 已打通。** 之前 `Login denied` 的根因不是授权码，而是 QQ 只接受
 `AUTH LOGIN`，curl 默认先试 `AUTH PLAIN` 且不降级。`mail_sender.hpp` 的 curl 配置固定加

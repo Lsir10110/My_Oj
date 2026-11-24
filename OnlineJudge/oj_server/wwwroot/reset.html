@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>找回密码 · OnlineJudge</title>
+    <style>
+        .auth-body .primary { width: 100%; margin-top: 18px; }
+        .code-row { display: flex; gap: 8px; align-items: center; }
+        .code-row .input, .code-row input { flex: 1; min-width: 0; }
+        .code-row .btn { white-space: nowrap; }
+    </style>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <main class="wrap">
+        <div class="auth">
+            <section class="auth-body">
+                <h1>找回密码</h1>
+                <p class="lead">填写注册邮箱，收到验证码后设置新密码。重置成功后，所有已登录的设备都会退出。</p>
+
+                <div class="fields">
+                    <div class="field-row">
+                        <label for="email">注册邮箱</label>
+                        <input id="email" type="email" maxlength="128" autocomplete="email"
+                               autocapitalize="none" spellcheck="false" placeholder="注册时使用的邮箱">
+                    </div>
+                    <div class="field-row">
+                        <label for="code">邮箱验证码</label>
+                        <div class="code-row">
+                            <input id="code" type="text" inputmode="numeric" maxlength="6"
+                                   autocomplete="one-time-code" placeholder="6 位数字，10 分钟内有效">
+                            <button class="btn" id="send_code" type="button">发送验证码</button>
+                        </div>
+                    </div>
+                    <div class="field-row">
+                        <label for="password">新密码</label>
+                        <input id="password" type="password" maxlength="64" autocomplete="new-password"
+                               placeholder="8~64 位，需同时包含字母和数字">
+                    </div>
+                    <div class="field-row">
+                        <label for="password2">确认新密码</label>
+                        <input id="password2" type="password" maxlength="64" autocomplete="new-password"
+                               placeholder="再次输入新密码">
+                    </div>
+                </div>
+
+                <button class="btn primary" id="btn" type="button">重置密码</button>
+                <p class="err" id="msg" role="status" hidden></p>
+                <p class="switch">想起密码了？<a class="text-link" href="/login.html">返回登录</a></p>
+            </section>
+
+            <aside class="scene">
+                <p class="eyebrow">ONLINE JUDGE / RECOVER</p>
+                <h2>回到你的<span>提交记录</span></h2>
+                <p class="scene-copy">验证码会发送到注册邮箱，10 分钟内有效且只能使用一次。为避免被滥用，同一邮箱 60 秒内只能发送一次。</p>
+                <ol class="steps-list">
+                    <li><span class="step-number">01</span><div><strong>填写邮箱</strong><p>使用注册时绑定的地址。</p></div></li>
+                    <li><span class="step-number">02</span><div><strong>输入验证码</strong><p>在邮箱里找到 6 位数字。</p></div></li>
+                    <li><span class="step-number">03</span><div><strong>设置新密码</strong><p>重置后旧密码立即失效。</p></div></li>
+                </ol>
+            </aside>
+        </div>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 账号</span>
+        <span>C++11</span>
+    </footer>
+
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+    <script>
+        (function () {
+            var btn = document.getElementById('btn');
+            var msg = document.getElementById('msg');
+            var em = document.getElementById('email');
+            var codeInput = document.getElementById('code');
+            var p = document.getElementById('password');
+            var p2 = document.getElementById('password2');
+            var sendBtn = document.getElementById('send_code');
+            var cooldown = 0, cooldownTimer = null;
+
+            function toast(text, ok) {
+                var box = document.getElementById('toast');
+                if (!box) {
+                    box = document.createElement('div');
+                    box.id = 'toast';
+                    box.className = 'toast';
+                    document.body.appendChild(box);
+                }
+                box.textContent = text;
+                box.classList.toggle('bad', !ok);
+                box.classList.add('show');
+                window.clearTimeout(box._t);
+                box._t = window.setTimeout(function () { box.classList.remove('show'); }, 2600);
+            }
+
+            function showError(text) {
+                if (!text) { msg.hidden = true; msg.textContent = ''; return; }
+                msg.textContent = text;
+                msg.hidden = false;
+            }
+
+            function startCooldown(sec) {
+                cooldown = sec;
+                sendBtn.disabled = true;
+                sendBtn.textContent = cooldown + 's 后重发';
+                window.clearInterval(cooldownTimer);
+                cooldownTimer = window.setInterval(function () {
+                    cooldown -= 1;
+                    if (cooldown <= 0) {
+                        window.clearInterval(cooldownTimer);
+                        sendBtn.disabled = false;
+                        sendBtn.textContent = '发送验证码';
+                    } else {
+                        sendBtn.textContent = cooldown + 's 后重发';
+                    }
+                }, 1000);
+            }
+
+            function sendCode() {
+                var email = (em.value || '').trim();
+                showError('');
+                if (!email || email.indexOf('@') <= 0) { showError('请先填写注册邮箱'); return; }
+                sendBtn.disabled = true;
+                sendBtn.textContent = '发送中...';
+                fetch('/reset/send-code', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json;charset=utf-8' },
+                    body: JSON.stringify({ email: email })
+                }).then(function (r) {
+                    return r.json().catch(function () { return { code: 1, msg: '网络错误，请稍后再试' }; });
+                }).then(function (d) {
+                    if (d.code === 0) {
+                        toast(d.msg || '验证码已发送', true);
+                        startCooldown(60);
+                        codeInput.focus();
+                        return;
+                    }
+                    showError(d.msg || '验证码发送失败');
+                    sendBtn.disabled = false;
+                    sendBtn.textContent = '发送验证码';
+                }).catch(function () {
+                    showError('网络错误，请稍后再试');
+                    sendBtn.disabled = false;
+                    sendBtn.textContent = '发送验证码';
+                });
+            }
+
+            function setBusy(busy) {
+                btn.disabled = busy;
+                btn.textContent = busy ? '提交中...' : '重置密码';
+            }
+
+            function doReset() {
+                var email = (em.value || '').trim();
+                var code = (codeInput.value || '').trim();
+                var password = p.value || '';
+                var password2 = p2.value || '';
+                showError('');
+                if (!email) { showError('请填写注册邮箱'); return; }
+                if (!/^\d{6}$/.test(code)) { showError('请填写邮箱收到的 6 位验证码'); return; }
+                if (password.length < 8) { showError('密码至少 8 位，且同时包含字母和数字'); return; }
+                if (password !== password2) { showError('两次输入的密码不一致'); return; }
+                setBusy(true);
+                fetch('/reset', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json;charset=utf-8' },
+                    body: JSON.stringify({ email: email, code: code, password: password })
+                }).then(function (r) {
+                    return r.json().catch(function () { return { code: 1, msg: '网络错误，请稍后再试' }; });
+                }).then(function (d) {
+                    if (d.code === 0) {
+                        btn.disabled = true;
+                        toast('密码已重置，正在前往登录页…', true);
+                        window.setTimeout(function () { location.href = '/login.html'; }, 1000);
+                        return;
+                    }
+                    showError(d.msg || '重置失败，请稍后再试');
+                    setBusy(false);
+                }).catch(function () {
+                    showError('网络错误，请稍后再试');
+                    setBusy(false);
+                });
+            }
+
+            btn.addEventListener('click', doReset);
+            sendBtn.addEventListener('click', sendCode);
+            codeInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') doReset(); });
+            p2.addEventListener('keydown', function (e) { if (e.key === 'Enter') doReset(); });
+        })();
+    </script>
+</body>
+
+</html>

@@ -140,6 +140,22 @@ code=$(curl -s -b /tmp/em_cookie2 -o /tmp/em_j2.json -w '%{http_code}' -X POST "
 check "未验证提交 403" "$code" "403"
 check "未验证 code=4004" "$(json /tmp/em_j2.json 'd["code"]')" "4004"
 
+# E1 存量补验证通路：未验证账号可让系统重发一次性验证链接
+code=$(curl -s -m 8 -b /tmp/em_cookie2 -o /tmp/em_resend.json -w '%{http_code}' \
+    -X POST -d '' "$BASE/resend-verify")
+check "重发验证邮件 200" "$code" "200"
+LINK=$(grep -o 'http://[^ ]*verify-email?token=[A-Za-z0-9]*' "$LOG" | tail -1)
+if [ -n "$LINK" ]; then ok "日志里拿到验证链接"; else bad "日志里没有验证链接"; fi
+code=$(curl -s -m 8 -o /tmp/em_ver.html -w '%{http_code}' "$LINK")
+check "验证链接 200" "$code" "200"
+check "页面提示验证成功" "$(grep -c '验证成功' /tmp/em_ver.html)" "1"
+check "库里 verified=1" "$($DB -e "SELECT verified FROM user_identity WHERE value='$ULEGACY@example.com'" 2>/dev/null)" "1"
+code=$(curl -s -m 8 -o /dev/null -w '%{http_code}' "$LINK")
+check "验证链接只能用一次 400" "$code" "400"
+code=$(curl -s -b /tmp/em_cookie2 -o /tmp/em_j3.json -w '%{http_code}' -X POST "$BASE/judge/13" \
+    -H 'Content-Type: application/json' --data-binary @/tmp/oj_regress_payload/acm_ac.json 2>/dev/null)
+check "补验证后可提交 200" "$code" "200"
+
 echo
 echo "== 小结：PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -204,6 +204,210 @@ namespace ns_user_control
             *out_json = MakeResp(0, "登录成功", data);
         }
 
+        // ==================== E2：找回密码 / 修改密码 ====================
+        // 发重置验证码。邮箱不存在时也返回同样的 200 与话术，避免被拿来枚举注册邮箱。
+        void SendResetCode(const std::string &in_json, const std::string &client_ip,
+                           int *http_code, std::string *out_json)
+        {
+            Json::Value in;
+            Json::Reader reader;
+            if (!reader.parse(in_json, in) || !in.isMember("email"))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "请填写邮箱", Json::Value());
+                return;
+            }
+            std::string email = NormalizeEmail(in["email"].asString());
+            if (!CheckEmail(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "邮箱格式不正确", Json::Value());
+                return;
+            }
+
+            const std::string ok_msg = "如果该邮箱已注册，验证码会发送到邮箱";
+            // IP 配额对"存在/不存在"都生效，避免用配额差异反推邮箱是否注册
+            if (email_model_.CountByIp(client_ip, 3600, "reset") >= 20)
+            {
+                *http_code = 429;
+                *out_json = MakeResp(1008, "发送次数已达上限，请稍后再试", Json::Value());
+                return;
+            }
+
+            User u;
+            if (!model_.SelectByEmail(email, &u))
+            {
+                *http_code = 200;
+                *out_json = MakeResp(0, ok_msg, Json::Value());
+                return;
+            }
+            if (email_model_.CountByEmail(email, 60, true, "reset") > 0)
+            {
+                *http_code = 429;
+                *out_json = MakeResp(1007, "发送太频繁了，请 60 秒后再试", Json::Value());
+                return;
+            }
+            if (email_model_.CountByEmail(email, 86400, false, "reset") >= 10)
+            {
+                *http_code = 429;
+                *out_json = MakeResp(1008, "发送次数已达上限，请明天再试", Json::Value());
+                return;
+            }
+
+            std::string code = SixDigitCode();
+            std::string err;
+            if (!email_model_.InsertCode(email, CodeHash(email, code), client_ip, 600, &err, "reset"))
+            {
+                *http_code = 500;
+                *out_json = MakeResp(5000, "服务器内部错误", Json::Value());
+                return;
+            }
+            std::string body = "你好：\n\n你正在重置 OnlineJudge 的登录密码，本次验证码是：" + code +
+                               "\n\n10 分钟内有效，只能使用一次。不是本人操作请忽略这封邮件。\n";
+            if (!mail_.Send(email, "【OnlineJudge】重置密码验证码", body, &err))
+            {
+                email_model_.InvalidateEmail(email, "reset");
+                LOG(ERROR) << "发送重置验证码失败: " << err << "\n";
+                *http_code = 502;
+                *out_json = MakeResp(5001, "验证码邮件发送失败，请稍后重试或联系管理员", Json::Value());
+                return;
+            }
+            LOG(INFO) << "重置密码验证码已发送: " << email << "\n";
+            Json::Value data;
+            data["expire_sec"] = 600;
+            *http_code = 200;
+            *out_json = MakeResp(0, ok_msg, data);
+        }
+
+        // 邮箱验证码重置密码：成功即 token_version+1，所有旧会话立即失效
+        void ResetPassword(const std::string &in_json, int *http_code, std::string *out_json)
+        {
+            Json::Value in;
+            Json::Reader reader;
+            if (!reader.parse(in_json, in) || !in.isMember("email") ||
+                !in.isMember("code") || !in.isMember("password"))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "参数缺失或格式错误", Json::Value());
+                return;
+            }
+            std::string email = NormalizeEmail(in["email"].asString());
+            std::string code = Trim(in["code"].asString());
+            std::string password = in["password"].asString();
+            if (!CheckEmail(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "邮箱格式不正确", Json::Value());
+                return;
+            }
+            if (!IsSixDigits(code))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1009, "请填写邮箱收到的 6 位验证码", Json::Value());
+                return;
+            }
+            if (!CheckPassword(password))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "密码需8~64位，且同时包含字母和数字", Json::Value());
+                return;
+            }
+            if (email_model_.VerifyCode(email, CodeHash(email, code), "reset") != 1)
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1009, "验证码无效或已过期，请重新获取", Json::Value());
+                return;
+            }
+            User u;
+            if (!model_.SelectByEmail(email, &u))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1009, "验证码无效或已过期，请重新获取", Json::Value());
+                return;
+            }
+            if (!model_.SetPassword(u.id, CryptoUtil::HashPassword(password)))
+            {
+                *http_code = 500;
+                *out_json = MakeResp(5000, "服务器内部错误", Json::Value());
+                return;
+            }
+            model_.BumpTokenVersion(u.id);
+            email_model_.InvalidateEmail(email, "reset");
+            LOG(INFO) << "密码已重置: " << u.username << "\n";
+            *http_code = 200;
+            *out_json = MakeResp(0, "密码已重置，请用新密码登录", Json::Value());
+        }
+
+        // 登录态改密：校验旧密码 -> 写新密码 -> token_version+1 -> 立即签发新 token（不踢自己）
+        void ChangePassword(const std::string &cookie_header, const std::string &in_json,
+                            int *http_code, std::string *out_json, std::string *set_cookie)
+        {
+            Json::Value payload;
+            if (!CheckToken(cookie_header, &payload))
+            {
+                *http_code = 401;
+                *out_json = MakeResp(4001, "未登录", Json::Value());
+                return;
+            }
+            Json::Value in;
+            Json::Reader reader;
+            if (!reader.parse(in_json, in) || !in.isMember("old_password") ||
+                !in.isMember("new_password"))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "参数缺失或格式错误", Json::Value());
+                return;
+            }
+            std::string old_password = in["old_password"].asString();
+            std::string new_password = in["new_password"].asString();
+            uint64_t user_id = static_cast<uint64_t>(payload["sub"].asInt64());
+            User u;
+            if (!model_.SelectById(user_id, &u))
+            {
+                *http_code = 401;
+                *out_json = MakeResp(4001, "账号不存在", Json::Value());
+                return;
+            }
+            if (!CryptoUtil::VerifyPassword(old_password, u.password_hash))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1003, "旧密码不正确", Json::Value());
+                return;
+            }
+            if (!CheckPassword(new_password))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "密码需8~64位，且同时包含字母和数字", Json::Value());
+                return;
+            }
+            if (CryptoUtil::VerifyPassword(new_password, u.password_hash))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "新密码不能与旧密码相同", Json::Value());
+                return;
+            }
+            if (!model_.SetPassword(u.id, CryptoUtil::HashPassword(new_password)))
+            {
+                *http_code = 500;
+                *out_json = MakeResp(5000, "服务器内部错误", Json::Value());
+                return;
+            }
+            model_.BumpTokenVersion(u.id);
+            Blacklist(payload["jti"].asString(), (time_t)payload["exp"].asInt64());
+
+            User fresh;
+            if (!model_.SelectById(u.id, &fresh))
+            {
+                *http_code = 500;
+                *out_json = MakeResp(5000, "服务器内部错误", Json::Value());
+                return;
+            }
+            *set_cookie = SessionCookie(IssueToken(fresh));
+            LOG(INFO) << "用户修改了密码: " << u.username << "\n";
+            *http_code = 200;
+            *out_json = MakeResp(0, "密码已修改", Json::Value());
+        }
+
         // ==================== 注销 ====================
         // 把当前 token 的 jti 拉黑到自然过期（内存黑名单），并返回"清 Cookie"头
         void Logout(const std::string &cookie_header, std::string *set_cookie)
@@ -568,6 +772,25 @@ namespace ns_user_control
         }
 
         // ---------- 工具 ----------
+        std::string IssueToken(const User &u)
+        {
+            Json::Value payload;
+            payload["sub"] = (Json::UInt64)u.id;
+            payload["username"] = u.username;
+            payload["role"] = u.role;
+            payload["iat"] = (Json::Int64)time(nullptr);
+            payload["exp"] = (Json::Int64)(time(nullptr) + token_ttl);
+            payload["jti"] = CryptoUtil::RandomHex(8);
+            payload["tv"] = u.token_version;
+            return JwtUtil::Sign(payload, token_secret);
+        }
+
+        std::string SessionCookie(const std::string &token)
+        {
+            return "oj_token=" + token +
+                   "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + std::to_string(token_ttl);
+        }
+
         bool ParseToken(const std::string &cookie_header, std::string *token, Json::Value *payload)
         {
             *token = GetCookieValue(cookie_header, "oj_token");

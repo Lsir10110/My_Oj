@@ -104,7 +104,8 @@ namespace ns_email_model
         // ==================== 验证码（6 位数字，绑定邮箱） ====================
         // 一张票只服务一次注册：码正确 -> used=1；错 5 次 -> 直接作废
         bool InsertCode(const std::string &email, const std::string &code_hash,
-                        const std::string &ip, long long ttl_sec, std::string *err)
+                        const std::string &ip, long long ttl_sec, std::string *err,
+                        const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
             char esc_email[512] = {0};
@@ -113,9 +114,12 @@ namespace ns_email_model
             mysql_real_escape_string(&mysql_, esc_hash, code_hash.c_str(), (unsigned long)code_hash.size());
             char esc_ip[128] = {0};
             mysql_real_escape_string(&mysql_, esc_ip, ip.c_str(), (unsigned long)ip.size());
+            char esc_purpose[64] = {0};
+            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
             std::string sql =
                 "INSERT INTO email_token(user_id, email, token_hash, purpose, expire_time, ip) VALUES(0, '" +
-                std::string(esc_email) + "', '" + std::string(esc_hash) + "', 'register', DATE_ADD(NOW(), INTERVAL " +
+                std::string(esc_email) + "', '" + std::string(esc_hash) + "', '" + std::string(esc_purpose) +
+                "', DATE_ADD(NOW(), INTERVAL " +
                 std::to_string(ttl_sec) + " SECOND), '" + std::string(esc_ip) + "')";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
@@ -127,14 +131,17 @@ namespace ns_email_model
         }
 
         // 返回 1=通过（票已置 used），0=无效/过期/错误次数用尽
-        int VerifyCode(const std::string &email, const std::string &code_hash)
+        int VerifyCode(const std::string &email, const std::string &code_hash,
+                       const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
             char esc_email[512] = {0};
             mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
+            char esc_purpose[64] = {0};
+            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
             std::string sel =
                 "SELECT id, token_hash, attempts FROM email_token WHERE email='" + std::string(esc_email) +
-                "' AND purpose='register' AND used=0 AND expire_time > NOW() ORDER BY id DESC LIMIT 1";
+                "' AND purpose='" + std::string(esc_purpose) + "' AND used=0 AND expire_time > NOW() ORDER BY id DESC LIMIT 1";
             if (mysql_query(&mysql_, sel.c_str()) != 0)
                 return 0;
             MYSQL_RES *res = mysql_store_result(&mysql_);
@@ -173,13 +180,16 @@ namespace ns_email_model
 
         // 按邮箱统计最近 window_sec 秒发了多少码（冷却与日配额）
         // only_unused=true 用于"重发冷却"：发信失败的行会被置 used=1，不该继续占着冷却
-        long long CountByEmail(const std::string &email, long long window_sec, bool only_unused = false)
+        long long CountByEmail(const std::string &email, long long window_sec, bool only_unused = false,
+                               const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
             char esc_email[512] = {0};
             mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
+            char esc_purpose[64] = {0};
+            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
             std::string sql = "SELECT COUNT(*) FROM email_token WHERE email='" + std::string(esc_email) +
-                              "' AND purpose='register' AND create_time > DATE_SUB(NOW(), INTERVAL " +
+                              "' AND purpose='" + std::string(esc_purpose) + "' AND create_time > DATE_SUB(NOW(), INTERVAL " +
                               std::to_string(window_sec) + " SECOND)" + (only_unused ? " AND used=0" : "");
             if (mysql_query(&mysql_, sql.c_str()) != 0)
                 return -1;
@@ -193,13 +203,16 @@ namespace ns_email_model
         }
 
         // 按 IP 统计最近 window_sec 秒发了多少码（防批量刷）
-        long long CountByIp(const std::string &ip, long long window_sec)
+        long long CountByIp(const std::string &ip, long long window_sec,
+                            const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
             char esc_ip[128] = {0};
             mysql_real_escape_string(&mysql_, esc_ip, ip.c_str(), (unsigned long)ip.size());
+            char esc_purpose[64] = {0};
+            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
             std::string sql = "SELECT COUNT(*) FROM email_token WHERE ip='" + std::string(esc_ip) +
-                              "' AND purpose='register' AND create_time > DATE_SUB(NOW(), INTERVAL " +
+                              "' AND purpose='" + std::string(esc_purpose) + "' AND create_time > DATE_SUB(NOW(), INTERVAL " +
                               std::to_string(window_sec) + " SECOND)";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
                 return -1;
@@ -213,13 +226,15 @@ namespace ns_email_model
         }
 
         // 发信失败时作废该邮箱所有未用验证码，避免"永远收不到的码"占着冷却
-        bool InvalidateEmail(const std::string &email)
+        bool InvalidateEmail(const std::string &email, const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
             char esc_email[512] = {0};
             mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
+            char esc_purpose[64] = {0};
+            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
             std::string sql = "UPDATE email_token SET used=1 WHERE email='" + std::string(esc_email) +
-                              "' AND purpose='register' AND used=0";
+                              "' AND purpose='" + std::string(esc_purpose) + "' AND used=0";
             return mysql_query(&mysql_, sql.c_str()) == 0;
         }
 
