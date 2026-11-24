@@ -117,6 +117,10 @@
                                         <input type="hidden" name="status" value="{{status_action}}">
                                         <button class="{{status_btn_class}}" type="submit">{{status_label}}</button>
                                     </form>
+                                    <form method="POST" action="/admin/users/{{id}}/kick"
+                                          onsubmit="return confirm('强制该用户下线？其已登录的会话会立即失效，但账号不受影响。');">
+                                        <button class="link" type="submit">强制下线</button>
+                                    </form>
                                 </div>
                             </td>
                         </tr>

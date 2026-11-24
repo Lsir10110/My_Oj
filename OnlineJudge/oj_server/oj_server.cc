@@ -495,6 +495,25 @@ int main()
         admin_ctrl.Audit(admin, "user_status", std::to_string(uid), status == 1 ? "封禁账号" : "解封账号", req.remote_addr);
         res.set_redirect("/admin/users"); });
 
+    // 管理员强制下线：递增 token_version，旧 JWT 全部失效（账号状态不变，可立即重新登录）
+    svr.Post(R"(/admin/users/(\d+)/kick)", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        uint64_t uid = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        std::string err;
+        if (!admin_ctrl.KickUser(uid, admin, &err))
+        {
+            std::string html;
+            admin_ctrl.UsersPage("", -1, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "user_kick", std::to_string(uid), "强制下线", req.remote_addr);
+        res.set_redirect("/admin/users"); });
+
     // P7：审计日志页面
     // N4：运行指标。HTML 给页面看，JSON 给脚本/监控看（都是只读，不走审计）
     svr.Get("/admin/metrics", [&](const Request &req, Response &res)

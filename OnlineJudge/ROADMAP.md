@@ -858,7 +858,9 @@ ALTER TABLE user DROP COLUMN email;
 `reset.html`、`account_password.html`。回归：`account_regression.sh` 32 项、`email_regression.sh` 34 项
 （补回 E1 链接流程 7 项）、异步 22、管理端 140、同步判题 77 全绿。
 
-**仍在 backlog**：换绑邮箱、手机号、发信重试队列、`/admin/mail-test` 配置自检、管理员强制下线按钮。
+**管理员强制下线已完成（2026-11-24）**：`POST /admin/users/{id}/kick` 递增 `token_version`，旧 JWT 立即 401，
+账号状态与角色不变、可立即重新登录；不能踢自己；写 `user_kick` 审计。**仍在 backlog**：换绑邮箱、手机号、
+发信重试队列、`/admin/mail-test` 配置自检。
 
 **2026-11-22 补充：SMTP 已打通。** 之前 `Login denied` 的根因不是授权码，而是 QQ 只接受
 `AUTH LOGIN`，curl 默认先试 `AUTH PLAIN` 且不降级。`mail_sender.hpp` 的 curl 配置固定加

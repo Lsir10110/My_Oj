@@ -458,6 +458,12 @@ namespace ns_user_control
             return model_.SetStatus(id, status);
         }
 
+        // 管理员强制下线：token_version +1，该用户已签发的 JWT 立即失效（当前登录态下次请求即 401）
+        bool BumpTokenVersion(uint64_t id)
+        {
+            return model_.BumpTokenVersion(id);
+        }
+
         int CountActiveAdmins()
         {
             return model_.CountActiveAdmins();

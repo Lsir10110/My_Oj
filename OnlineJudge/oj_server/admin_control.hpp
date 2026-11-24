@@ -269,6 +269,21 @@ namespace ns_admin_control
             return true;
         }
 
+        // 管理员强制下线：只递增 token_version，不封号、不改角色；用户可立即重新登录。
+        // 自己不能踢自己——那和"退出登录"等价，容易误操作，直接提示即可。
+        bool KickUser(uint64_t id, const ns_user_model::User &admin, std::string *err)
+        {
+            User target;
+            if (!user_ctrl_->GetUserById(id, &target))
+                return Fail(err, "用户不存在");
+            if (target.id == admin.id)
+                return Fail(err, "不能强制自己下线（请直接退出登录）");
+            if (!user_ctrl_->BumpTokenVersion(id))
+                return Fail(err, "强制下线失败");
+            LOG(INFO) << "管理员 " << admin.username << " 强制下线用户 " << target.username << "\n";
+            return true;
+        }
+
         // P7：用例列表页。题目不是 ACM 或没有 cases/ 时，把原因当成页面顶部的提示渲染出来。
         bool CasesPage(const std::string &number, const std::string &error, std::string *html)
         {

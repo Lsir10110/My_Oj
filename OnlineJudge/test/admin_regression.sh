@@ -599,9 +599,35 @@ lg=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$OJ/login" \
     -H 'Content-Type: application/json' -d "{\"username\":\"$NORMAL_NAME\",\"password\":\"$NORMAL_PASS\"}")
 [ "$lg" = "200" ] && ok "解封后可以正常登录" || bad "解封后登录失败（code=$lg）"
 
+# 强制下线（token_version）：被踢的会话立即 401、账号仍可重新登录、审计留痕
+curl -s -m 10 -c /tmp/oj_kick_cookie.txt -o /dev/null -X POST "$OJ/login" \
+    -H 'Content-Type: application/json' -d "{\"username\":\"$NORMAL_NAME\",\"password\":\"$NORMAL_PASS\"}"
+[ "$(code /tmp/oj_kick_cookie.txt GET /me)" = "200" ] && ok "被踢前会话可用（/me 200）" || bad "被踢前 /me 不是 200"
+TV0=$(sql "SELECT token_version FROM user WHERE id=$NORMAL_ID")
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/users/$NORMAL_ID/kick" -d '')
+[ "$code" = "302" ] && [ "$(sql "SELECT token_version FROM user WHERE id=$NORMAL_ID")" = "$((TV0 + 1))" ] \
+    && ok "强制下线成功（token_version +1）" || bad "强制下线失败（code=$code）"
+[ "$(code /tmp/oj_kick_cookie.txt GET /me)" = "401" ] \
+    && ok "被踢后旧 Cookie 立即失效（/me 401）" || bad "被踢后旧 Cookie 仍然可用"
+[ "$(sql "SELECT status FROM user WHERE id=$NORMAL_ID")" = "0" ] \
+    && ok "强制下线不改变账号状态" || bad "强制下线把账号状态改了"
+lg=$(curl -s -m 10 -c "$NORMAL_COOKIE" -o /dev/null -w '%{http_code}' -X POST "$OJ/login" \
+    -H 'Content-Type: application/json' -d "{\"username\":\"$NORMAL_NAME\",\"password\":\"$NORMAL_PASS\"}")
+[ "$lg" = "200" ] && [ "$(code "$NORMAL_COOKIE" GET /me)" = "200" ] \
+    && ok "被踢后可以重新登录（新 Cookie 已接续给后续用例）" || bad "被踢后无法登录（code=$lg）"
+
+code=$(curl -s -o /tmp/oj_kick_self.txt -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/users/$ADMIN_ID/kick" -d '')
+[ "$code" = "400" ] && grep -q "不能强制自己下线" /tmp/oj_kick_self.txt \
+    && [ "$(code "$ADMIN_COOKIE" GET /admin/users)" = "200" ] \
+    && ok "不能强制自己下线（400，管理员会话不受影响）" || bad "踢自己被放行或误伤管理员会话（code=$code）"
+code=$(curl -s -o /tmp/oj_kick_404.txt -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/users/999999/kick" -d '')
+[ "$code" = "400" ] && grep -q "用户不存在" /tmp/oj_kick_404.txt \
+    && ok "踢不存在的用户返回 400" || bad "踢不存在用户没被拦住（code=$code）"
+
 logs=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs")
 case "$logs" in *"user_role"*) ok "审计记录 user_role";; *) bad "审计没有 user_role";; esac
 case "$logs" in *"user_status"*) ok "审计记录 user_status";; *) bad "审计没有 user_status";; esac
+case "$logs" in *"user_kick"*) ok "审计记录 user_kick";; *) bad "审计没有 user_kick";; esac
 
 echo "== 13. 审计日志筛选/分页（P10）=="
 logf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/logs?action=user_status")
