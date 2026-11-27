@@ -34,7 +34,10 @@ login() {
 }
 
 cleanup() {
+    sql "DELETE FROM forum_report WHERE reporter_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%');" >/dev/null 2>&1
+    sql "DELETE FROM forum_report WHERE (target_type=1 AND target_id IN (SELECT id FROM forum_post WHERE title LIKE '${TAG}%')) OR (target_type=2 AND target_id IN (SELECT id FROM forum_reply WHERE post_id IN (SELECT id FROM forum_post WHERE title LIKE '${TAG}%')));" >/dev/null 2>&1
     sql "DELETE FROM forum_like WHERE user_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%');" >/dev/null 2>&1
+    sql "DELETE FROM forum_report WHERE reporter_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%') OR (target_type=1 AND target_id IN (SELECT id FROM forum_post WHERE title LIKE '${TAG}%'));" >/dev/null 2>&1
     sql "DELETE FROM forum_reply WHERE post_id IN (SELECT id FROM forum_post WHERE title LIKE '${TAG}%');" >/dev/null 2>&1
     sql "DELETE FROM forum_post WHERE title LIKE '${TAG}%';" >/dev/null 2>&1
     sql "DELETE FROM user_identity WHERE user_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%');" >/dev/null 2>&1
@@ -369,6 +372,140 @@ code=$(get_as /tmp/f3_b.jar "/forum/mine?tab=posts")
 grep -q "${TAG} F3 采纳测试" /tmp/forum_as.html && bad "别人的主题出现在我的列表" || ok "我的列表不混入他人主题"
 code=$(curl -s -o /dev/null -w "%{http_code}" "$OJ/forum/mine?tab=posts")
 [ "$code" = "302" ] && ok "未登录访问我的主题跳登录" || bad "未登录我的主题返回 $code"
+
+
+echo "== 11. F4 搜索 / 举报 / 管理端 =="
+
+# --- 搜索 ---
+code=$(get "/forum/search?q=%E6%95%B0%E7%BB%84")
+[ "$code" = "200" ] && ok "搜索中文关键词 = 200" || bad "搜索返回 $code"
+grep -q "数组越界为什么有时不报错" /tmp/forum_body.html && ok "搜索命中标题" || bad "搜索没有命中标题"
+grep -q "共 1 个主题" /tmp/forum_body.html && ok "搜索结果显示总数" || bad "搜索结果总数不对"
+code=$(get "/forum/search?q=WA")
+grep -q "数组越界" /tmp/forum_body.html && ok "搜索覆盖正文" || bad "搜索没有覆盖正文"
+code=$(get "/forum/search?q=%25")
+[ "$code" = "200" ] && grep -q "没有找到相关主题" /tmp/forum_body.html && ok "LIKE 通配符按字面处理" || bad "LIKE 通配符未被转义"
+code=$(get "/forum/search?q=")
+[ "$code" = "200" ] && grep -q "输入关键词开始搜索" /tmp/forum_body.html && ok "空关键词显示提示" || bad "空关键词页面异常"
+longq=$(python3 -c "print('a'*120)")
+code=$(get "/forum/search?q=$longq")
+[ "$code" = "400" ] && ok "超长关键词 = 400" || bad "超长关键词返回 $code"
+code=$(get "/forum/search?q=%3Cscript%3Ealert(1)%3C/script%3E")
+[ "$code" = "200" ] && ! grep -q "<script>alert(1)</script>" /tmp/forum_body.html && ok "搜索回显转义" || bad "搜索回显未转义"
+
+# --- 举报准备 ---
+for u in f4a f4b f4un f4ban; do
+    sql "INSERT INTO user(username,password_hash,role,status)
+         SELECT '${TAG}_$u', password_hash, 0, 0 FROM user WHERE username='regress01' LIMIT 1;" >/dev/null
+done
+sql "INSERT INTO user_identity(user_id,type,value,verified,is_primary)
+     SELECT id,'email',CONCAT(username,'@oj.invalid'),1,1 FROM user WHERE username IN
+     ('${TAG}_f4a','${TAG}_f4b','${TAG}_f4ban');" >/dev/null
+sql "INSERT INTO user_identity(user_id,type,value,verified,is_primary)
+     SELECT id,'email',CONCAT(username,'@oj.invalid'),0,1 FROM user WHERE username='${TAG}_f4un';" >/dev/null
+login "${TAG}_f4a" /tmp/f4_a.jar && ok "F4 作者登录成功" || bad "F4 作者登录失败"
+login "${TAG}_f4b" /tmp/f4_b.jar && ok "F4 举报人登录成功" || bad "F4 举报人登录失败"
+login "${TAG}_f4un" /tmp/f4_un.jar && ok "F4 未验证账号登录成功" || bad "F4 未验证账号登录失败"
+login "${TAG}_f4ban" /tmp/f4_ban.jar && ok "F4 封禁账号登录成功" || bad "F4 封禁账号登录失败"
+sql "UPDATE user SET status=1 WHERE username='${TAG}_f4ban';" >/dev/null
+
+code=$(post_as /tmp/f4_a.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number="     --data-urlencode "kind=0" --data-urlencode "title=${TAG} 举报测试帖" --data-urlencode "body=用于测试举报的内容")
+f4pid=$(sql "SELECT id FROM forum_post WHERE title='${TAG} 举报测试帖' LIMIT 1;")
+[ "$code" = "302" ] && [ -n "$f4pid" ] && ok "F4 创建测试主题" || bad "F4 创建测试主题失败"
+
+code=$(post_as /tmp/f4_b.jar "/forum/p/$f4pid/report" --data-urlencode "reason=与版块主题无关")
+[ "$code" = "302" ] && ok "举报主题 = 302" || bad "举报主题返回 $code"
+get "/forum/p/$f4pid?reported=1" >/dev/null
+grep -q "举报已提交" /tmp/forum_body.html && ok "举报成功提示可见" || bad "举报成功提示缺失"
+n=$(sql "SELECT COUNT(*) FROM forum_report WHERE target_type=1 AND target_id=$f4pid;")
+[ "$n" = "1" ] && ok "举报写入数据库" || bad "举报未写入数据库（$n）"
+
+code=$(post_as /tmp/f4_b.jar "/forum/p/$f4pid/report" --data-urlencode "reason=再举报一次")
+[ "$code" = "409" ] && grep -q "已经举报过这条内容" /tmp/forum_post_h.html && ok "重复举报 = 409" || bad "重复举报返回 $code"
+code=$(post_as /tmp/f4_a.jar "/forum/p/$f4pid/report" --data-urlencode "reason=举报自己")
+[ "$code" = "400" ] && grep -q "不能举报自己的内容" /tmp/forum_post_h.html && ok "举报自己 = 400" || bad "举报自己返回 $code"
+code=$(post_as /tmp/f4_b.jar "/forum/p/$f4pid/report" --data-urlencode "reason=")
+[ "$code" = "400" ] && ok "空举报理由 = 400" || bad "空举报理由返回 $code"
+longr=$(python3 -c "print('长'*90)")
+code=$(post_as /tmp/f4_b.jar "/forum/p/$f4pid/report" --data-urlencode "reason=$longr")
+[ "$code" = "400" ] && ok "超长举报理由 = 400" || bad "超长举报理由返回 $code"
+code=$(post_as /tmp/f4_un.jar "/forum/p/$f4pid/report" --data-urlencode "reason=x")
+[ "$code" = "403" ] && ok "未验证邮箱举报 = 403" || bad "未验证举报返回 $code"
+code=$(post_as /tmp/f4_ban.jar "/forum/p/$f4pid/report" --data-urlencode "reason=x")
+[ "$code" = "403" ] && ok "封禁账号举报 = 403" || bad "封禁举报返回 $code"
+code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -d "reason=x" "$OJ/forum/p/$f4pid/report")
+[ "$code" = "302" ] && ok "未登录举报跳登录" || bad "未登录举报返回 $code"
+code=$(post_as /tmp/f4_b.jar "/forum/p/999999/report" --data-urlencode "reason=x")
+[ "$code" = "404" ] && ok "举报不存在的主题 = 404" || bad "举报不存在主题返回 $code"
+
+code=$(post_as /tmp/f4_a.jar "/forum/p/$f4pid/replies" --data-urlencode "body=${TAG} 回复内容")
+f4rid=$(sql "SELECT id FROM forum_reply WHERE post_id=$f4pid LIMIT 1;")
+[ "$code" = "302" ] && [ -n "$f4rid" ] && ok "F4 创建回复" || bad "F4 创建回复失败"
+code=$(post_as /tmp/f4_b.jar "/forum/r/$f4rid/report" --data-urlencode "reason=回复不当")
+[ "$code" = "302" ] && ok "举报回复 = 302" || bad "举报回复返回 $code"
+n=$(sql "SELECT COUNT(*) FROM forum_report WHERE target_type=2 AND target_id=$f4rid;")
+[ "$n" = "1" ] && ok "回复举报写入数据库" || bad "回复举报未写入数据库"
+sql "UPDATE forum_post SET status=1 WHERE id=$f4pid;" >/dev/null
+code=$(post_as /tmp/f4_b.jar "/forum/p/$f4pid/report" --data-urlencode "reason=x")
+[ "$code" = "404" ] && ok "隐藏主题不能举报 = 404" || bad "隐藏主题举报返回 $code"
+sql "UPDATE forum_post SET status=0 WHERE id=$f4pid;" >/dev/null
+
+# --- 管理端 ---
+login admin01 /tmp/f4_admin.jar && ok "F4 管理员登录成功" || bad "F4 管理员登录失败"
+code=$(get "/admin/forum")
+[ "$code" = "401" ] && ok "未登录管理端 = 401" || bad "未登录管理端返回 $code"
+code=$(get_as /tmp/f4_b.jar "/admin/forum")
+[ "$code" = "403" ] && ok "普通用户访问管理端 = 403" || bad "普通用户管理端返回 $code"
+code=$(get_as /tmp/f4_admin.jar "/admin/forum")
+[ "$code" = "200" ] && grep -q "${TAG} 举报测试帖" /tmp/forum_as.html && ok "管理员可见主题列表" || bad "管理端主题列表异常"
+code=$(get_as /tmp/f4_admin.jar "/admin/forum/reports")
+[ "$code" = "200" ] && grep -q "与版块主题无关" /tmp/forum_as.html && ok "举报队列显示举报" || bad "举报队列异常"
+
+code=$(post_as /tmp/f4_b.jar "/admin/forum/p/$f4pid/hide" -d "confirm=1")
+[ "$code" = "403" ] && ok "普通用户不能隐藏主题" || bad "普通用户隐藏返回 $code"
+code=$(post_as /tmp/f4_admin.jar "/admin/forum/p/$f4pid/hide" -d "confirm=1")
+[ "$code" = "302" ] && ok "管理员隐藏主题 = 302" || bad "隐藏主题返回 $code"
+[ "$(get "/forum/p/$f4pid")" = "404" ] && ok "隐藏后游客 404" || bad "隐藏后游客未 404"
+get_as /tmp/f4_admin.jar "/admin/forum?status=1" >/dev/null
+grep -q "已隐藏" /tmp/forum_as.html && ok "管理端按状态筛选到已隐藏" || bad "管理端隐藏筛选异常"
+code=$(post_as /tmp/f4_admin.jar "/admin/forum/p/$f4pid/restore" -d "confirm=1")
+[ "$code" = "302" ] && [ "$(get "/forum/p/$f4pid")" = "200" ] && ok "恢复主题后游客可见" || bad "恢复主题失败"
+
+code=$(post_as /tmp/f4_admin.jar "/admin/forum/p/$f4pid/pin" -d "confirm=1")
+n=$(sql "SELECT is_pinned FROM forum_post WHERE id=$f4pid;")
+[ "$code" = "302" ] && [ "$n" = "1" ] && ok "置顶生效" || bad "置顶失败（pinned=$n）"
+post_as /tmp/f4_admin.jar "/admin/forum/p/$f4pid/unpin" -d "confirm=1" >/dev/null
+n=$(sql "SELECT is_pinned FROM forum_post WHERE id=$f4pid;")
+[ "$n" = "0" ] && ok "取消置顶生效" || bad "取消置顶失败"
+code=$(post_as /tmp/f4_admin.jar "/admin/forum/p/$f4pid/feature" -d "confirm=1")
+n=$(sql "SELECT is_featured FROM forum_post WHERE id=$f4pid;")
+[ "$code" = "302" ] && [ "$n" = "1" ] && ok "设为精华生效" || bad "精华失败"
+post_as /tmp/f4_admin.jar "/admin/forum/p/$f4pid/unfeature" -d "confirm=1" >/dev/null
+n=$(sql "SELECT is_featured FROM forum_post WHERE id=$f4pid;")
+[ "$n" = "0" ] && ok "取消精华生效" || bad "取消精华失败"
+
+before=$(sql "SELECT reply_count FROM forum_post WHERE id=$f4pid;")
+code=$(post_as /tmp/f4_admin.jar "/admin/forum/r/$f4rid/hide" -d "confirm=1")
+after=$(sql "SELECT reply_count FROM forum_post WHERE id=$f4pid;")
+[ "$code" = "302" ] && [ "$after" = "$((before - 1))" ] && ok "隐藏回复并递减计数" || bad "隐藏回复计数异常（$before→$after）"
+post_as /tmp/f4_admin.jar "/admin/forum/r/$f4rid/restore" -d "confirm=1" >/dev/null
+after=$(sql "SELECT reply_count FROM forum_post WHERE id=$f4pid;")
+[ "$after" = "$before" ] && ok "恢复回复并还原计数" || bad "恢复回复计数异常（$after）"
+
+f4report=$(sql "SELECT id FROM forum_report WHERE target_type=1 AND target_id=$f4pid AND status=0 LIMIT 1;")
+code=$(post_as /tmp/f4_admin.jar "/admin/forum/reports/$f4report/resolve" --data-urlencode "note=已核实")
+st=$(sql "SELECT status FROM forum_report WHERE id=$f4report;")
+[ "$code" = "302" ] && [ "$st" = "1" ] && ok "处理举报 = 302 且状态为已处理" || bad "处理举报失败（$st）"
+audit=$(sql "SELECT COUNT(*) FROM admin_log WHERE action='forum_report_resolve' AND target='report:$f4report';")
+[ "$audit" = "1" ] && ok "处理举报写入审计" || bad "处理举报审计缺失"
+f4report2=$(sql "SELECT id FROM forum_report WHERE target_type=2 AND target_id=$f4rid AND status=0 LIMIT 1;")
+code=$(post_as /tmp/f4_admin.jar "/admin/forum/reports/$f4report2/dismiss" -d "confirm=1")
+st=$(sql "SELECT status FROM forum_report WHERE id=$f4report2;")
+[ "$code" = "302" ] && [ "$st" = "2" ] && ok "驳回举报 = 302 且状态为已驳回" || bad "驳回举报失败（$st）"
+audit=$(sql "SELECT COUNT(*) FROM admin_log WHERE action='forum_post_hide' AND target='post:$f4pid';")
+[ "$audit" = "1" ] && ok "隐藏主题写入审计" || bad "隐藏主题审计缺失"
+get_as /tmp/f4_admin.jar "/admin/logs" >/dev/null
+grep -q "forum_post_hide" /tmp/forum_as.html && ok "日志动作筛选包含论坛动作" || bad "日志动作筛选缺论坛动作"
 
 echo
 echo "== 小结：PASS=$PASS FAIL=$FAIL =="

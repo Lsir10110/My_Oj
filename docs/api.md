@@ -176,6 +176,9 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 | `POST` | `/forum/p/{id}/accept` | 楼主采纳回复，字段 `reply_id`；仅讨论帖 |
 | `GET` | `/forum/mine?tab=posts\|replies&p={page}` | 我的主题 / 我的回复，需登录 |
 | `POST` | `/forum/preview` | 预览 Markdown；JSON `{"text":"..."}` → `{"status":0,"html":"..."}` |
+| `GET` | `/forum/search?q={keyword}&p={page}` | 搜索未删除主题的标题与正文；关键词 ≤100 字节，`%`/`_` 按字面处理 |
+| `POST` | `/forum/p/{id}/report` | 举报主题，字段 `reason`（1..255 字符）；同人同目标只能一次 |
+| `POST` | `/forum/r/{id}/report` | 举报回复，字段同上 |
 
 | 状态码 | 含义 |
 | --- | --- |
@@ -184,12 +187,25 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 | `401` | 点赞、预览等 JSON 接口未登录 |
 | `403` | 邮箱未验证、账号被封禁、无该版块权限、题解无 AC、非作者编辑 |
 | `404` | 版块/题目/帖子/回复不存在，或已被软删除（作者与管理员可见「已删除」） |
-| `429` | 触发频率限制（发帖 60 秒/帖、20 帖/日；回复 20 秒/条、200 条/日） |
+| `409` | 重复举报同一内容 |
+| `429` | 触发频率限制（发帖 60 秒/帖、20 帖/日；回复 20 秒/条、200 条/日；举报 20 条/日） |
 | `500` | 数据库或模板异常 |
 
 发帖标题 1..120 字符、正文 1..20000 字节；回复正文 1..10000 字节。频率阈值可用
 `OJ_FORUM_POST_INTERVAL`、`OJ_FORUM_POST_DAILY`、`OJ_FORUM_REPLY_INTERVAL`、
 `OJ_FORUM_REPLY_DAILY`、`OJ_FORUM_PREVIEW_HOURLY` 覆盖（单位：秒/条/小时）。
+
+### 管理端论坛接口
+
+需要管理员角色；动作成功后 `302` 回管理页，并写入 `admin_log`（`forum_post_hide/restore/pin/unpin/feature/unfeature`、`forum_reply_hide/restore`、`forum_report_resolve/dismiss`，`target` 形如 `post:12`）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/admin/forum?q=&status=-1\|0\|1&p=` | 主题列表；`status` 省略为全部，`0` 正常，`1` 已隐藏 |
+| `GET` | `/admin/forum/reports?status=0\|1\|2\|-1&p=` | 举报队列；默认 `0` 待处理，`1` 已处理，`2` 已驳回，`-1` 全部 |
+| `POST` | `/admin/forum/p/{id}/hide\|restore\|pin\|unpin\|feature\|unfeature` | 主题治理；隐藏后游客 404 |
+| `POST` | `/admin/forum/r/{id}/hide\|restore` | 回复治理；隐藏/恢复同步维护 `reply_count` 与采纳状态 |
+| `POST` | `/admin/forum/reports/{id}/resolve\|dismiss` | 处理/驳回举报，字段 `note` 可选 |
 
 ## 判题机接口（内部）
 

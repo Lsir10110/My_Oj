@@ -853,3 +853,25 @@ a.tag:hover { background: #e4dcff; color: #3f2f8f; }
     .reply-head { flex-wrap: wrap; }
     .reply-head .like-btn { margin-left: 0; }
 }
+
+/* F4：搜索与举报 */
+.forum-search { display: flex; gap: 8px; max-width: 560px; margin: 18px 0 0; }
+.forum-search input { flex: 1; }
+.report-toggle { position: relative; display: inline-flex; }
+.report-toggle summary { cursor: pointer; list-style: none; }
+.report-toggle summary::-webkit-details-marker { display: none; }
+.report-form { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20;
+               width: min(280px, 72vw); padding: 12px; background: var(--oj-surface);
+               border: 1px solid var(--oj-line); border-radius: 10px;
+               box-shadow: 0 10px 24px rgba(23, 26, 49, .12); }
+.report-form label { display: block; font-size: 12px; color: var(--oj-muted); }
+.report-form textarea { width: 100%; margin: 6px 0 8px; padding: 8px 10px;
+                        border: 1px solid var(--oj-line); border-radius: 8px;
+                        font: inherit; font-size: 13px; resize: vertical; }
+.report-form .btn { width: 100%; }
+.reply-report .report-form { right: 0; }
+
+/* F4：论坛管理 */
+.forum-admin-tabs { display: flex; gap: 8px; margin: 0 0 16px; flex-wrap: wrap; }
+
+.forum-results { margin-top: 16px; }

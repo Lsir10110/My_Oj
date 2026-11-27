@@ -9,6 +9,7 @@
 #include "admin_model.hpp"
 #include "user_model.hpp"
 #include "admin_log_model.hpp"
+#include "forum_model.hpp"
 
 namespace ns_view
 {
@@ -147,7 +148,11 @@ namespace ns_view
                 "create", "update", "offline", "restore",
                 "case_add", "case_update", "case_delete",
                 "user_role", "user_status", "user_kick",
-                "recovery", "clean_orphans"};
+                "recovery", "clean_orphans",
+                "forum_post_hide", "forum_post_restore", "forum_post_pin", "forum_post_unpin",
+                "forum_post_feature", "forum_post_unfeature",
+                "forum_reply_hide", "forum_reply_restore",
+                "forum_report_resolve", "forum_report_dismiss"};
             const int n = static_cast<int>(sizeof(actions) / sizeof(actions[0]));
             bool known = current.empty();
             for (int i = 0; i < n; ++i)
@@ -476,6 +481,147 @@ namespace ns_view
         }
 
         // P7/P10：审计日志（过滤 + 分页）
+        // F4：管理端论坛主题列表
+        bool AdminForumPostsExpandHtml(const std::vector<ns_forum_model::AdminPostRow> &rows,
+                                       const std::string &keyword, int status_filter,
+                                       int page, int max_page, int total,
+                                       const std::string &error, std::string *html)
+        {
+            ctemplate::TemplateDictionary root("admin_forum_posts");
+            root.SetValue("title", "论坛管理");
+            root.SetValue("f_q", HtmlEscape(keyword));
+            root.SetValue("total", std::to_string(total));
+            root.SetValue("page", std::to_string(page));
+            root.SetValue("max_page", std::to_string(max_page));
+            std::string params;
+            if (!keyword.empty())
+                params += "q=" + UrlEncode(keyword) + "&";
+            if (status_filter >= 0)
+                params += "status=" + std::to_string(status_filter) + "&";
+            root.SetValue("pager_html", PagerHtml("/admin/forum", params, page, max_page));
+            if (status_filter == 0)
+                root.AddSectionDictionary("status_visible");
+            else if (status_filter == 1)
+                root.AddSectionDictionary("status_hidden");
+            else
+                root.AddSectionDictionary("status_all");
+            if (!error.empty())
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("error");
+                d->SetValue("error", HtmlEscape(error));
+            }
+            for (const auto &p : rows)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("posts");
+                d->SetValue("id", std::to_string(p.id));
+                d->SetValue("title", HtmlEscape(p.title));
+                d->SetValue("author", HtmlEscape(p.author_name));
+                d->SetValue("ctx", HtmlEscape(p.board_name.empty()
+                                                   ? ("题目 #" + p.question_number)
+                                                   : p.board_name));
+                d->SetValue("create_time", HtmlEscape(p.create_time));
+                d->SetValue("reply_count", std::to_string(p.reply_count));
+                d->SetValue("like_count", std::to_string(p.like_count));
+                d->SetValue("report_count", std::to_string(p.report_count));
+                if (p.status == 0)
+                    d->AddSectionDictionary("visible");
+                else
+                    d->AddSectionDictionary("hidden");
+                if (p.kind == 1)
+                    d->AddSectionDictionary("solution");
+                if (p.is_pinned)
+                    d->AddSectionDictionary("pinned");
+                else
+                    d->AddSectionDictionary("unpinned");
+                if (p.is_featured)
+                    d->AddSectionDictionary("featured");
+                else
+                    d->AddSectionDictionary("unfeatured");
+                if (p.report_count > 0)
+                    d->AddSectionDictionary("has_report");
+                else
+                    d->AddSectionDictionary("no_report");
+            }
+            if (rows.empty())
+                root.AddSectionDictionary("no_posts");
+            const std::string src_html = template_path + "admin_forum_posts.html";
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+
+        // F4：管理端举报队列
+        bool AdminForumReportsExpandHtml(const std::vector<ns_forum_model::ReportRow> &rows,
+                                         int status_filter, int page, int max_page, int total,
+                                         const std::string &error, std::string *html)
+        {
+            ctemplate::TemplateDictionary root("admin_forum_reports");
+            root.SetValue("title", "论坛管理");
+            root.SetValue("total", std::to_string(total));
+            root.SetValue("page", std::to_string(page));
+            root.SetValue("max_page", std::to_string(max_page));
+            std::string params;
+            if (status_filter >= 0)
+                params += "status=" + std::to_string(status_filter) + "&";
+            root.SetValue("pager_html", PagerHtml("/admin/forum/reports", params, page, max_page));
+            if (status_filter == 0)
+                root.AddSectionDictionary("tab_pending");
+            else if (status_filter == 1)
+                root.AddSectionDictionary("tab_resolved");
+            else if (status_filter == 2)
+                root.AddSectionDictionary("tab_dismissed");
+            else
+                root.AddSectionDictionary("tab_all");
+            if (!error.empty())
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("error");
+                d->SetValue("error", HtmlEscape(error));
+            }
+            for (const auto &r : rows)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("reports");
+                d->SetValue("id", std::to_string(r.id));
+                d->SetValue("reporter", HtmlEscape(r.reporter_name));
+                d->SetValue("target_title", HtmlEscape(r.target_title));
+                d->SetValue("reason", HtmlEscape(r.reason));
+                d->SetValue("create_time", HtmlEscape(r.create_time));
+                d->SetValue("post_id", std::to_string(r.post_id));
+                if (r.target_type == 1)
+                    d->AddSectionDictionary("target_post");
+                else
+                {
+                    d->AddSectionDictionary("target_reply");
+                    d->SetValue("reply_id", std::to_string(r.target_id));
+                }
+                if (r.status == 0)
+                    d->AddSectionDictionary("pending");
+                else if (r.status == 1)
+                    d->AddSectionDictionary("resolved");
+                else
+                    d->AddSectionDictionary("dismissed");
+                if (!r.handle_time.empty())
+                    d->SetValue("handle_time", HtmlEscape(r.handle_time));
+                if (!r.handle_note.empty())
+                    d->SetValue("handle_note", HtmlEscape(r.handle_note));
+            }
+            if (rows.empty())
+                root.AddSectionDictionary("no_reports");
+            const std::string src_html = template_path + "admin_forum_reports.html";
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
+        }
+
         bool AdminLogsExpandHtml(const std::vector<ns_admin_log_model::AdminLogEntry> &rows,
                                  const ns_admin_log_model::LogQuery &q,
                                  int page, int max_page, int total, std::string *html)

@@ -32,6 +32,8 @@
 
         <article class="board forum-post">
             {{#deleted}}<p class="notice bad">这篇主题已被删除，仅作者和管理员可见，不能再回复。</p>{{/deleted}}
+            {{#reported}}<p class="notice">举报已提交，管理员会尽快处理。</p>{{/reported}}
+            {{#report_error}}<p class="notice bad">{{report_error}}</p>{{/report_error}}
             <header class="forum-post-head">
                 <div class="post-head-row">
                     <div class="post-heading">
@@ -40,16 +42,30 @@
                         {{#badge_featured}}<span class="badge feat">精华</span>{{/badge_featured}}
                         {{#badge_solution}}<span class="badge sol">题解</span>{{/badge_solution}}
                     </div>
-                    {{#can_edit}}
+                    {{#has_actions}}
                     <div class="post-actions">
+                        {{#can_edit}}
                         <a class="btn" href="/forum/p/{{id}}/edit">编辑</a>
                         <form method="post" action="/forum/p/{{id}}/delete"
                               onsubmit="return confirm('删除后仅你和管理员可见，确定删除这篇主题？');">
                             <input type="hidden" name="confirm" value="1">
                             <button class="btn danger" type="submit">删除</button>
                         </form>
+                        {{/can_edit}}
+                        {{#can_report}}
+                        <details class="report-toggle">
+                            <summary class="text-link">举报</summary>
+                            <form class="report-form" method="post" action="/forum/p/{{id}}/report">
+                                <label>举报理由
+                                    <textarea name="reason" rows="2" maxlength="255"
+                                              placeholder="例如：广告、人身攻击、与版块无关" required></textarea>
+                                </label>
+                                <button class="btn danger" type="submit">提交举报</button>
+                            </form>
+                        </details>
+                        {{/can_report}}
                     </div>
-                    {{/can_edit}}
+                    {{/has_actions}}
                 </div>
                 <div class="post-meta">
                     <span>{{author}}</span><span aria-hidden="true">·</span>
@@ -104,6 +120,18 @@
                         <button class="text-link danger" type="submit">删除</button>
                     </form>
                     {{/can_delete}}
+                    {{#can_report}}
+                    <details class="report-toggle reply-report">
+                        <summary class="text-link">举报</summary>
+                        <form class="report-form" method="post" action="/forum/r/{{id}}/report">
+                            <label>举报理由
+                                <textarea name="reason" rows="2" maxlength="255"
+                                          placeholder="例如：广告、人身攻击、与主题无关" required></textarea>
+                            </label>
+                            <button class="btn danger" type="submit">提交举报</button>
+                        </form>
+                    </details>
+                    {{/can_report}}
                 </div>
                 <div class="reply-body md">{{body_html}}</div>
             </div>

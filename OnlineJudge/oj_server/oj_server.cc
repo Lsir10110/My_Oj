@@ -225,7 +225,8 @@ int main()
                 int code = 500;
                 const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
                 forum_ctrl.PostPage((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
-                                    page, req.get_header_value("Cookie"), &html, &code);
+                                    page, req.get_header_value("Cookie"), &html, &code,
+                                    req.has_param("reported"));
                 res.status = code;
                 if (html.empty())
                     html = (code == 404) ? "<h2>404</h2><p>主题不存在或已隐藏。</p>"
@@ -397,6 +398,51 @@ int main()
         int code = 500;
         forum_ctrl.Accept(static_cast<uint64_t>(atoll(req.matches[1].str().c_str())),
                           req.get_param_value("reply_id"), req.get_header_value("Cookie"),
+                          &html, &redirect, &code);
+        if (code == 302)
+        {
+            res.status = 302;
+            res.set_header("Location", redirect);
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
+    // 搜索
+    svr.Get("/forum/search", [&forum_ctrl](const Request &req, Response &res)
+            {
+        std::string html;
+        int code = 500;
+        const std::string q = req.has_param("q") ? req.get_param_value("q") : "";
+        const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+        forum_ctrl.SearchPage(q, page, &html, &code);
+        res.status = code;
+        if (html.empty())
+            html = (code == 400) ? "<h2>400</h2><p>关键词太长，请缩短后再试。</p>"
+                                 : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    // 举报（帖子/回复）
+    svr.Post(R"(/forum/p/(\d+)/report)", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+             {
+        std::string html, redirect;
+        int code = 500;
+        forum_ctrl.Report(1, static_cast<uint64_t>(atoll(req.matches[1].str().c_str())),
+                          req.get_header_value("Cookie"), req.get_param_value("reason"),
+                          &html, &redirect, &code);
+        if (code == 302)
+        {
+            res.status = 302;
+            res.set_header("Location", redirect);
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
+    svr.Post(R"(/forum/r/(\d+)/report)", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+             {
+        std::string html, redirect;
+        int code = 500;
+        forum_ctrl.Report(2, static_cast<uint64_t>(atoll(req.matches[1].str().c_str())),
+                          req.get_header_value("Cookie"), req.get_param_value("reason"),
                           &html, &redirect, &code);
         if (code == 302)
         {
@@ -1027,6 +1073,107 @@ int main()
         ctrl.SubmissionStatus(number, &json, &found);
         res.status = found ? 200 : 404;
         res.set_content(json, "application/json;charset=utf-8"); });
+
+    // ---------------- 管理端论坛（F4） ----------------
+    svr.Get("/admin/forum", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        int status_filter = -1;
+        const std::string st = req.get_param_value("status");
+        if (st == "0")
+            status_filter = 0;
+        else if (st == "1")
+            status_filter = 1;
+        int page = atoi(req.get_param_value("p").c_str());
+        std::string html;
+        if (!admin_ctrl.AdminForumPosts(req.get_param_value("q"), status_filter, page, "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get("/admin/forum/reports", [&](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        int status_filter = 0;
+        const std::string st = req.get_param_value("status");
+        if (st == "1")
+            status_filter = 1;
+        else if (st == "2")
+            status_filter = 2;
+        else if (st == "-1")
+            status_filter = -1;
+        int page = atoi(req.get_param_value("p").c_str());
+        std::string html;
+        if (!admin_ctrl.AdminForumReports(status_filter, page, "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post(R"(/admin/forum/p/(\d+)/(hide|restore|pin|unpin|feature|unfeature))",
+             [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const std::string action = req.matches[2].str();
+        std::string err;
+        if (!admin_ctrl.ModeratePost(id, action, admin, req.remote_addr, &err))
+        {
+            std::string html;
+            admin_ctrl.AdminForumPosts("", -1, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/forum"); });
+
+    svr.Post(R"(/admin/forum/r/(\d+)/(hide|restore))", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const bool hide = req.matches[2].str() == "hide";
+        std::string err;
+        if (!admin_ctrl.ModerateReply(id, hide, admin, req.remote_addr, &err))
+        {
+            std::string html;
+            admin_ctrl.AdminForumReports(0, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/forum/reports"); });
+
+    svr.Post(R"(/admin/forum/reports/(\d+)/(resolve|dismiss))", [&](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const std::string action = req.matches[2].str();
+        std::string err;
+        if (!admin_ctrl.HandleReport(id, action, req.get_param_value("note"), admin,
+                                     req.remote_addr, &err))
+        {
+            std::string html;
+            admin_ctrl.AdminForumReports(0, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/forum/reports"); });
 
     svr.listen("0.0.0.0", 8080);
     return 0;

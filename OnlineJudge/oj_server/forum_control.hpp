@@ -153,9 +153,9 @@ namespace ns_forum_control
         }
 
         bool PostPage(uint64_t id, int page, const std::string &cookie,
-                      std::string *html, int *http_code)
+                      std::string *html, int *http_code, bool reported = false)
         {
-            return ShowPost(id, page, cookie, "", "", html, http_code);
+            return ShowPost(id, page, cookie, "", "", html, http_code, "", reported);
         }
 
         // ==================== 发帖 / 编辑表单 ====================
@@ -736,6 +736,121 @@ namespace ns_forum_control
         }
 
         // Markdown 预览：JSON 请求体 {"text":"..."}，返回 {"status":0,"html":"..."}
+        // ==================== F4：搜索 ====================
+
+        bool SearchPage(const std::string &keyword_in, int page,
+                        std::string *html, int *http_code)
+        {
+            const std::string keyword = Trim(keyword_in);
+            if (keyword.size() > 100)
+            {
+                *http_code = 400;
+                return false;
+            }
+            int total = 0;
+            std::vector<PostRow> posts;
+            if (!keyword.empty() &&
+                !model_.SearchPosts(keyword, ClampPage(page), kPageSize, &posts, &total))
+            {
+                *http_code = 500;
+                return false;
+            }
+            const int max_page = MaxPage(total);
+            page = ClampPage(page);
+            if (page > max_page)
+            {
+                page = max_page;
+                posts.clear();
+                if (!keyword.empty() &&
+                    !model_.SearchPosts(keyword, page, kPageSize, &posts, &total))
+                {
+                    *http_code = 500;
+                    return false;
+                }
+            }
+            if (!view_.SearchPage(keyword, posts, page, max_page, total, html))
+            {
+                *http_code = 500;
+                return false;
+            }
+            *http_code = 200;
+            return true;
+        }
+
+        // ==================== F4：举报 ====================
+        // type: 1 帖子，2 回复；成功时 redirect 指向详情并带 reported=1
+        bool Report(int type, uint64_t id, const std::string &cookie, const std::string &reason_in,
+                    std::string *html, std::string *redirect, int *http_code)
+        {
+            ns_user_model::User u;
+            std::string err;
+            if (!LoadUser(cookie, &u, http_code, &err))
+                return false;
+
+            uint64_t post_id = 0;
+            uint64_t author_id = 0;
+            if (type == 1)
+            {
+                PostDetail post;
+                if (id == 0 || !model_.GetPost(id, &post) || post.status != 0)
+                {
+                    *http_code = 404;
+                    return false;
+                }
+                post_id = post.id;
+                author_id = post.author_id;
+            }
+            else
+            {
+                ReplyRow r;
+                PostDetail post;
+                if (id == 0 || !model_.GetReply(id, &r) || r.status != 0 ||
+                    !model_.GetPost(r.post_id, &post) || post.status != 0)
+                {
+                    *http_code = 404;
+                    return false;
+                }
+                post_id = post.id;
+                author_id = r.author_id;
+            }
+
+            const std::string reason = Trim(reason_in);
+            const std::string fail = author_id == u.id
+                                         ? "不能举报自己的内容"
+                                         : (reason.empty() ? "请填写举报理由"
+                                                           : (reason.size() > 255 ? "举报理由不能超过 255 字节" : ""));
+            if (!fail.empty())
+                return ReportFail(post_id, cookie, fail, html, http_code);
+
+            const int daily = EnvInt("OJ_FORUM_REPORT_DAILY", 20);
+            if (model_.CountReportsToday(u.id) >= daily)
+                return ReportFail(post_id, cookie, "今天的举报次数已用完，请明天再试", html, http_code, 429);
+
+            bool duplicate = false;
+            if (!model_.CreateReport(type, id, u.id, reason, &duplicate, &err))
+            {
+                if (duplicate)
+                    return ReportFail(post_id, cookie, "你已经举报过这条内容，管理员会尽快处理", html, http_code, 409);
+                return ReportFail(post_id, cookie, "提交举报失败，请稍后重试", html, http_code, 500);
+            }
+            *redirect = "/forum/p/" + std::to_string(post_id) + "?reported=1";
+            if (type == 2)
+                *redirect += "#reply-" + std::to_string(id);
+            *http_code = 302;
+            return true;
+        }
+
+        bool ReportFail(uint64_t post_id, const std::string &cookie,
+                        const std::string &msg, std::string *html, int *http_code, int code = 400)
+        {
+            // 重新渲染详情页：保留帖子上下文，把举报错误显示在顶部
+            std::string ignored;
+            if (!ShowPost(post_id, 1, cookie, ignored, ignored, html, http_code, msg, false))
+                return false;
+            *http_code = code;
+            return true;
+        }
+
         bool Preview(const std::string &cookie, const std::string &in_json,
                      std::string *out_json, int *http_code)
         {
@@ -915,7 +1030,8 @@ namespace ns_forum_control
 
         bool ShowPost(uint64_t id, int page, const std::string &cookie,
                       const std::string &reply_error, const std::string &reply_draft,
-                      std::string *html, int *http_code)
+                      std::string *html, int *http_code,
+                      const std::string &report_error = "", bool reported = false)
         {
             PostDetail post;
             if (id == 0 || !model_.GetPost(id, &post))
@@ -978,6 +1094,10 @@ namespace ns_forum_control
             opts.can_accept = logged && is_author && post.kind == 0 && post.status == 0;
             opts.deleted = post.status != 0;
             opts.can_edit = logged && post.status == 0 && (is_author || is_admin);
+            opts.can_report = logged && post.status == 0 && !is_author;
+            opts.has_actions = opts.can_edit || opts.can_report;
+            opts.reported = reported;
+            opts.report_error = report_error;
             opts.verified = logged && model_.HasVerifiedEmail(u.id);
             opts.can_reply = logged && post.status == 0 && u.status == 0 && opts.verified;
             opts.login_url = logged ? "" : "/login.html?next=/forum/p/" + std::to_string(id);

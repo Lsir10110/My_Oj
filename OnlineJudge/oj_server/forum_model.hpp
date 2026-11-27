@@ -100,6 +100,23 @@ namespace ns_forum_model
         std::string create_time;
     };
 
+    // 管理端：主题行（含待处理举报数）
+    struct AdminPostRow
+    {
+        uint64_t id = 0;
+        std::string title, author_name, board_name, question_number, create_time;
+        int status = 0, kind = 0, is_pinned = 0, is_featured = 0;
+        int reply_count = 0, like_count = 0, report_count = 0;
+    };
+
+    // 管理端：举报行
+    struct ReportRow
+    {
+        uint64_t id = 0, target_type = 0, target_id = 0, post_id = 0;
+        std::string reporter_name, target_title, reason, handle_note, create_time, handle_time;
+        int status = 0;
+    };
+
     class ForumModel
     {
     public:
@@ -713,6 +730,284 @@ namespace ns_forum_model
             }
             mysql_free_result(res);
             return true;
+        }
+
+        // ==================== F4：管理端 ====================
+
+        bool ListAdminPosts(const std::string &keyword, int status_filter, int page, int page_size,
+                            std::vector<AdminPostRow> *out, int *total)
+        {
+            if (page < 1)
+                page = 1;
+            if (page_size < 1 || page_size > 100)
+                page_size = 20;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string where = "1=1";
+            if (status_filter == 0 || status_filter == 1)
+                where += " AND p.status=" + std::to_string(status_filter);
+            if (!keyword.empty())
+            {
+                const std::string like = "'%" + LikePattern(keyword) + "%'";
+                where += " AND (p.title LIKE " + like + " OR p.body LIKE " + like + ")";
+            }
+            *total = static_cast<int>(CountWhereLocked(
+                "SELECT COUNT(*) FROM forum_post p WHERE " + where));
+            const std::string sql =
+                "SELECT p.id, p.title, u.username, IFNULL(b.name,''), p.question_number, "
+                "p.status, p.kind, p.is_pinned, p.is_featured, p.reply_count, p.like_count, "
+                "IFNULL(rp.c,0), p.create_time "
+                "FROM forum_post p JOIN user u ON u.id=p.author_id "
+                "LEFT JOIN forum_board b ON b.id=p.board_id "
+                "LEFT JOIN (SELECT target_type,target_id,COUNT(*) c FROM forum_report "
+                " WHERE status=0 GROUP BY target_type,target_id) rp "
+                " ON rp.target_type=1 AND rp.target_id=p.id "
+                "WHERE " + where + " ORDER BY p.is_pinned DESC, p.last_active_time DESC, p.id DESC LIMIT " +
+                std::to_string((page - 1) * page_size) + "," + std::to_string(page_size);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("查询管理端主题失败", nullptr);
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return Fail("读取管理端主题失败", nullptr);
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                unsigned long *lens = mysql_fetch_lengths(res);
+                AdminPostRow p;
+                p.id = StrToU64(row[0]);
+                p.title = Cell(row, lens, 1);
+                p.author_name = Cell(row, lens, 2);
+                p.board_name = Cell(row, lens, 3);
+                p.question_number = Cell(row, lens, 4);
+                p.status = atoi(row[5] ? row[5] : "0");
+                p.kind = atoi(row[6] ? row[6] : "0");
+                p.is_pinned = atoi(row[7] ? row[7] : "0");
+                p.is_featured = atoi(row[8] ? row[8] : "0");
+                p.reply_count = atoi(row[9] ? row[9] : "0");
+                p.like_count = atoi(row[10] ? row[10] : "0");
+                p.report_count = atoi(row[11] ? row[11] : "0");
+                p.create_time = Cell(row, lens, 12);
+                out->push_back(p);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        bool SetPostStatus(uint64_t id, int status, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string sql = "UPDATE forum_post SET status=" + std::to_string(status) +
+                                    " WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("更新主题状态失败", err);
+            return CountWhereLocked("SELECT COUNT(*) FROM forum_post WHERE id=" +
+                                    std::to_string(id)) > 0;
+        }
+
+        bool SetPostFlag(uint64_t id, bool pinned, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string sql = "UPDATE forum_post SET is_pinned=" + std::to_string(pinned ? 1 : 0) +
+                                    " WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("更新置顶状态失败", err);
+            return CountWhereLocked("SELECT COUNT(*) FROM forum_post WHERE id=" +
+                                    std::to_string(id)) > 0;
+        }
+
+        bool SetPostFeatured(uint64_t id, bool featured, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string sql = "UPDATE forum_post SET is_featured=" + std::to_string(featured ? 1 : 0) +
+                                    " WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("更新精华状态失败", err);
+            return CountWhereLocked("SELECT COUNT(*) FROM forum_post WHERE id=" +
+                                    std::to_string(id)) > 0;
+        }
+
+        // 隐藏/恢复回复：同步 reply_count，隐藏被采纳的回复时清空采纳
+        bool SetReplyStatus(uint64_t id, bool hidden, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string want = hidden ? "0" : "1"; // 当前应为的状态
+            const std::string next = hidden ? "1" : "0";
+            int post_id = 0;
+            {
+                const std::string sel = "SELECT post_id FROM forum_reply WHERE id=" +
+                                        std::to_string(id) + " AND status=" + want;
+                if (mysql_query(&mysql_, sel.c_str()) != 0)
+                    return Fail("查询回复失败", err);
+                MYSQL_RES *res = mysql_store_result(&mysql_);
+                MYSQL_ROW row = res ? mysql_fetch_row(res) : nullptr;
+                if (row != nullptr)
+                    post_id = atoi(row[0]);
+                if (res)
+                    mysql_free_result(res);
+                if (post_id == 0)
+                {
+                    if (err) *err = "回复不存在或状态未变化";
+                    return false;
+                }
+            }
+            if (mysql_query(&mysql_, "START TRANSACTION") != 0)
+                return Fail("开启事务失败", err);
+            const std::string upd = "UPDATE forum_reply SET status=" + next +
+                                    " WHERE id=" + std::to_string(id);
+            const std::string cnt = hidden
+                ? "UPDATE forum_post SET reply_count=GREATEST(reply_count-1,0), "
+                  "accepted_reply_id=IF(accepted_reply_id=" + std::to_string(id) +
+                  ",0,accepted_reply_id) WHERE id=" + std::to_string(post_id)
+                : "UPDATE forum_post SET reply_count=reply_count+1 WHERE id=" + std::to_string(post_id);
+            if (mysql_query(&mysql_, upd.c_str()) != 0 || mysql_query(&mysql_, cnt.c_str()) != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("更新回复状态失败", err);
+            }
+            if (mysql_query(&mysql_, "COMMIT") != 0)
+                return Fail("提交回复状态失败", err);
+            return true;
+        }
+
+        bool ListAdminReports(int status_filter, int page, int page_size,
+                              std::vector<ReportRow> *out, int *total)
+        {
+            if (page < 1)
+                page = 1;
+            if (page_size < 1 || page_size > 100)
+                page_size = 20;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string where = "1=1";
+            if (status_filter >= 0 && status_filter <= 2)
+                where = "r.status=" + std::to_string(status_filter);
+            *total = static_cast<int>(CountWhereLocked(
+                "SELECT COUNT(*) FROM forum_report r WHERE " + where));
+            const std::string sql =
+                "SELECT r.id, r.target_type, r.target_id, u.username, "
+                "CASE WHEN r.target_type=1 THEN IFNULL(p.title,'（主题已删除）') "
+                "     ELSE CONCAT('回复：', IFNULL(LEFT(rp.body,40),'（回复已删除）')) END, "
+                "r.reason, r.status, r.create_time, IFNULL(r.handle_time,''), r.handle_note, "
+                "IFNULL(p.id, IFNULL(rp.post_id,0)) "
+                "FROM forum_report r JOIN user u ON u.id=r.reporter_id "
+                "LEFT JOIN forum_post p ON r.target_type=1 AND p.id=r.target_id "
+                "LEFT JOIN forum_reply rp ON r.target_type=2 AND rp.id=r.target_id "
+                "WHERE " + where + " ORDER BY r.status ASC, r.id DESC LIMIT " +
+                std::to_string((page - 1) * page_size) + "," + std::to_string(page_size);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("查询举报队列失败", nullptr);
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return Fail("读取举报队列失败", nullptr);
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                unsigned long *lens = mysql_fetch_lengths(res);
+                ReportRow r;
+                r.id = StrToU64(row[0]);
+                r.target_type = StrToU64(row[1]);
+                r.target_id = StrToU64(row[2]);
+                r.reporter_name = Cell(row, lens, 3);
+                r.target_title = Cell(row, lens, 4);
+                r.reason = Cell(row, lens, 5);
+                r.status = atoi(row[6] ? row[6] : "0");
+                r.create_time = Cell(row, lens, 7);
+                r.handle_time = Cell(row, lens, 8);
+                r.handle_note = Cell(row, lens, 9);
+                r.post_id = StrToU64(row[10]);
+                out->push_back(r);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        bool ResolveReport(uint64_t id, uint64_t handler_id, int status,
+                           const std::string &note, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string sql =
+                "UPDATE forum_report SET status=" + std::to_string(status) +
+                ", handler_id=" + std::to_string(handler_id) +
+                ", handle_note='" + Escape(note) + "', handle_time=NOW() WHERE id=" +
+                std::to_string(id) + " AND status=0";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("处理举报失败", err);
+            if (mysql_affected_rows(&mysql_) > 0)
+                return true;
+            if (err)
+                *err = "举报不存在或已经处理过";
+            return false;
+        }
+
+        // 搜索主题：标题或正文包含关键词（仅未删除），LIKE 通配符按字面匹配
+        bool SearchPosts(const std::string &keyword, int page, int page_size,
+                         std::vector<PostRow> *out, int *total)
+        {
+            if (page < 1)
+                page = 1;
+            if (page_size < 1 || page_size > 100)
+                page_size = 20;
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string like = "'%" + LikePattern(keyword) + "%'";
+            const std::string where = "p.status=0 AND (p.title LIKE " + like +
+                                      " OR p.body LIKE " + like + ")";
+            *total = static_cast<int>(CountWhereLocked("SELECT COUNT(*) FROM forum_post p WHERE " + where));
+            const std::string sql = PostSelect() + " WHERE " + where +
+                                    " ORDER BY p.last_active_time DESC, p.id DESC LIMIT " +
+                                    std::to_string((page - 1) * page_size) + "," + std::to_string(page_size);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("搜索主题失败", nullptr);
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return Fail("读取搜索结果失败", nullptr);
+            FillPosts(res, out);
+            mysql_free_result(res);
+            return true;
+        }
+
+        // 举报频率：今天已举报次数（含已处理/驳回）
+        long long CountReportsToday(uint64_t user_id)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            return CountWhereLocked("SELECT COUNT(*) FROM forum_report WHERE reporter_id=" +
+                                    std::to_string(user_id) + " AND create_time >= CURDATE()");
+        }
+
+        // 举报；duplicate 用于区分"已经举报过"（唯一键冲突）和真正的写失败
+        bool CreateReport(int target_type, uint64_t target_id, uint64_t reporter_id,
+                          const std::string &reason, bool *duplicate, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (duplicate != nullptr)
+                *duplicate = false;
+            const std::string sql =
+                "INSERT INTO forum_report(target_type,target_id,reporter_id,reason) VALUES(" +
+                std::to_string(target_type) + "," + std::to_string(target_id) + "," +
+                std::to_string(reporter_id) + ",'" + Escape(reason) + "')";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                if (mysql_errno(&mysql_) == 1062)
+                {
+                    if (duplicate != nullptr)
+                        *duplicate = true;
+                    return false;
+                }
+                return Fail("提交举报失败", err);
+            }
+            return true;
+        }
+
+        // LIKE 的字面量：先按 SQL 字符串转义，再把 % _ 变成普通字符
+        std::string LikePattern(const std::string &keyword)
+        {
+            std::string out = Escape(keyword);
+            std::string escaped;
+            escaped.reserve(out.size() * 2);
+            for (char c : out)
+            {
+                if (c == '%' || c == '_')
+                    escaped.push_back('\\');
+                escaped.push_back(c);
+            }
+            return escaped;
         }
 
     private:

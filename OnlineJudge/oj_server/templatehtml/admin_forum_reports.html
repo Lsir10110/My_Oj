@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>举报队列 · OnlineJudge</title>
+    <style>
+        .board table { min-width: 1000px; table-layout: fixed; }
+        .crid { width: 60px; } .crreporter { width: 100px; } .crtarget { width: 250px; }
+        .crreason { width: 190px; } .crstatus { width: 80px; } .crtime { width: 140px; }
+        .crops { width: 230px; }
+        .ops form { display: inline; }
+        .ops .btn { padding: 5px 10px; font-size: 12px; margin: 2px 2px 2px 0; }
+        .ops input { width: 130px; padding: 5px 8px; font-size: 12px; }
+        .note { color: var(--oj-muted); font-size: 12px; }
+        .filterbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; padding: 14px 18px; border-bottom: 1px solid var(--oj-line); }
+        .filterbar .field-row { gap: 4px; }
+        .filterbar input, .filterbar select { min-width: 130px; }
+    </style>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/forum">论坛</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <div class="admin-tabs">
+        <nav class="admin-tabs-inner" aria-label="管理导航">
+            <a href="/admin">管理后台</a>
+            <a href="/admin/problems">题目管理</a>
+            <a href="/admin/users">用户管理</a>
+            <a class="current" href="/admin/forum">论坛管理</a>
+            <a href="/admin/logs">操作日志</a>
+            <a href="/admin/metrics">运行指标</a>
+        </nav>
+    </div>
+
+    <main class="wrap">
+        <div class="page-head">
+            <div>
+                <p class="kicker">ADMIN / FORUM</p>
+                <h1>举报队列</h1>
+                <p class="sub">处理用户对主题和回复的举报；处理结果与备注会写入操作日志。</p>
+            </div>
+        </div>
+
+        <div class="forum-admin-tabs">
+            <a class="btn" href="/admin/forum">主题</a>
+            <a class="btn primary" href="/admin/forum/reports">举报队列</a>
+        </div>
+
+        <form class="filterbar" method="GET" action="/admin/forum/reports">
+            <div class="field-row">
+                <span class="label">状态</span>
+                <select name="status">
+                    <option value="0"{{#tab_pending}} selected{{/tab_pending}}>待处理</option>
+                    <option value="1"{{#tab_resolved}} selected{{/tab_resolved}}>已处理</option>
+                    <option value="2"{{#tab_dismissed}} selected{{/tab_dismissed}}>已驳回</option>
+                    <option value="-1"{{#tab_all}} selected{{/tab_all}}>全部</option>
+                </select>
+            </div>
+            <button class="btn primary" type="submit">筛选</button>
+            <a class="reset" href="/admin/forum/reports">重置</a>
+        </form>
+
+        <section class="board">
+            <div class="card-head">
+                <h2>举报记录</h2>
+                <span class="count">共 {{total}} 条 · 第 {{page}} / {{max_page}} 页</span>
+            </div>
+
+            {{#error}}<p class="notice bad">{{error}}</p>{{/error}}
+
+            <div class="table-wrap" role="region" aria-label="举报记录" tabindex="0">
+                <table>
+                    <colgroup>
+                        <col class="crid"><col class="crreporter"><col class="crtarget"><col class="crreason">
+                        <col class="crstatus"><col class="crtime"><col class="crops">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col">编号</th><th scope="col">举报人</th><th scope="col">对象</th>
+                            <th scope="col">理由</th><th scope="col">状态</th><th scope="col">时间</th>
+                            <th scope="col">处理</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{#reports}}
+                        <tr>
+                            <td>{{id}}</td>
+                            <td>{{reporter}}</td>
+                            <td>
+                                {{#target_post}}<span class="badge">主题</span>{{/target_post}}
+                                {{#target_reply}}<span class="badge">回复</span>{{/target_reply}}
+                                <a class="text-link" href="/forum/p/{{post_id}}" target="_blank">{{target_title}}</a>
+                            </td>
+                            <td>{{reason}}</td>
+                            <td>{{#pending}}<span class="badge warn">待处理</span>{{/pending}}{{#resolved}}<span class="badge ok">已处理</span>{{/resolved}}{{#dismissed}}<span class="badge">已驳回</span>{{/dismissed}}</td>
+                            <td>{{create_time}}{{#handle_time}}<div class="note">处理：{{handle_time}}</div>{{/handle_time}}{{#handle_note}}<div class="note">{{handle_note}}</div>{{/handle_note}}</td>
+                            <td class="ops">
+                                {{#pending}}
+                                <form method="post" action="/admin/forum/reports/{{id}}/resolve">
+                                    <input name="note" type="text" maxlength="120" placeholder="处理备注（可选）">
+                                    <button class="btn primary" type="submit">处理</button>
+                                </form>
+                                <form method="post" action="/admin/forum/reports/{{id}}/dismiss">
+                                    <input type="hidden" name="confirm" value="1">
+                                    <button class="btn" type="submit">驳回</button>
+                                </form>
+                                {{/pending}}
+                            </td>
+                        </tr>
+                        {{/reports}}
+                    </tbody>
+                </table>
+            </div>
+
+            {{#no_reports}}
+            <div class="empty"><strong>没有举报记录</strong><p>当前筛选条件下没有需要处理的举报。</p></div>
+            {{/no_reports}}
+
+            <div class="board-foot">
+                <span>第 {{page}} / {{max_page}} 页 · 共 {{total}} 条</span>
+                {{pager_html}}
+            </div>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 论坛管理</span>
+        <span>C++11 · GNU G++</span>
+    </footer>
+
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+    <script src="/pager.js"></script>
+</body>
+</html>

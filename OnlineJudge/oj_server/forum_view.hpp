@@ -33,6 +33,10 @@ namespace ns_forum_view
         bool can_edit = false;
         bool can_moderate = false;
         bool can_accept = false;
+        bool can_report = false;       // 登录且不是作者：可以举报这篇主题
+        bool has_actions = false;      // 是否渲染标题右上角的操作区（编辑/删除/举报）
+        bool reported = false;         // 刚提交过举报，显示成功提示
+        std::string report_error;      // 举报失败原因（重复/自身/超长等）
         uint64_t viewer_id = 0;
         bool deleted = false;
         std::string login_url;
@@ -172,6 +176,7 @@ namespace ns_forum_view
             root.SetValue("reply_draft", ns_view::HtmlEscape(opts.reply_draft));
             root.SetValue("pager_html",
                           ns_view::View::PagerHtml("/forum/p/" + std::to_string(post.id), "", page, max_page));
+            root.SetValue("report_login_url", ns_view::HtmlEscape("/login.html?next=/forum/p/" + std::to_string(post.id)));
 
             if (post.kind == 1)
                 root.AddSectionDictionary("badge_solution");
@@ -183,6 +188,17 @@ namespace ns_forum_view
                 root.AddSectionDictionary("deleted");
             if (opts.can_edit)
                 root.AddSectionDictionary("can_edit");
+            if (opts.can_report)
+                root.AddSectionDictionary("can_report");
+            if (opts.has_actions)
+                root.AddSectionDictionary("has_actions");
+            if (opts.reported)
+                root.AddSectionDictionary("reported");
+            if (!opts.report_error.empty())
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("report_error");
+                d->SetValue("report_error", ns_view::HtmlEscape(opts.report_error));
+            }
             if (opts.can_reply)
                 root.AddSectionDictionary("can_reply");
             else if (opts.deleted)
@@ -230,6 +246,8 @@ namespace ns_forum_view
                 d->SetValue("body_html", ns_markdown::Renderer::ToHtml(r.body));
                 if (opts.logged_in && (opts.can_moderate || opts.viewer_id == r.author_id))
                     d->AddSectionDictionary("can_delete");
+                if (opts.logged_in && opts.viewer_id != r.author_id)
+                    d->AddSectionDictionary("can_report");
                 if (opts.can_accept && r.id != post.accepted_reply_id)
                 {
                     d->AddSectionDictionary("can_accept");
@@ -284,6 +302,46 @@ namespace ns_forum_view
                     root.AddSectionDictionary("no_posts");
             }
             return Render("forum_mine.html", &root, html);
+        }
+
+        // F4：论坛搜索结果
+        bool SearchPage(const std::string &keyword, const std::vector<PostRow> &posts,
+                        int page, int max_page, int total, std::string *html)
+        {
+            ctemplate::TemplateDictionary root("forum_search");
+            root.SetValue("keyword", ns_view::HtmlEscape(keyword));
+            root.SetValue("total", std::to_string(total));
+            root.SetValue("pager_html", ns_view::View::PagerHtml(
+                "/forum/search", "q=" + UrlEncode(keyword) + "&", page, max_page));
+            if (!keyword.empty())
+                root.AddSectionDictionary("has_keyword");
+            if (keyword.empty())
+                root.AddSectionDictionary("empty_keyword");
+            else if (posts.empty())
+                root.AddSectionDictionary("no_result");
+            else
+                AddPostList(&root, "posts", posts);
+            return Render("forum_search.html", &root, html);
+        }
+
+        // URL 编码（分页参数里的关键词）
+        static std::string UrlEncode(const std::string &in)
+        {
+            static const char *hex = "0123456789ABCDEF";
+            std::string out;
+            for (unsigned char c : in)
+            {
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~')
+                    out.push_back(static_cast<char>(c));
+                else
+                {
+                    out.push_back('%');
+                    out.push_back(hex[c >> 4]);
+                    out.push_back(hex[c & 0x0f]);
+                }
+            }
+            return out;
         }
 
         bool FormPage(const PostForm &form, std::string *html)

@@ -22,6 +22,7 @@
 #include "oj_model.hpp"
 #include "admin_model.hpp"
 #include "admin_log_model.hpp"
+#include "forum_model.hpp"
 
 namespace ns_admin_control
 {
@@ -503,6 +504,102 @@ namespace ns_admin_control
             return html;
         }
 
+        // ==================== F4：论坛管理 ====================
+
+        bool AdminForumPosts(const std::string &keyword, int status_filter, int page,
+                             const std::string &error, std::string *html)
+        {
+            const int kPageSize = 20;
+            std::vector<ns_forum_model::AdminPostRow> rows;
+            int total = 0;
+            if (!forum_model_.ListAdminPosts(keyword, status_filter, page < 1 ? 1 : page, kPageSize,
+                                             &rows, &total))
+                return view_.AdminForumPostsExpandHtml(rows, keyword, status_filter, 1, 1, 0,
+                                                       "读取论坛主题失败", html);
+            int max_page = (total + kPageSize - 1) / kPageSize;
+            if (max_page < 1)
+                max_page = 1;
+            int cur = page < 1 ? 1 : (page > max_page ? max_page : page);
+            if (cur != page && !rows.empty())
+            {
+                rows.clear();
+                forum_model_.ListAdminPosts(keyword, status_filter, cur, kPageSize, &rows, &total);
+            }
+            return view_.AdminForumPostsExpandHtml(rows, keyword, status_filter, cur, max_page,
+                                                   total, error, html);
+        }
+
+        bool AdminForumReports(int status_filter, int page,
+                               const std::string &error, std::string *html)
+        {
+            const int kPageSize = 20;
+            std::vector<ns_forum_model::ReportRow> rows;
+            int total = 0;
+            if (!forum_model_.ListAdminReports(status_filter, page < 1 ? 1 : page, kPageSize,
+                                               &rows, &total))
+                return view_.AdminForumReportsExpandHtml({}, status_filter, 1, 1, 0,
+                                                         "读取举报队列失败", html);
+            int max_page = (total + kPageSize - 1) / kPageSize;
+            if (max_page < 1)
+                max_page = 1;
+            int cur = page < 1 ? 1 : (page > max_page ? max_page : page);
+            if (cur != page && !rows.empty())
+            {
+                rows.clear();
+                forum_model_.ListAdminReports(status_filter, cur, kPageSize, &rows, &total);
+            }
+            return view_.AdminForumReportsExpandHtml(rows, status_filter, cur, max_page, total,
+                                                     error, html);
+        }
+
+        bool ModeratePost(uint64_t id, const std::string &action, const User &admin,
+                          const std::string &ip, std::string *err)
+        {
+            std::string audit, detail;
+            bool ok = false;
+            if (action == "hide")
+                ok = forum_model_.SetPostStatus(id, 1, err), audit = "forum_post_hide", detail = "隐藏主题";
+            else if (action == "restore")
+                ok = forum_model_.SetPostStatus(id, 0, err), audit = "forum_post_restore", detail = "恢复主题";
+            else if (action == "pin")
+                ok = forum_model_.SetPostFlag(id, true, err), audit = "forum_post_pin", detail = "置顶";
+            else if (action == "unpin")
+                ok = forum_model_.SetPostFlag(id, false, err), audit = "forum_post_unpin", detail = "取消置顶";
+            else if (action == "feature")
+                ok = forum_model_.SetPostFeatured(id, true, err), audit = "forum_post_feature", detail = "设为精华";
+            else if (action == "unfeature")
+                ok = forum_model_.SetPostFeatured(id, false, err), audit = "forum_post_unfeature", detail = "取消精华";
+            else
+                return Fail(err, "未知操作");
+            if (!ok)
+                return false;
+            Audit(admin, audit, "post:" + std::to_string(id), detail, ip);
+            return true;
+        }
+
+        bool ModerateReply(uint64_t id, bool hide, const User &admin,
+                           const std::string &ip, std::string *err)
+        {
+            if (!forum_model_.SetReplyStatus(id, hide, err))
+                return false;
+            Audit(admin, hide ? "forum_reply_hide" : "forum_reply_restore",
+                  "reply:" + std::to_string(id), hide ? "隐藏回复" : "恢复回复", ip);
+            return true;
+        }
+
+        bool HandleReport(uint64_t id, const std::string &action, const std::string &note,
+                          const User &admin, const std::string &ip, std::string *err)
+        {
+            const int status = action == "resolve" ? 1 : 2;
+            const std::string audit = action == "resolve" ? "forum_report_resolve"
+                                                          : "forum_report_dismiss";
+            if (!forum_model_.ResolveReport(id, admin.id, status, note, err))
+                return false;
+            Audit(admin, audit, "report:" + std::to_string(id),
+                  note.empty() ? (action == "resolve" ? "已处理" : "已驳回") : note, ip);
+            return true;
+        }
+
     private:
         static std::string Field(const std::map<std::string, std::string> &m, const std::string &k)
         {
@@ -548,5 +645,6 @@ namespace ns_admin_control
         std::function<std::string()> metrics_json_;
         ns_admin_model::AdminModel admin_model_;
         ns_admin_log_model::AdminLogModel log_model_;
+        ns_forum_model::ForumModel forum_model_;
     };
 }
