@@ -171,13 +171,17 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 | `POST` | `/forum/p/{id}/delete` | 软删除主题（表单需带 `confirm=1`） |
 | `POST` | `/forum/p/{id}/replies` | 回复主题，字段 `body` |
 | `POST` | `/forum/r/{id}/delete` | 软删除回复 |
+| `POST` | `/forum/p/{id}/like` | 点赞/取消主题；JSON，返回 `{"status":0,"liked":true,"like_count":N}` |
+| `POST` | `/forum/r/{id}/like` | 点赞/取消回复，返回同上 |
+| `POST` | `/forum/p/{id}/accept` | 楼主采纳回复，字段 `reply_id`；仅讨论帖 |
+| `GET` | `/forum/mine?tab=posts\|replies&p={page}` | 我的主题 / 我的回复，需登录 |
 | `POST` | `/forum/preview` | 预览 Markdown；JSON `{"text":"..."}` → `{"status":0,"html":"..."}` |
 
 | 状态码 | 含义 |
 | --- | --- |
 | `302` | 成功（发帖/编辑/删除/回复后跳转）或未登录跳登录页 |
 | `400` | 参数校验失败（空白、超长、目标非法），页面保留草稿并给出原因 |
-| `401` | 预览等 JSON 接口未登录 |
+| `401` | 点赞、预览等 JSON 接口未登录 |
 | `403` | 邮箱未验证、账号被封禁、无该版块权限、题解无 AC、非作者编辑 |
 | `404` | 版块/题目/帖子/回复不存在，或已被软删除（作者与管理员可见「已删除」） |
 | `429` | 触发频率限制（发帖 60 秒/帖、20 帖/日；回复 20 秒/条、200 条/日） |

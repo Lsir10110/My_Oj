@@ -356,6 +356,56 @@ int main()
         }
         forum_fail(req, res, code, html); });
 
+    svr.Get("/forum/mine", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+            {
+        std::string html;
+        int code = 500;
+        const std::string tab = req.has_param("tab") ? req.get_param_value("tab") : "posts";
+        int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+        forum_ctrl.MinePage(tab, page, req.get_header_value("Cookie"), &html, &code);
+        if (code == 401)
+        {
+            res.status = 302;
+            res.set_header("Location", LoginRedirect(req));
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
+    svr.Post(R"(/forum/p/(\d+)/like)", [&forum_ctrl](const Request &req, Response &res)
+             {
+        std::string out;
+        int code = 500;
+        forum_ctrl.LikePost(static_cast<uint64_t>(atoll(req.matches[1].str().c_str())),
+                            req.get_header_value("Cookie"), &out, &code);
+        res.status = code;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(out, "application/json;charset=utf-8"); });
+
+    svr.Post(R"(/forum/r/(\d+)/like)", [&forum_ctrl](const Request &req, Response &res)
+             {
+        std::string out;
+        int code = 500;
+        forum_ctrl.LikeReply(static_cast<uint64_t>(atoll(req.matches[1].str().c_str())),
+                             req.get_header_value("Cookie"), &out, &code);
+        res.status = code;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(out, "application/json;charset=utf-8"); });
+
+    svr.Post(R"(/forum/p/(\d+)/accept)", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+             {
+        std::string html, redirect;
+        int code = 500;
+        forum_ctrl.Accept(static_cast<uint64_t>(atoll(req.matches[1].str().c_str())),
+                          req.get_param_value("reply_id"), req.get_header_value("Cookie"),
+                          &html, &redirect, &code);
+        if (code == 302)
+        {
+            res.status = 302;
+            res.set_header("Location", redirect);
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
     svr.Post("/forum/preview", [&forum_ctrl](const Request &req, Response &res)
              {
         std::string out;

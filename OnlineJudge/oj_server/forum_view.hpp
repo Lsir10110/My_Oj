@@ -32,6 +32,7 @@ namespace ns_forum_view
         bool can_reply = false;
         bool can_edit = false;
         bool can_moderate = false;
+        bool can_accept = false;
         uint64_t viewer_id = 0;
         bool deleted = false;
         std::string login_url;
@@ -161,6 +162,11 @@ namespace ns_forum_view
             root.SetValue("like_count", std::to_string(post.like_count));
             root.SetValue("view_count", std::to_string(post.view_count));
             root.SetValue("body_html", ns_markdown::Renderer::ToHtml(post.body));
+            root.SetValue("post_liked_attr", post.liked ? "true" : "false");
+            if (post.liked)
+                root.AddSectionDictionary("post_liked");
+            if (post.status == 0)
+                root.AddSectionDictionary("post_likeable");
             root.SetValue("reply_total", std::to_string(total));
             root.SetValue("login_url", ns_view::HtmlEscape(opts.login_url));
             root.SetValue("reply_draft", ns_view::HtmlEscape(opts.reply_draft));
@@ -218,9 +224,18 @@ namespace ns_forum_view
                 d->SetValue("author", ns_view::HtmlEscape(r.author_name));
                 d->SetValue("create_time", ns_view::HtmlEscape(r.create_time));
                 d->SetValue("like_count", std::to_string(r.like_count));
+                d->SetValue("liked_attr", r.liked ? "true" : "false");
+                if (r.liked)
+                    d->AddSectionDictionary("liked");
                 d->SetValue("body_html", ns_markdown::Renderer::ToHtml(r.body));
                 if (opts.logged_in && (opts.can_moderate || opts.viewer_id == r.author_id))
                     d->AddSectionDictionary("can_delete");
+                if (opts.can_accept && r.id != post.accepted_reply_id)
+                {
+                    d->AddSectionDictionary("can_accept");
+                    d->SetValue("post_id", std::to_string(post.id));
+                    d->SetValue("accept_label", post.accepted_reply_id != 0 ? "改为采纳" : "采纳");
+                }
                 if (post.accepted_reply_id != 0 && post.accepted_reply_id == r.id)
                     d->AddSectionDictionary("accepted");
                 ++floor;
@@ -228,6 +243,47 @@ namespace ns_forum_view
             if (replies.empty())
                 root.AddSectionDictionary("no_replies");
             return Render("forum_post.html", &root, html);
+        }
+
+        // F3：我的主题 / 我的回复
+        bool MinePage(const std::string &tab, const std::vector<PostRow> &posts,
+                      const std::vector<MineReply> &replies, int page, int max_page,
+                      int total, std::string *html)
+        {
+            ctemplate::TemplateDictionary root("forum_mine");
+            const bool reply_tab = (tab == "replies");
+            root.SetValue("total", std::to_string(total));
+            if (reply_tab)
+                root.AddSectionDictionary("tab_replies_active");
+            else
+                root.AddSectionDictionary("tab_posts_active");
+            root.SetValue("pager_html", ns_view::View::PagerHtml(
+                                            "/forum/mine",
+                                            std::string("tab=") + (reply_tab ? "replies" : "posts") + "&",
+                                            page, max_page));
+
+            if (reply_tab)
+            {
+                for (const auto &r : replies)
+                {
+                    ctemplate::TemplateDictionary *d = root.AddSectionDictionary("mine_replies");
+                    d->SetValue("id", std::to_string(r.id));
+                    d->SetValue("post_id", std::to_string(r.post_id));
+                    d->SetValue("post_title", ns_view::HtmlEscape(r.post_title));
+                    d->SetValue("excerpt", ns_view::HtmlEscape(Excerpt(r.body, 160)));
+                    d->SetValue("like_count", std::to_string(r.like_count));
+                    d->SetValue("create_time", ns_view::HtmlEscape(r.create_time));
+                }
+                if (replies.empty())
+                    root.AddSectionDictionary("no_replies");
+            }
+            else
+            {
+                AddPostList(&root, "mine_posts", posts);
+                if (posts.empty())
+                    root.AddSectionDictionary("no_posts");
+            }
+            return Render("forum_mine.html", &root, html);
         }
 
         bool FormPage(const PostForm &form, std::string *html)
@@ -271,6 +327,20 @@ namespace ns_forum_view
         }
 
     private:
+        // 截断到不超过 limit 字节，且不切断 UTF-8 字符
+        static std::string Excerpt(const std::string &s, size_t limit)
+        {
+            if (s.size() <= limit)
+                return s;
+            size_t n = limit;
+            while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80)
+                --n;
+            std::string out = s.substr(0, n);
+            while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' '))
+                out.pop_back();
+            return out + "…";
+        }
+
         void AddPostList(ctemplate::TemplateDictionary *root, const std::string &section,
                          const std::vector<PostRow> &posts)
         {

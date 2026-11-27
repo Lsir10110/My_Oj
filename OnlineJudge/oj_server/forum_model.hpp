@@ -67,6 +67,7 @@ namespace ns_forum_model
         int is_featured;
         uint64_t accepted_reply_id;
         int status;
+        bool liked = false;      // 当前浏览者是否点过赞（运行期字段，不入库）
         std::string create_time;
         std::string last_active_time;
         PostDetail()
@@ -83,8 +84,20 @@ namespace ns_forum_model
         std::string body;
         int status;
         int like_count;
+        bool liked = false;      // 同上，运行期字段
         std::string create_time;
         ReplyRow() : id(0), post_id(0), author_id(0), status(0), like_count(0) {}
+    };
+
+    // F3：我的回复列表（带主题标题，便于跳回）
+    struct MineReply
+    {
+        uint64_t id = 0;
+        uint64_t post_id = 0;
+        std::string post_title;
+        std::string body;
+        int like_count = 0;
+        std::string create_time;
     };
 
     class ForumModel
@@ -527,6 +540,179 @@ namespace ns_forum_model
             std::string sql = "UPDATE forum_post SET view_count=view_count+1 WHERE id=" +
                               std::to_string(id);
             return mysql_query(&mysql_, sql.c_str()) == 0;
+        }
+
+
+        // ==================== F3：点赞 / 采纳 / 我的主题 ====================
+
+        bool IsLiked(uint64_t user_id, int target_type, uint64_t target_id)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            return CountWhereLocked("SELECT COUNT(*) FROM forum_like WHERE user_id=" +
+                                    std::to_string(user_id) + " AND target_type=" +
+                                    std::to_string(target_type) + " AND target_id=" +
+                                    std::to_string(target_id)) > 0;
+        }
+
+        // 点赞/取消点赞：同一用户对同一对象切换，计数在事务内维护
+        bool ToggleLike(uint64_t user_id, int target_type, uint64_t target_id,
+                        bool *liked, int *like_count, std::string *err)
+        {
+            if (target_type != 1 && target_type != 2)
+                return Fail("未知的点赞对象", err);
+            const std::string table = target_type == 1 ? "forum_post" : "forum_reply";
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (mysql_query(&mysql_, "START TRANSACTION") != 0)
+                return Fail("开启事务失败", err);
+
+            // 锁住目标行，避免并发自增丢失
+            std::string lock_sql = "SELECT like_count FROM " + table + " WHERE id=" +
+                                   std::to_string(target_id) + " FOR UPDATE";
+            if (mysql_query(&mysql_, lock_sql.c_str()) != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("查询点赞对象失败", err);
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("读取点赞对象失败", err);
+            }
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row == nullptr)
+            {
+                mysql_free_result(res);
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("点赞对象不存在", err);
+            }
+            int count = atoi(row[0] ? row[0] : "0");
+            mysql_free_result(res);
+
+            std::string key = " WHERE user_id=" + std::to_string(user_id) +
+                              " AND target_type=" + std::to_string(target_type) +
+                              " AND target_id=" + std::to_string(target_id);
+            std::string ins = "INSERT IGNORE INTO forum_like(user_id,target_type,target_id) VALUES(" +
+                              std::to_string(user_id) + "," + std::to_string(target_type) + "," +
+                              std::to_string(target_id) + ")";
+            if (mysql_query(&mysql_, ins.c_str()) != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("写入点赞失败", err);
+            }
+            const bool added = mysql_affected_rows(&mysql_) > 0;
+            std::string upd;
+            if (added)
+            {
+                upd = "UPDATE " + table + " SET like_count=like_count+1 WHERE id=" +
+                      std::to_string(target_id);
+                count += 1;
+                *liked = true;
+            }
+            else
+            {
+                std::string del = "DELETE FROM forum_like" + key;
+                if (mysql_query(&mysql_, del.c_str()) != 0)
+                {
+                    mysql_query(&mysql_, "ROLLBACK");
+                    return Fail("取消点赞失败", err);
+                }
+                upd = "UPDATE " + table + " SET like_count=GREATEST(like_count-1,0) WHERE id=" +
+                      std::to_string(target_id);
+                count = count > 0 ? count - 1 : 0;
+                *liked = false;
+            }
+            if (mysql_query(&mysql_, upd.c_str()) != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("更新点赞数失败", err);
+            }
+            if (mysql_query(&mysql_, "COMMIT") != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("提交事务失败", err);
+            }
+            *like_count = count;
+            return true;
+        }
+
+        // 采纳：只更新指针，权限与回复归属由控制层校验
+        bool SetAccepted(uint64_t post_id, uint64_t reply_id, uint64_t author_id, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE forum_post SET accepted_reply_id=" + std::to_string(reply_id) +
+                              " WHERE id=" + std::to_string(post_id) +
+                              " AND author_id=" + std::to_string(author_id) +
+                              " AND kind=0 AND status=0";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("采纳答案失败", err);
+            if (mysql_affected_rows(&mysql_) > 0)
+                return true;
+            // 选择同一条回复时 affected=0，再确认一次当前值
+            return CountWhereLocked("SELECT COUNT(*) FROM forum_post WHERE id=" +
+                                    std::to_string(post_id) + " AND author_id=" +
+                                    std::to_string(author_id) + " AND kind=0 AND status=0 AND accepted_reply_id=" +
+                                    std::to_string(reply_id)) > 0;
+        }
+
+        bool ListPostsByAuthor(uint64_t user_id, int page, int page_size,
+                               std::vector<PostRow> *out, int *total)
+        {
+            if (page < 1)
+                page = 1;
+            if (page_size < 1 || page_size > 100)
+                page_size = 20;
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string where = "p.author_id=" + std::to_string(user_id) + " AND p.status=0";
+            *total = static_cast<int>(CountWhereLocked("SELECT COUNT(*) FROM forum_post p WHERE " + where));
+            std::string sql = PostSelect() + " WHERE " + where + " ORDER BY p.last_active_time DESC, p.id DESC LIMIT " +
+                              std::to_string((page - 1) * page_size) + "," + std::to_string(page_size);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("查询我的主题失败", nullptr);
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return Fail("读取我的主题失败", nullptr);
+            FillPosts(res, out);
+            mysql_free_result(res);
+            return true;
+        }
+
+        bool ListRepliesByAuthor(uint64_t user_id, int page, int page_size,
+                                 std::vector<MineReply> *out, int *total)
+        {
+            if (page < 1)
+                page = 1;
+            if (page_size < 1 || page_size > 100)
+                page_size = 20;
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string where = "r.author_id=" + std::to_string(user_id) +
+                                      " AND r.status=0 AND p.status=0";
+            *total = static_cast<int>(CountWhereLocked(
+                "SELECT COUNT(*) FROM forum_reply r JOIN forum_post p ON p.id=r.post_id WHERE " + where));
+            std::string sql = "SELECT r.id, r.post_id, p.title, r.body, r.like_count, r.create_time "
+                              "FROM forum_reply r JOIN forum_post p ON p.id=r.post_id WHERE " +
+                              where + " ORDER BY r.id DESC LIMIT " +
+                              std::to_string((page - 1) * page_size) + "," + std::to_string(page_size);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("查询我的回复失败", nullptr);
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return Fail("读取我的回复失败", nullptr);
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                unsigned long *lens = mysql_fetch_lengths(res);
+                MineReply r;
+                r.id = StrToU64(row[0]);
+                r.post_id = StrToU64(row[1]);
+                r.post_title = Cell(row, lens, 2);
+                r.body = Cell(row, lens, 3);
+                r.like_count = atoi(row[4] ? row[4] : "0");
+                r.create_time = Cell(row, lens, 5);
+                out->push_back(r);
+            }
+            mysql_free_result(res);
+            return true;
         }
 
     private:

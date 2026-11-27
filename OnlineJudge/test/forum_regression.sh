@@ -34,6 +34,7 @@ login() {
 }
 
 cleanup() {
+    sql "DELETE FROM forum_like WHERE user_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%');" >/dev/null 2>&1
     sql "DELETE FROM forum_reply WHERE post_id IN (SELECT id FROM forum_post WHERE title LIKE '${TAG}%');" >/dev/null 2>&1
     sql "DELETE FROM forum_post WHERE title LIKE '${TAG}%';" >/dev/null 2>&1
     sql "DELETE FROM user_identity WHERE user_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%');" >/dev/null 2>&1
@@ -282,6 +283,92 @@ code=$(post_as /tmp/f2_admin.jar "/admin/users/$bid/status" --data-urlencode "st
 code=$(post_as /tmp/f2_ver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" \
     --data-urlencode "title=x" --data-urlencode "body=y")
 [ "$code" = "403" ] && grep -q "账号已被封禁" /tmp/forum_post_h.html && ok "封禁用户发帖 = 403" || bad "封禁用户发帖返回 $code"
+
+echo "== 10. F3 点赞 / 采纳 / 我的主题 =="
+for u in _a _b _unver _ban; do
+    sql "INSERT INTO user(username,password_hash,role,status) SELECT '${TAG}${u}',password_hash,0,0 FROM user WHERE id=4;" >/dev/null
+done
+sql "INSERT INTO user_identity(user_id,type,value,verified,is_primary)
+     SELECT id,'email',CONCAT(username,'@oj.invalid'),1,1 FROM user WHERE username IN ('${TAG}_a','${TAG}_b','${TAG}_ban');" >/dev/null
+sql "INSERT INTO user_identity(user_id,type,value,verified,is_primary)
+     SELECT id,'email',CONCAT(username,'@oj.invalid'),0,1 FROM user WHERE username='${TAG}_unver';" >/dev/null
+login "${TAG}_a" /tmp/f3_a.jar && ok "F3 作者登录成功" || bad "F3 作者登录失败"
+login "${TAG}_b" /tmp/f3_b.jar && ok "F3 读者登录成功" || bad "F3 读者登录失败"
+login "${TAG}_unver" /tmp/f3_unver.jar && ok "F3 未验证账号登录成功" || bad "F3 未验证登录失败"
+login "${TAG}_ban" /tmp/f3_ban.jar && ok "F3 封禁账号登录成功" || bad "F3 封禁账号登录失败"
+sql "UPDATE user SET status=1 WHERE username='${TAG}_ban';" >/dev/null
+
+code=$(post_as /tmp/f3_a.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" \
+    --data-urlencode "kind=0" --data-urlencode "title=${TAG} F3 采纳测试" --data-urlencode "body=正文")
+lpid=$(sql "SELECT id FROM forum_post WHERE title='${TAG} F3 采纳测试' LIMIT 1;")
+[ "$code" = "302" ] && [ -n "$lpid" ] && ok "F3 创建讨论帖" || bad "F3 创建讨论帖失败（$code）"
+code=$(post_as /tmp/f3_a.jar "/forum/p/$lpid/replies" --data-urlencode "body=作者补充")
+rid_a=$(sql "SELECT id FROM forum_reply WHERE post_id=$lpid AND author_id=(SELECT id FROM user WHERE username='${TAG}_a') LIMIT 1;")
+code2=$(post_as /tmp/f3_b.jar "/forum/p/$lpid/replies" --data-urlencode "body=读者答案")
+rid_b=$(sql "SELECT id FROM forum_reply WHERE post_id=$lpid AND author_id=(SELECT id FROM user WHERE username='${TAG}_b') LIMIT 1;")
+[ "$code" = "302" ] && [ "$code2" = "302" ] && ok "F3 两条回复写入" || bad "F3 回复失败（$code/$code2）"
+
+base=$(sql "SELECT like_count FROM forum_post WHERE id=$lpid;")
+code=$(post_as /tmp/f3_b.jar "/forum/p/$lpid/like" -d "confirm=1")
+now=$(sql "SELECT like_count FROM forum_post WHERE id=$lpid;")
+[ "$code" = "200" ] && grep -q '"liked":true' /tmp/forum_post_h.html && [ "$now" = "$((base + 1))" ] && ok "点赞主题计数 +1" || bad "点赞主题异常（$code $now）"
+code=$(post_as /tmp/f3_b.jar "/forum/p/$lpid/like" -d "confirm=1")
+now=$(sql "SELECT like_count FROM forum_post WHERE id=$lpid;")
+[ "$code" = "200" ] && grep -q '"liked":false' /tmp/forum_post_h.html && [ "$now" = "$base" ] && ok "再次点赞取消且计数还原" || bad "取消点赞异常（$code $now）"
+code=$(post_as /tmp/f3_a.jar "/forum/p/$lpid/like" -d "confirm=1")
+[ "$code" = "200" ] && grep -q '"liked":true' /tmp/forum_post_h.html && ok "允许给自己的主题点赞" || bad "自赞返回 $code"
+code=$(post_as /tmp/f3_b.jar "/forum/r/$rid_b/like" -d "confirm=1")
+rnow=$(sql "SELECT like_count FROM forum_reply WHERE id=$rid_b;")
+[ "$code" = "200" ] && grep -q '"liked":true' /tmp/forum_post_h.html && [ "$rnow" = "1" ] && ok "点赞回复计数 +1" || bad "点赞回复异常（$code $rnow）"
+code=$(curl -s -o /tmp/like_anon.json -w "%{http_code}" -d "confirm=1" "$OJ/forum/p/$lpid/like")
+[ "$code" = "401" ] && grep -q '"status":-1' /tmp/like_anon.json && ok "未登录点赞 = 401" || bad "未登录点赞返回 $code"
+code=$(post_as /tmp/f3_unver.jar "/forum/p/$lpid/like" -d "confirm=1")
+[ "$code" = "403" ] && ok "未验证邮箱点赞 = 403" || bad "未验证点赞返回 $code"
+code=$(post_as /tmp/f3_ban.jar "/forum/p/$lpid/like" -d "confirm=1")
+[ "$code" = "403" ] && ok "封禁账号点赞 = 403" || bad "封禁点赞返回 $code"
+code=$(post_as /tmp/f3_b.jar "/forum/p/999999/like" -d "confirm=1")
+[ "$code" = "404" ] && ok "点赞不存在的主题 = 404" || bad "不存在主题点赞返回 $code"
+
+code=$(post_as /tmp/f3_b.jar "/forum/p/$lpid/accept" --data-urlencode "reply_id=$rid_b")
+[ "$code" = "403" ] && ok "非楼主采纳 = 403" || bad "非楼主采纳返回 $code"
+code=$(post_as /tmp/f3_a.jar "/forum/p/$lpid/accept" --data-urlencode "reply_id=$rid_b")
+acc=$(sql "SELECT accepted_reply_id FROM forum_post WHERE id=$lpid;")
+[ "$code" = "302" ] && [ "$acc" = "$rid_b" ] && ok "楼主采纳回复 = 302" || bad "采纳失败（$code acc=$acc）"
+code=$(get_as /tmp/f3_a.jar "/forum/p/$lpid")
+grep -q "已采纳" /tmp/forum_as.html && grep -q "改为采纳" /tmp/forum_as.html && ok "详情显示已采纳并可改选" || bad "采纳状态未渲染（$code）"
+code=$(post_as /tmp/f3_a.jar "/forum/p/$lpid/accept" --data-urlencode "reply_id=$rid_a")
+acc=$(sql "SELECT accepted_reply_id FROM forum_post WHERE id=$lpid;")
+[ "$code" = "302" ] && [ "$acc" = "$rid_a" ] && ok "可改选另一条回复" || bad "改选失败（$code acc=$acc）"
+code=$(post_as /tmp/f3_a.jar "/forum/p/$lpid/accept" --data-urlencode "reply_id=999999")
+[ "$code" = "400" ] && ok "采纳不存在的回复 = 400" || bad "不存在回复返回 $code"
+
+sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id)
+     SELECT id,'',0,'${TAG} F3 另一帖','正文',(SELECT id FROM user WHERE username='${TAG}_a') FROM forum_board WHERE slug='chat' LIMIT 1;" >/dev/null
+opid=$(sql "SELECT id FROM forum_post WHERE title='${TAG} F3 另一帖' LIMIT 1;")
+code=$(post_as /tmp/f3_a.jar "/forum/p/$opid/accept" --data-urlencode "reply_id=$rid_b")
+[ "$code" = "400" ] && ok "采纳不属于本主题的回复 = 400" || bad "跨帖采纳返回 $code"
+sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id)
+     SELECT 0,'13',1,'${TAG} F3 题解帖','正文',(SELECT id FROM user WHERE username='${TAG}_a');" >/dev/null
+spid=$(sql "SELECT id FROM forum_post WHERE title='${TAG} F3 题解帖' LIMIT 1;")
+sql "INSERT INTO forum_reply(post_id,author_id,body) SELECT $spid,id,'题解回复' FROM user WHERE username='${TAG}_b';" >/dev/null
+srid=$(sql "SELECT id FROM forum_reply WHERE post_id=$spid LIMIT 1;")
+code=$(post_as /tmp/f3_a.jar "/forum/p/$spid/accept" --data-urlencode "reply_id=$srid")
+[ "$code" = "400" ] && ok "题解帖不能采纳 = 400" || bad "题解帖采纳返回 $code"
+
+sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id,status)
+     SELECT id,'',0,'${TAG} F3 隐藏帖','正文',(SELECT id FROM user WHERE username='${TAG}_a'),1 FROM forum_board WHERE slug='chat' LIMIT 1;" >/dev/null
+hpid=$(sql "SELECT id FROM forum_post WHERE title='${TAG} F3 隐藏帖' LIMIT 1;")
+code=$(post_as /tmp/f3_b.jar "/forum/p/$hpid/like" -d "confirm=1")
+[ "$code" = "404" ] && ok "不能给已隐藏主题点赞 = 404" || bad "隐藏主题点赞返回 $code"
+
+code=$(get_as /tmp/f3_a.jar "/forum/mine?tab=posts")
+grep -q "${TAG} F3 采纳测试" /tmp/forum_as.html && ok "我的主题列出自己发的帖" || bad "我的主题未列出发帖（$code）"
+code=$(get_as /tmp/f3_a.jar "/forum/mine?tab=replies")
+grep -q "作者补充" /tmp/forum_as.html && ok "我的回复列出自己的回复" || bad "我的回复未列出（$code）"
+code=$(get_as /tmp/f3_b.jar "/forum/mine?tab=posts")
+grep -q "${TAG} F3 采纳测试" /tmp/forum_as.html && bad "别人的主题出现在我的列表" || ok "我的列表不混入他人主题"
+code=$(curl -s -o /dev/null -w "%{http_code}" "$OJ/forum/mine?tab=posts")
+[ "$code" = "302" ] && ok "未登录访问我的主题跳登录" || bad "未登录我的主题返回 $code"
 
 echo
 echo "== 小结：PASS=$PASS FAIL=$FAIL =="

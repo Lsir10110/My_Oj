@@ -43,7 +43,15 @@
                     <span>{{author}}</span><span aria-hidden="true">·</span>
                     <span>{{create_time}}</span><span aria-hidden="true">·</span>
                     <span>{{reply_count}} 回复</span><span aria-hidden="true">·</span>
-                    <span>{{like_count}} 赞</span><span aria-hidden="true">·</span>
+                    {{#post_likeable}}
+                    <button class="like-btn{{#post_liked}} liked{{/post_liked}}" type="button"
+                            data-type="post" data-id="{{id}}" data-login="{{login_url}}"
+                            aria-pressed="{{post_liked_attr}}">
+                        <span class="like-num">{{like_count}}</span> 赞
+                    </button>
+                    {{/post_likeable}}
+                    {{#deleted}}<span>{{like_count}} 赞</span>{{/deleted}}
+                    <span aria-hidden="true">·</span>
                     <span>{{view_count}} 浏览</span>
                 </div>
                 {{#question_ctx}}
@@ -70,13 +78,23 @@
             </div>
 
             {{#replies}}
-            <div class="reply-item">
+            <div class="reply-item" id="reply-{{id}}">
                 <div class="reply-head">
                     <span class="tile" aria-hidden="true">{{floor}}</span>
                     <strong>{{author}}</strong>
                     <span class="reply-time">{{create_time}}</span>
                     {{#accepted}}<span class="badge ok">已采纳</span>{{/accepted}}
-                    <span class="reply-likes">{{like_count}} 赞</span>
+                    <button class="like-btn reply-likes{{#liked}} liked{{/liked}}" type="button"
+                            data-type="reply" data-id="{{id}}" data-login="{{login_url}}"
+                            aria-pressed="{{liked_attr}}">
+                        <span class="like-num">{{like_count}}</span> 赞
+                    </button>
+                    {{#can_accept}}
+                    <form class="reply-accept" method="post" action="/forum/p/{{post_id}}/accept">
+                        <input type="hidden" name="reply_id" value="{{id}}">
+                        <button class="text-link" type="submit">{{accept_label}}</button>
+                    </form>
+                    {{/can_accept}}
                     {{#can_delete}}
                     <form class="reply-delete" method="post" action="/forum/r/{{id}}/delete"
                           onsubmit="return confirm('删除这条回复？');">
@@ -135,6 +153,28 @@
     <script src="/vendor/jquery-2.1.1.min.js"></script>
     <script src="/navbar.js"></script>
     <script src="/pager.js"></script>
+    <script>
+        document.querySelectorAll('.like-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var login = btn.getAttribute('data-login');
+                if (login) { location.href = login; return; }
+                var type = btn.getAttribute('data-type');
+                var id = btn.getAttribute('data-id');
+                var url = type === 'post' ? '/forum/p/' + id + '/like' : '/forum/r/' + id + '/like';
+                fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: 'confirm=1'
+                }).then(function (r) { return r.json(); }).then(function (d) {
+                    if (d.status !== 0) { alert(d.reason || '操作失败'); return; }
+                    btn.classList.toggle('liked', d.liked);
+                    btn.setAttribute('aria-pressed', d.liked ? 'true' : 'false');
+                    var n = btn.querySelector('.like-num');
+                    if (n) n.textContent = d.like_count;
+                }).catch(function () { alert('操作失败，请稍后再试'); });
+            });
+        });
+    </script>
 </body>
 
 </html>

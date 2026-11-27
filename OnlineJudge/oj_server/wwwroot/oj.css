@@ -827,3 +827,25 @@ a.tag:hover { background: #e4dcff; color: #3f2f8f; }
     .forum-hero-actions { justify-content: flex-start; }
     .danger-zone { flex-direction: column; align-items: flex-start; }
 }
+
+/* ---------- 论坛互动（F3） ---------- */
+.like-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border: 1px solid var(--oj-line); border-radius: 999px; background: var(--oj-surface); color: var(--oj-muted); font: inherit; font-size: 12px; line-height: 1.6; cursor: pointer; }
+.like-btn:hover { border-color: #cfc2ff; color: var(--oj-accent); }
+.like-btn.liked { border-color: #cfc2ff; background: var(--oj-soft); color: var(--oj-accent); font-weight: 650; }
+.like-btn .like-num { font-variant-numeric: tabular-nums; }
+.reply-head .like-btn { margin-left: auto; }
+.reply-head .reply-delete { margin-left: 0; }
+.reply-accept { display: inline-flex; margin: 0; }
+.reply-accept .text-link { padding: 2px 6px; font-size: 12px; }
+.mine-reply { padding: 16px 20px; }
+.mine-reply + .mine-reply { border-top: 1px solid #edf0f6; }
+.mine-reply-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mine-reply-title { color: var(--oj-ink); font-weight: 650; text-decoration: none; }
+.mine-reply-title:hover { color: var(--oj-accent); }
+.mine-reply-meta { margin-left: auto; color: var(--oj-muted); font-size: 12px; display: flex; gap: 6px; }
+.mine-excerpt { margin: 7px 0 0; color: #4b4f63; font-size: 13.5px; line-height: 1.7; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+    .mine-reply-meta { margin-left: 0; }
+    .reply-head { flex-wrap: wrap; }
+    .reply-head .like-btn { margin-left: 0; }
+}

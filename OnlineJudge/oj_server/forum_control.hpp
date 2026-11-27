@@ -596,6 +596,145 @@ namespace ns_forum_control
             return true;
         }
 
+        // ==================== F3：点赞 / 采纳 / 我的主题 ====================
+
+        bool LikePost(uint64_t id, const std::string &cookie, std::string *out_json, int *http_code)
+        {
+            return ToggleLikeObject(1, id, cookie, out_json, http_code);
+        }
+
+        bool LikeReply(uint64_t id, const std::string &cookie, std::string *out_json, int *http_code)
+        {
+            return ToggleLikeObject(2, id, cookie, out_json, http_code);
+        }
+
+        // 采纳：仅楼主、仅讨论帖、回复必须属于该帖且未删除
+        bool Accept(uint64_t post_id, const std::string &reply_id_text, const std::string &cookie,
+                    std::string *html, std::string *redirect, int *http_code)
+        {
+            ns_user_model::User u;
+            std::string err;
+            if (!LoadUser(cookie, &u, http_code, &err))
+            {
+                if (*http_code != 401)
+                    *html = ErrorHtml(err, "/forum/p/" + std::to_string(post_id));
+                return false;
+            }
+            PostDetail post;
+            if (post_id == 0 || !model_.GetPost(post_id, &post) || post.status != 0)
+            {
+                *http_code = 404;
+                *html = ErrorHtml("主题不存在或已删除。", "/forum");
+                return false;
+            }
+            if (post.author_id != u.id)
+            {
+                *http_code = 403;
+                *html = ErrorHtml("只有楼主可以采纳答案。",
+                                  "/forum/p/" + std::to_string(post_id));
+                return false;
+            }
+            if (post.kind != 0)
+            {
+                *http_code = 400;
+                *html = ErrorHtml("题解帖不能采纳答案，可以给有帮助的回复点赞。",
+                                  "/forum/p/" + std::to_string(post_id));
+                return false;
+            }
+            uint64_t reply_id = ParseU64(reply_id_text);
+            ReplyRow reply;
+            if (reply_id == 0 || !model_.GetReply(reply_id, &reply) || reply.status != 0)
+            {
+                *http_code = 400;
+                *html = ErrorHtml("要采纳的回复不存在或已删除。",
+                                  "/forum/p/" + std::to_string(post_id));
+                return false;
+            }
+            if (reply.post_id != post_id)
+            {
+                *http_code = 400;
+                *html = ErrorHtml("这条回复不属于当前主题。",
+                                  "/forum/p/" + std::to_string(post_id));
+                return false;
+            }
+            if (!model_.SetAccepted(post_id, reply_id, u.id, &err))
+            {
+                *http_code = 500;
+                *html = ErrorHtml("采纳失败，请稍后重试。", "/forum/p/" + std::to_string(post_id));
+                return false;
+            }
+            *http_code = 302;
+            *redirect = "/forum/p/" + std::to_string(post_id) + "#reply-" + std::to_string(reply_id);
+            return true;
+        }
+
+        bool MinePage(const std::string &tab, int page, const std::string &cookie,
+                      std::string *html, int *http_code)
+        {
+            ns_user_model::User u;
+            bool logged = false;
+            if (!LoadViewer(cookie, &u, &logged) || !logged)
+            {
+                *http_code = 401;
+                return false;
+            }
+            const bool reply_tab = (tab == "replies");
+            page = ClampPage(page);
+            int total = 0;
+            if (reply_tab)
+            {
+                std::vector<MineReply> replies;
+                if (!model_.ListRepliesByAuthor(u.id, page, kPageSize, &replies, &total))
+                {
+                    *http_code = 500;
+                    return false;
+                }
+                const int max_page = MaxPage(total);
+                if (page > max_page)
+                {
+                    page = max_page;
+                    replies.clear();
+                    if (!model_.ListRepliesByAuthor(u.id, page, kPageSize, &replies, &total))
+                    {
+                        *http_code = 500;
+                        return false;
+                    }
+                }
+                if (!view_.MinePage("replies", {}, replies, page, max_page, total, html))
+                {
+                    *http_code = 500;
+                    return false;
+                }
+            }
+            else
+            {
+                std::vector<PostRow> posts;
+                if (!model_.ListPostsByAuthor(u.id, page, kPageSize, &posts, &total))
+                {
+                    *http_code = 500;
+                    return false;
+                }
+                const int max_page = MaxPage(total);
+                if (page > max_page)
+                {
+                    page = max_page;
+                    posts.clear();
+                    if (!model_.ListPostsByAuthor(u.id, page, kPageSize, &posts, &total))
+                    {
+                        *http_code = 500;
+                        return false;
+                    }
+                }
+                if (!view_.MinePage("posts", posts, {}, page, max_page, total, html))
+                {
+                    *http_code = 500;
+                    return false;
+                }
+            }
+            *http_code = 200;
+            return true;
+        }
+
         // Markdown 预览：JSON 请求体 {"text":"..."}，返回 {"status":0,"html":"..."}
         bool Preview(const std::string &cookie, const std::string &in_json,
                      std::string *out_json, int *http_code)
@@ -682,6 +821,78 @@ namespace ns_forum_control
             return true;
         }
 
+        bool ToggleLikeObject(int target_type, uint64_t id, const std::string &cookie,
+                              std::string *out_json, int *http_code)
+        {
+            ns_user_model::User u;
+            std::string err;
+            if (!LoadUser(cookie, &u, http_code, &err))
+            {
+                *out_json = MakeFail(*http_code, err);
+                return false;
+            }
+            if (id == 0)
+            {
+                *http_code = 404;
+                *out_json = MakeFail(404, "点赞对象不存在");
+                return false;
+            }
+            if (target_type == 1)
+            {
+                PostDetail post;
+                if (!model_.GetPost(id, &post) || post.status != 0)
+                {
+                    *http_code = 404;
+                    *out_json = MakeFail(404, "主题不存在或已删除");
+                    return false;
+                }
+            }
+            else
+            {
+                ReplyRow reply;
+                PostDetail post;
+                if (!model_.GetReply(id, &reply) || reply.status != 0 ||
+                    !model_.GetPost(reply.post_id, &post) || post.status != 0)
+                {
+                    *http_code = 404;
+                    *out_json = MakeFail(404, "回复不存在或已删除");
+                    return false;
+                }
+            }
+            bool liked = false;
+            int count = 0;
+            if (!model_.ToggleLike(u.id, target_type, id, &liked, &count, &err))
+            {
+                *http_code = 500;
+                *out_json = MakeFail(500, "点赞失败，请稍后重试");
+                return false;
+            }
+            Json::Value root;
+            root["status"] = 0;
+            root["liked"] = liked;
+            root["like_count"] = count;
+            Json::StreamWriterBuilder builder;
+            builder["emitUTF8"] = true;
+            builder["indentation"] = "";
+            *out_json = Json::writeString(builder, root);
+            *http_code = 200;
+            return true;
+        }
+
+        static uint64_t ParseU64(const std::string &s)
+        {
+            if (s.empty())
+                return 0;
+            uint64_t n = 0;
+            for (char c : s)
+            {
+                if (c < '0' || c > '9')
+                    return 0;
+                n = n * 10 + static_cast<uint64_t>(c - '0');
+            }
+            return n;
+        }
+
         // 只判断"能不能发言"，不区分失败原因（列表页只需要一个布尔值）
         bool CanWrite(const ns_user_model::User &u)
         {
@@ -749,6 +960,12 @@ namespace ns_forum_control
             }
             const int max_page = MaxPage(total);
             page = ClampPage(page);
+            if (logged)
+            {
+                post.liked = model_.IsLiked(u.id, 1, post.id);
+                for (auto &r : replies)
+                    r.liked = model_.IsLiked(u.id, 2, r.id);
+            }
 
             std::string question_title;
             if (!post.question_number.empty())
@@ -758,11 +975,12 @@ namespace ns_forum_control
             opts.logged_in = logged;
             opts.viewer_id = logged ? u.id : 0;
             opts.can_moderate = is_admin;
+            opts.can_accept = logged && is_author && post.kind == 0 && post.status == 0;
             opts.deleted = post.status != 0;
             opts.can_edit = logged && post.status == 0 && (is_author || is_admin);
             opts.verified = logged && model_.HasVerifiedEmail(u.id);
             opts.can_reply = logged && post.status == 0 && u.status == 0 && opts.verified;
-            opts.login_url = "/login.html?next=/forum/p/" + std::to_string(id);
+            opts.login_url = logged ? "" : "/login.html?next=/forum/p/" + std::to_string(id);
             opts.reply_error = reply_error;
             opts.reply_draft = reply_draft;
             if (logged && u.status != 0)

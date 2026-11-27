@@ -373,7 +373,7 @@ CREATE TABLE IF NOT EXISTS forum_report (
 ### 10.3 点赞（JSON）
 
 ```
-target 存在且可见；user 不是作者
+target 存在且可见；允许给自己点赞（§9）
 INSERT IGNORE forum_like(user,target_type,target_id)
   affected=1 → UPDATE ... like_count+1, liked=true
   affected=0 → DELETE ...; affected=1 → like_count-1, liked=false
