@@ -33,11 +33,23 @@
         <article class="board forum-post">
             {{#deleted}}<p class="notice bad">这篇主题已被删除，仅作者和管理员可见，不能再回复。</p>{{/deleted}}
             <header class="forum-post-head">
-                <div class="post-heading">
-                    <h1>{{title}}</h1>
-                    {{#badge_pinned}}<span class="badge pin">置顶</span>{{/badge_pinned}}
-                    {{#badge_featured}}<span class="badge feat">精华</span>{{/badge_featured}}
-                    {{#badge_solution}}<span class="badge sol">题解</span>{{/badge_solution}}
+                <div class="post-head-row">
+                    <div class="post-heading">
+                        <h1>{{title}}</h1>
+                        {{#badge_pinned}}<span class="badge pin">置顶</span>{{/badge_pinned}}
+                        {{#badge_featured}}<span class="badge feat">精华</span>{{/badge_featured}}
+                        {{#badge_solution}}<span class="badge sol">题解</span>{{/badge_solution}}
+                    </div>
+                    {{#can_edit}}
+                    <div class="post-actions">
+                        <a class="btn" href="/forum/p/{{id}}/edit">编辑</a>
+                        <form method="post" action="/forum/p/{{id}}/delete"
+                              onsubmit="return confirm('删除后仅你和管理员可见，确定删除这篇主题？');">
+                            <input type="hidden" name="confirm" value="1">
+                            <button class="btn danger" type="submit">删除</button>
+                        </form>
+                    </div>
+                    {{/can_edit}}
                 </div>
                 <div class="post-meta">
                     <span>{{author}}</span><span aria-hidden="true">·</span>
@@ -58,16 +70,6 @@
                 <p class="forum-context">题目：<a href="/question/{{number}}">{{question_title}}</a></p>
                 {{/question_ctx}}
             </header>
-            {{#can_edit}}
-            <div class="post-actions">
-                <a class="btn" href="/forum/p/{{id}}/edit">编辑</a>
-                <form method="post" action="/forum/p/{{id}}/delete"
-                      onsubmit="return confirm('删除后仅你和管理员可见，确定删除这篇主题？');">
-                    <input type="hidden" name="confirm" value="1">
-                    <button class="btn danger" type="submit">删除</button>
-                </form>
-            </div>
-            {{/can_edit}}
             <div class="copy md forum-body">{{body_html}}</div>
         </article>
 
