@@ -799,3 +799,31 @@ a.tag:hover { background: #e4dcff; color: #3f2f8f; }
     .post-stats { display: none; }
     .forum-post-head, .forum-body { padding-left: 18px; padding-right: 18px; }
 }
+
+/* ---------- 论坛写作（F2） ---------- */
+.forum-hero-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.forum-hero-actions .limits { margin-right: 4px; }
+.forum-editor { padding: 26px 30px 30px; }
+.editor-head h1 { margin: 0 0 6px; font-size: clamp(22px, 2.6vw, 28px); }
+.editor-head .desc { margin: 0 0 18px; color: var(--oj-muted); }
+.forum-form { display: grid; gap: 18px; }
+.forum-form textarea { min-height: 240px; font-family: var(--oj-mono); font-size: 13px; line-height: 1.7; }
+.editor-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.editor-actions .hint { margin: 0; }
+.desc-preview { margin-top: 18px; padding: 16px 18px; border: 1px dashed var(--oj-line); border-radius: 10px; background: var(--oj-paper); }
+.danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--oj-line); color: var(--oj-muted); font-size: 12.5px; }
+.post-actions { display: flex; align-items: center; gap: 8px; padding: 0 0 2px; }
+.post-actions form, .reply-delete { display: inline-flex; margin: 0; }
+.post-actions .btn, .reply-delete .text-link { padding: 4px 12px; font-size: 12.5px; }
+.text-link.danger { color: var(--oj-bad); font-weight: 650; }
+.reply-delete { margin-left: auto; }
+.reply-form { margin-top: 18px; padding: 18px; border: 1px solid var(--oj-line); border-radius: 10px; background: var(--oj-surface); }
+.reply-form h3 { margin: 0 0 10px; font-size: 15px; }
+.reply-form textarea { width: 100%; min-height: 130px; }
+.reply-form .editor-actions { margin-top: 10px; }
+.notice.bad { border-color: #f3ccd2; background: #fdf3f4; color: #a03348; }
+@media (max-width: 640px) {
+    .forum-editor { padding: 20px 16px; }
+    .forum-hero-actions { justify-content: flex-start; }
+    .danger-zone { flex-direction: column; align-items: flex-start; }
+}

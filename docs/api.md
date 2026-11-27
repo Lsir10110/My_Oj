@@ -154,7 +154,9 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 
 ## 论坛接口
 
-论坛页面同样由服务端渲染 HTML，未登录可读；写接口在后续阶段接入。
+论坛页面由服务端渲染 HTML，未登录可读；写操作只接受 `POST`，统一要求登录、账号未封禁、
+至少一个已验证邮箱（管理员不豁免）。未登录的写请求返回 `302` 到 `/login.html?next=...`，
+其余错误以 HTML 页面呈现并带对应状态码。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -162,9 +164,28 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 | `GET` | `/forum/b/{slug}?sort=latest\|hot&p={page}` | 版块主题列表；`slug` 只允许小写字母、数字、短横线 |
 | `GET` | `/forum/q/{number}?kind=all\|solution&sort=latest\|hot&p={page}` | 题目讨论区；`kind=solution` 只看题解 |
 | `GET` | `/forum/p/{id}?p={page}` | 帖子详情与回复分页 |
+| `GET` | `/forum/new?board={slug}` 或 `?q={number}&kind=solution` | 发帖页；目标版块或题目二选一 |
+| `GET` | `/forum/p/{id}/edit` | 编辑页；仅作者或管理员 |
+| `POST` | `/forum/posts` | 发帖，字段 `board`/`number`、`kind`、`title`、`body` |
+| `POST` | `/forum/p/{id}/edit` | 保存标题与正文（不改变目标） |
+| `POST` | `/forum/p/{id}/delete` | 软删除主题（表单需带 `confirm=1`） |
+| `POST` | `/forum/p/{id}/replies` | 回复主题，字段 `body` |
+| `POST` | `/forum/r/{id}/delete` | 软删除回复 |
+| `POST` | `/forum/preview` | 预览 Markdown；JSON `{"text":"..."}` → `{"status":0,"html":"..."}` |
 
-版块、题目或帖子不存在返回 `404`；数据库或模板异常返回 `500`。页码越界会夹到最后一页，
-`p<=0` 按第 1 页处理。
+| 状态码 | 含义 |
+| --- | --- |
+| `302` | 成功（发帖/编辑/删除/回复后跳转）或未登录跳登录页 |
+| `400` | 参数校验失败（空白、超长、目标非法），页面保留草稿并给出原因 |
+| `401` | 预览等 JSON 接口未登录 |
+| `403` | 邮箱未验证、账号被封禁、无该版块权限、题解无 AC、非作者编辑 |
+| `404` | 版块/题目/帖子/回复不存在，或已被软删除（作者与管理员可见「已删除」） |
+| `429` | 触发频率限制（发帖 60 秒/帖、20 帖/日；回复 20 秒/条、200 条/日） |
+| `500` | 数据库或模板异常 |
+
+发帖标题 1..120 字符、正文 1..20000 字节；回复正文 1..10000 字节。频率阈值可用
+`OJ_FORUM_POST_INTERVAL`、`OJ_FORUM_POST_DAILY`、`OJ_FORUM_REPLY_INTERVAL`、
+`OJ_FORUM_REPLY_DAILY`、`OJ_FORUM_PREVIEW_HOURLY` 覆盖（单位：秒/条/小时）。
 
 ## 判题机接口（内部）
 

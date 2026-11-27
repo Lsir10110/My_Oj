@@ -66,11 +66,12 @@ namespace ns_forum_model
         int is_pinned;
         int is_featured;
         uint64_t accepted_reply_id;
+        int status;
         std::string create_time;
         std::string last_active_time;
         PostDetail()
             : id(0), board_id(0), kind(0), author_id(0), reply_count(0), like_count(0),
-              view_count(0), is_pinned(0), is_featured(0), accepted_reply_id(0) {}
+              view_count(0), is_pinned(0), is_featured(0), accepted_reply_id(0), status(0) {}
     };
 
     struct ReplyRow
@@ -253,10 +254,10 @@ namespace ns_forum_model
                 "SELECT p.id, p.board_id, IFNULL(b.slug,''), IFNULL(b.name,''), p.question_number, "
                 "p.kind, p.title, p.body, p.author_id, u.username, p.reply_count, p.like_count, "
                 "p.view_count, p.is_pinned, p.is_featured, p.accepted_reply_id, "
-                "p.create_time, p.last_active_time "
+                "p.status, p.create_time, p.last_active_time "
                 "FROM forum_post p JOIN user u ON u.id=p.author_id "
                 "LEFT JOIN forum_board b ON b.id=p.board_id "
-                "WHERE p.id=" + std::to_string(id) + " AND p.status=0 LIMIT 1";
+                "WHERE p.id=" + std::to_string(id) + " LIMIT 1";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
                 return Fail("查询主题失败", nullptr);
             MYSQL_RES *res = mysql_store_result(&mysql_);
@@ -283,8 +284,9 @@ namespace ns_forum_model
                 out->is_pinned = atoi(row[13] ? row[13] : "0");
                 out->is_featured = atoi(row[14] ? row[14] : "0");
                 out->accepted_reply_id = StrToU64(row[15]);
-                out->create_time = Cell(row, lens, 16);
-                out->last_active_time = Cell(row, lens, 17);
+                out->status = atoi(row[16] ? row[16] : "0");
+                out->create_time = Cell(row, lens, 17);
+                out->last_active_time = Cell(row, lens, 18);
                 ok = true;
             }
             mysql_free_result(res);
@@ -338,7 +340,215 @@ namespace ns_forum_model
             return true;
         }
 
+
+        // ==================== F2：写操作与校验查询 ====================
+        // 调用方（ForumControl）已经完成权限、频率与长度校验，这里只负责落库。
+
+        long long CountPostsSince(uint64_t user_id, int seconds)
+        {
+            return CountWhere("SELECT COUNT(*) FROM forum_post WHERE author_id=" +
+                              std::to_string(user_id) + " AND create_time >= NOW() - INTERVAL " +
+                              std::to_string(seconds) + " SECOND");
+        }
+
+        long long CountPostsToday(uint64_t user_id)
+        {
+            return CountWhere("SELECT COUNT(*) FROM forum_post WHERE author_id=" +
+                              std::to_string(user_id) + " AND create_time >= CURDATE()");
+        }
+
+        long long CountRepliesSince(uint64_t user_id, int seconds)
+        {
+            return CountWhere("SELECT COUNT(*) FROM forum_reply WHERE author_id=" +
+                              std::to_string(user_id) + " AND create_time >= NOW() - INTERVAL " +
+                              std::to_string(seconds) + " SECOND");
+        }
+
+        long long CountRepliesToday(uint64_t user_id)
+        {
+            return CountWhere("SELECT COUNT(*) FROM forum_reply WHERE author_id=" +
+                              std::to_string(user_id) + " AND create_time >= CURDATE()");
+        }
+
+        // 发题解的前置条件：该作者在该题上有 AC 记录
+        bool HasAccepted(uint64_t user_id, const std::string &question_number)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "SELECT COUNT(*) FROM submission WHERE user_id=" +
+                              std::to_string(user_id) + " AND question_number='" +
+                              Escape(question_number) + "' AND verdict='AC'";
+            return CountWhereLocked(sql) > 0;
+        }
+
+        // 主邮箱未验证时，再查一次"是否存在任意已验证邮箱"（§9 的判定顺序）
+        bool HasVerifiedEmail(uint64_t user_id)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            return CountWhereLocked("SELECT COUNT(*) FROM user_identity WHERE user_id=" +
+                                    std::to_string(user_id) +
+                                    " AND type='email' AND verified=1") > 0;
+        }
+
+        bool CreatePost(uint64_t board_id, const std::string &question_number, int kind,
+                        const std::string &title, const std::string &body, uint64_t author_id,
+                        uint64_t *out_id, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string q = question_number.empty() ? "''" : "'" + Escape(question_number) + "'";
+            std::string sql =
+                "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id,last_active_time) VALUES(" +
+                std::to_string(board_id) + "," + q + "," + std::to_string(kind) + ",'" +
+                Escape(title) + "','" + Escape(body) + "'," + std::to_string(author_id) + ",NOW())";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("发布主题失败", err);
+            *out_id = static_cast<uint64_t>(mysql_insert_id(&mysql_));
+            return true;
+        }
+
+        bool UpdatePost(uint64_t id, const std::string &title, const std::string &body, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE forum_post SET title='" + Escape(title) + "', body='" +
+                              Escape(body) + "' WHERE id=" + std::to_string(id) + " AND status=0";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("保存主题失败", err);
+            return true;
+        }
+
+        bool SoftDeletePost(uint64_t id, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE forum_post SET status=1 WHERE id=" + std::to_string(id) +
+                              " AND status=0";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("删除主题失败", err);
+            return mysql_affected_rows(&mysql_) > 0;
+        }
+
+        bool GetReply(uint64_t id, ReplyRow *out)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "SELECT r.id, r.post_id, r.author_id, u.username, r.body, r.status, r.like_count, "
+                "r.create_time FROM forum_reply r JOIN user u ON u.id=r.author_id WHERE r.id=" +
+                std::to_string(id) + " LIMIT 1";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return Fail("查询回复失败", nullptr);
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return Fail("读取回复失败", nullptr);
+            MYSQL_ROW row = mysql_fetch_row(res);
+            bool ok = false;
+            if (row != nullptr)
+            {
+                unsigned long *lens = mysql_fetch_lengths(res);
+                out->id = StrToU64(row[0]);
+                out->post_id = StrToU64(row[1]);
+                out->author_id = StrToU64(row[2]);
+                out->author_name = Cell(row, lens, 3);
+                out->body = Cell(row, lens, 4);
+                out->status = atoi(row[5] ? row[5] : "0");
+                out->like_count = atoi(row[6] ? row[6] : "0");
+                out->create_time = Cell(row, lens, 7);
+                ok = true;
+            }
+            mysql_free_result(res);
+            return ok;
+        }
+
+        bool CreateReply(uint64_t post_id, uint64_t author_id, const std::string &body,
+                         uint64_t *out_id, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (mysql_query(&mysql_, "START TRANSACTION") != 0)
+                return Fail("开启事务失败", err);
+            std::string sql = "INSERT INTO forum_reply(post_id,author_id,body) VALUES(" +
+                              std::to_string(post_id) + "," + std::to_string(author_id) + ",'" +
+                              Escape(body) + "')";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("回复失败", err);
+            }
+            *out_id = static_cast<uint64_t>(mysql_insert_id(&mysql_));
+            std::string upd = "UPDATE forum_post SET reply_count=reply_count+1, "
+                              "last_active_time=NOW() WHERE id=" + std::to_string(post_id);
+            if (mysql_query(&mysql_, upd.c_str()) != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("更新主题回复数失败", err);
+            }
+            if (mysql_query(&mysql_, "COMMIT") != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("提交事务失败", err);
+            }
+            return true;
+        }
+
+        bool SoftDeleteReply(uint64_t id, uint64_t post_id, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (mysql_query(&mysql_, "START TRANSACTION") != 0)
+                return Fail("开启事务失败", err);
+            std::string upd = "UPDATE forum_reply SET status=1 WHERE id=" + std::to_string(id) +
+                              " AND status=0";
+            if (mysql_query(&mysql_, upd.c_str()) != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("删除回复失败", err);
+            }
+            const bool changed = mysql_affected_rows(&mysql_) > 0;
+            if (!changed)
+            {
+                // 已经删过：保持幂等，别再减一次 reply_count
+                mysql_query(&mysql_, "COMMIT");
+                return true;
+            }
+            std::string post = "UPDATE forum_post SET reply_count=GREATEST(reply_count-1,0), "
+                               "accepted_reply_id=IF(accepted_reply_id=" + std::to_string(id) +
+                               ",0,accepted_reply_id) WHERE id=" + std::to_string(post_id);
+            if (mysql_query(&mysql_, post.c_str()) != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("更新主题回复数失败", err);
+            }
+            if (mysql_query(&mysql_, "COMMIT") != 0)
+            {
+                mysql_query(&mysql_, "ROLLBACK");
+                return Fail("提交事务失败", err);
+            }
+            return true;
+        }
+
+        bool IncrementView(uint64_t id)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE forum_post SET view_count=view_count+1 WHERE id=" +
+                              std::to_string(id);
+            return mysql_query(&mysql_, sql.c_str()) == 0;
+        }
+
     private:
+        long long CountWhere(const std::string &sql)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            return CountWhereLocked(sql);
+        }
+
+        long long CountWhereLocked(const std::string &sql)
+        {
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+                return -1;
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return -1;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            long long n = (row != nullptr && row[0] != nullptr) ? atoll(row[0]) : 0;
+            mysql_free_result(res);
+            return n;
+        }
+
         bool ListTop(int limit, const std::string &order, std::vector<PostRow> *out)
         {
             if (limit < 1 || limit > 100)

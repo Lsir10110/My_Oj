@@ -1,5 +1,5 @@
 #pragma once
-// 论坛视图（F1 只读）：首页、版块列表、题目讨论列表、帖子详情。
+// 论坛视图：首页、版块列表、题目讨论列表、帖子详情、发帖/编辑表单。
 // 所有用户可控字段先 HtmlEscape；Markdown 正文交给 markdown.hpp 渲染。
 #include <ctemplate/template.h>
 #include <string>
@@ -14,6 +14,48 @@ using namespace ns_log;
 namespace ns_forum_view
 {
     using namespace ns_forum_model;
+
+    // 列表页的"能不能发帖"状态：由控制层按登录态/邮箱验证/版块权限算好
+    struct ListOptions
+    {
+        bool can_post = false;
+        bool can_solution = false;
+        std::string new_url;
+        std::string solution_url;
+    };
+
+    // 帖子详情页的浏览者状态
+    struct PostOptions
+    {
+        bool logged_in = false;
+        bool verified = false;
+        bool can_reply = false;
+        bool can_edit = false;
+        bool can_moderate = false;
+        uint64_t viewer_id = 0;
+        bool deleted = false;
+        std::string login_url;
+        std::string write_hint;
+        std::string reply_error;
+        std::string reply_draft;
+    };
+
+    // 发帖/编辑表单的数据
+    struct PostForm
+    {
+        bool edit = false;
+        bool solution_locked = false;
+        uint64_t post_id = 0;
+        std::string board_slug;
+        std::string board_name;
+        std::string question_number;
+        std::string question_title;
+        std::string kind;
+        std::string title;
+        std::string body;
+        std::string error;
+        std::string cancel_url;
+    };
 
     class ForumView
     {
@@ -46,7 +88,7 @@ namespace ns_forum_view
 
         bool BoardPage(const Board &board, const std::vector<PostRow> &posts,
                        const std::string &sort, int page, int max_page, int total,
-                       std::string *html)
+                       const ListOptions &opts, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_board");
             root.SetValue("name", ns_view::HtmlEscape(board.name));
@@ -58,6 +100,11 @@ namespace ns_forum_view
             root.SetValue("pager_html",
                           ns_view::View::PagerHtml("/forum/b/" + board.slug, "sort=" + sort + "&",
                                                    page, max_page));
+            if (opts.can_post)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("can_post");
+                d->SetValue("new_url", ns_view::HtmlEscape(opts.new_url));
+            }
             AddPostList(&root, "posts", posts);
             if (posts.empty())
                 root.AddSectionDictionary("empty");
@@ -67,7 +114,8 @@ namespace ns_forum_view
         bool ProblemPage(const std::string &number, const std::string &title,
                          const std::vector<PostRow> &posts,
                          const std::string &sort, const std::string &kind,
-                         int page, int max_page, int total, std::string *html)
+                         int page, int max_page, int total,
+                         const ListOptions &opts, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_problem");
             root.SetValue("number", ns_view::HtmlEscape(number));
@@ -82,6 +130,16 @@ namespace ns_forum_view
             std::string params = "sort=" + sort + "&kind=" + kind + "&";
             root.SetValue("pager_html",
                           ns_view::View::PagerHtml("/forum/q/" + number, params, page, max_page));
+            if (opts.can_post)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("can_post");
+                d->SetValue("new_url", ns_view::HtmlEscape(opts.new_url));
+            }
+            if (opts.can_solution)
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("can_solution");
+                d->SetValue("solution_url", ns_view::HtmlEscape(opts.solution_url));
+            }
             AddPostList(&root, "posts", posts);
             if (posts.empty())
                 root.AddSectionDictionary("empty");
@@ -90,7 +148,8 @@ namespace ns_forum_view
 
         bool PostPage(const PostDetail &post, const std::vector<ReplyRow> &replies,
                       const std::string &question_title,
-                      int page, int max_page, int total, std::string *html)
+                      int page, int max_page, int total,
+                      const PostOptions &opts, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_post");
             root.SetValue("id", std::to_string(post.id));
@@ -103,6 +162,8 @@ namespace ns_forum_view
             root.SetValue("view_count", std::to_string(post.view_count));
             root.SetValue("body_html", ns_markdown::Renderer::ToHtml(post.body));
             root.SetValue("reply_total", std::to_string(total));
+            root.SetValue("login_url", ns_view::HtmlEscape(opts.login_url));
+            root.SetValue("reply_draft", ns_view::HtmlEscape(opts.reply_draft));
             root.SetValue("pager_html",
                           ns_view::View::PagerHtml("/forum/p/" + std::to_string(post.id), "", page, max_page));
 
@@ -112,6 +173,28 @@ namespace ns_forum_view
                 root.AddSectionDictionary("badge_pinned");
             if (post.is_featured)
                 root.AddSectionDictionary("badge_featured");
+            if (opts.deleted)
+                root.AddSectionDictionary("deleted");
+            if (opts.can_edit)
+                root.AddSectionDictionary("can_edit");
+            if (opts.can_reply)
+                root.AddSectionDictionary("can_reply");
+            else if (opts.deleted)
+            {
+                // 已删除的主题顶部已有提示，不再叠加"去登录/验证邮箱"
+            }
+            else if (!opts.logged_in)
+                root.AddSectionDictionary("need_login");
+            else
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("write_blocked");
+                d->SetValue("write_hint", ns_view::HtmlEscape(opts.write_hint));
+            }
+            if (!opts.reply_error.empty())
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("reply_error");
+                d->SetValue("reply_error", ns_view::HtmlEscape(opts.reply_error));
+            }
 
             if (!post.board_slug.empty())
             {
@@ -130,11 +213,14 @@ namespace ns_forum_view
             for (const auto &r : replies)
             {
                 ctemplate::TemplateDictionary *d = root.AddSectionDictionary("replies");
+                d->SetValue("id", std::to_string(r.id));
                 d->SetValue("floor", std::to_string((page - 1) * 20 + floor));
                 d->SetValue("author", ns_view::HtmlEscape(r.author_name));
                 d->SetValue("create_time", ns_view::HtmlEscape(r.create_time));
                 d->SetValue("like_count", std::to_string(r.like_count));
                 d->SetValue("body_html", ns_markdown::Renderer::ToHtml(r.body));
+                if (opts.logged_in && (opts.can_moderate || opts.viewer_id == r.author_id))
+                    d->AddSectionDictionary("can_delete");
                 if (post.accepted_reply_id != 0 && post.accepted_reply_id == r.id)
                     d->AddSectionDictionary("accepted");
                 ++floor;
@@ -142,6 +228,46 @@ namespace ns_forum_view
             if (replies.empty())
                 root.AddSectionDictionary("no_replies");
             return Render("forum_post.html", &root, html);
+        }
+
+        bool FormPage(const PostForm &form, std::string *html)
+        {
+            ctemplate::TemplateDictionary root("forum_form");
+            root.SetValue("post_id", std::to_string(form.post_id));
+            root.SetValue("title_value", ns_view::HtmlEscape(form.title));
+            root.SetValue("body_value", ns_view::HtmlEscape(form.body));
+            root.SetValue("kind_value", ns_view::HtmlEscape(form.kind));
+            root.SetValue("cancel_url", ns_view::HtmlEscape(form.cancel_url));
+            root.SetValue("heading", form.edit ? "编辑主题" : "发布主题");
+            root.SetValue("submit_text", form.edit ? "保存修改" : "发布主题");
+            root.SetValue("board_value", ns_view::HtmlEscape(form.board_slug));
+            root.SetValue("question_value", ns_view::HtmlEscape(form.question_number));
+            root.SetValue("action", form.edit ? "/forum/p/" + std::to_string(form.post_id) + "/edit"
+                                              : "/forum/posts");
+            if (form.edit)
+                root.AddSectionDictionary("edit");
+            if (form.solution_locked)
+                root.AddSectionDictionary("locked");
+            if (!form.error.empty())
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("error");
+                d->SetValue("error", ns_view::HtmlEscape(form.error));
+            }
+            if (!form.board_slug.empty())
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("board_ctx");
+                d->SetValue("slug", ns_view::HtmlEscape(form.board_slug));
+                d->SetValue("name", ns_view::HtmlEscape(form.board_name));
+                (void)d;
+            }
+            else
+            {
+                ctemplate::TemplateDictionary *d = root.AddSectionDictionary("question_ctx");
+                d->SetValue("number", ns_view::HtmlEscape(form.question_number));
+                d->SetValue("question_title", ns_view::HtmlEscape(form.question_title));
+                (void)d;
+            }
+            return Render("forum_form.html", &root, html);
         }
 
     private:

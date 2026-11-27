@@ -31,6 +31,7 @@
         </div>
 
         <article class="board forum-post">
+            {{#deleted}}<p class="notice bad">这篇主题已被删除，仅作者和管理员可见，不能再回复。</p>{{/deleted}}
             <header class="forum-post-head">
                 <div class="post-heading">
                     <h1>{{title}}</h1>
@@ -49,6 +50,16 @@
                 <p class="forum-context">题目：<a href="/question/{{number}}">{{question_title}}</a></p>
                 {{/question_ctx}}
             </header>
+            {{#can_edit}}
+            <div class="post-actions">
+                <a class="btn" href="/forum/p/{{id}}/edit">编辑</a>
+                <form method="post" action="/forum/p/{{id}}/delete"
+                      onsubmit="return confirm('删除后仅你和管理员可见，确定删除这篇主题？');">
+                    <input type="hidden" name="confirm" value="1">
+                    <button class="btn danger" type="submit">删除</button>
+                </form>
+            </div>
+            {{/can_edit}}
             <div class="copy md forum-body">{{body_html}}</div>
         </article>
 
@@ -66,6 +77,13 @@
                     <span class="reply-time">{{create_time}}</span>
                     {{#accepted}}<span class="badge ok">已采纳</span>{{/accepted}}
                     <span class="reply-likes">{{like_count}} 赞</span>
+                    {{#can_delete}}
+                    <form class="reply-delete" method="post" action="/forum/r/{{id}}/delete"
+                          onsubmit="return confirm('删除这条回复？');">
+                        <input type="hidden" name="confirm" value="1">
+                        <button class="text-link danger" type="submit">删除</button>
+                    </form>
+                    {{/can_delete}}
                 </div>
                 <div class="reply-body md">{{body_html}}</div>
             </div>
@@ -81,6 +99,31 @@
                 <span>共 {{reply_total}} 条回复</span>
                 {{pager_html}}
             </div>
+
+            {{#can_reply}}
+            <form class="reply-form" method="post" action="/forum/p/{{id}}/replies">
+                <h3>写回复</h3>
+                {{#reply_error}}<p class="notice bad">{{reply_error}}</p>{{/reply_error}}
+                <textarea name="body" rows="6" maxlength="10000"
+                          placeholder="支持 Markdown，标题与正文都会先转义再渲染">{{reply_draft}}</textarea>
+                <div class="editor-actions">
+                    <button class="btn primary" type="submit">发表回复</button>
+                    <span class="hint">正文不超过 10000 字节</span>
+                </div>
+            </form>
+            {{/can_reply}}
+
+            {{#need_login}}
+            <div class="empty"><strong>登录后才能回复</strong>
+                <p><a class="text-link" href="{{login_url}}">去登录</a></p>
+            </div>
+            {{/need_login}}
+
+            {{#write_blocked}}
+            <div class="empty"><strong>暂时不能回复</strong>
+                <p>{{write_hint}}</p>
+            </div>
+            {{/write_blocked}}
         </section>
     </main>
 

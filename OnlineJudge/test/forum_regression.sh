@@ -25,10 +25,19 @@ ok() { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
 get() { curl -s -o /tmp/forum_body.html -w "%{http_code}" "$OJ$1"; }
+get_as() { curl -s -b "$1" -o /tmp/forum_as.html -w "%{http_code}" "$OJ$2"; }
+post_as() { local jar="$1" path="$2"; shift 2; curl -s -b "$jar" -o /tmp/forum_post_h.html -w "%{http_code}" "$@" "$OJ$path"; }
+login() {
+    rm -f "$2"
+    curl -s -c "$2" -H 'Content-Type: application/json' \
+        -d "{\"username\":\"$1\",\"password\":\"Test12345\"}" "$OJ/login" | grep -q '"code":0'
+}
 
 cleanup() {
     sql "DELETE FROM forum_reply WHERE post_id IN (SELECT id FROM forum_post WHERE title LIKE '${TAG}%');" >/dev/null 2>&1
     sql "DELETE FROM forum_post WHERE title LIKE '${TAG}%';" >/dev/null 2>&1
+    sql "DELETE FROM user_identity WHERE user_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%');" >/dev/null 2>&1
+    sql "DELETE FROM user WHERE username LIKE '${TAG}%';" >/dev/null 2>&1
 }
 trap cleanup EXIT
 
@@ -109,6 +118,170 @@ get "/question/13" >/dev/null
 grep -q 'href="/forum/q/13">讨论区' /tmp/forum_body.html && ok "题目页有讨论区入口" || bad "题目页缺讨论区入口"
 get "/login.html" >/dev/null
 grep -q 'href="/forum">论坛' /tmp/forum_body.html && ok "登录页有论坛入口" || bad "登录页缺论坛入口"
+
+
+echo "== 6. F2 写入门槛 =="
+# 临时账号：已验证/未验证/无 AC 记录，密码哈希沿用 regress01（Test12345）
+sql "INSERT INTO user(username,password_hash,role,status)
+     SELECT '${TAG}_ver',password_hash,0,0 FROM user WHERE id=4;
+     INSERT INTO user(username,password_hash,role,status)
+     SELECT '${TAG}_unver',password_hash,0,0 FROM user WHERE id=4;
+     INSERT INTO user(username,password_hash,role,status)
+     SELECT '${TAG}_noac',password_hash,0,0 FROM user WHERE id=4;
+     INSERT INTO user_identity(user_id,type,value,verified,is_primary)
+     SELECT id,'email',CONCAT(username,'@oj.invalid'),1,1 FROM user WHERE username='${TAG}_ver';
+     INSERT INTO user_identity(user_id,type,value,verified,is_primary)
+     SELECT id,'email',CONCAT(username,'@oj.invalid'),0,1 FROM user WHERE username='${TAG}_unver';
+     INSERT INTO user_identity(user_id,type,value,verified,is_primary)
+     SELECT id,'email',CONCAT(username,'@oj.invalid'),1,1 FROM user WHERE username='${TAG}_noac';" >/dev/null
+
+login admin01 /tmp/f2_admin.jar && ok "管理员登录成功" || bad "管理员登录失败"
+login "${TAG}_ver" /tmp/f2_ver.jar && ok "已验证账号登录成功" || bad "已验证账号登录失败"
+login "${TAG}_unver" /tmp/f2_unver.jar && ok "未验证账号登录成功" || bad "未验证账号登录失败"
+login "${TAG}_noac" /tmp/f2_noac.jar && ok "无 AC 账号登录成功" || bad "无 AC 账号登录失败"
+
+code=$(curl -s -o /dev/null -w "%{http_code}" "$OJ/forum/new?board=help")
+loc=$(curl -s -o /dev/null -D - "$OJ/forum/new?board=help" | grep -i '^Location:' | tr -d '\r')
+[ "$code" = "302" ] && echo "$loc" | grep -q 'login.html?next=' && ok "未登录打开发帖页跳登录并带回跳" || bad "未登录发帖页未跳转（$code）"
+code=$(curl -s -o /tmp/forum_post_h.html -w "%{http_code}" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" --data-urlencode "title=x" --data-urlencode "body=y" "$OJ/forum/posts")
+[ "$code" = "302" ] && ok "未登录发帖跳登录" || bad "未登录发帖返回 $code"
+
+code=$(get_as /tmp/f2_unver.jar "/forum/new?board=help")
+grep -q "请先验证邮箱" /tmp/forum_as.html && [ "$code" = "403" ] && ok "未验证邮箱打开发帖页 = 403" || bad "未验证邮箱发帖页异常（$code）"
+code=$(post_as /tmp/f2_unver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" --data-urlencode "title=x" --data-urlencode "body=y")
+[ "$code" = "403" ] && ok "未验证邮箱发帖 = 403" || bad "未验证邮箱发帖返回 $code"
+
+code=$(get_as /tmp/f2_noac.jar "/forum/new?board=notice")
+[ "$code" = "403" ] && ok "普通用户在公告版发帖页 = 403" || bad "公告版权限返回 $code"
+code=$(post_as /tmp/f2_noac.jar "/forum/posts" --data-urlencode "board=notice" --data-urlencode "number=" --data-urlencode "kind=0" --data-urlencode "title=x" --data-urlencode "body=y")
+[ "$code" = "403" ] && ok "普通用户在公告版发帖 = 403" || bad "公告版发帖返回 $code"
+
+code=$(post_as /tmp/f2_noac.jar "/forum/posts" --data-urlencode "board=" --data-urlencode "number=13" --data-urlencode "kind=1" --data-urlencode "title=x" --data-urlencode "body=y")
+[ "$code" = "403" ] && grep -q "发题解需要先通过这道题" /tmp/forum_post_h.html && ok "无 AC 发题解 = 403" || bad "无 AC 发题解返回 $code"
+code=$(get_as /tmp/f2_noac.jar "/forum/p/2/edit")
+[ "$code" = "403" ] && ok "编辑别人的主题 = 403" || bad "越权编辑返回 $code"
+code=$(get_as /tmp/f2_noac.jar "/forum/p/999999/edit")
+[ "$code" = "404" ] && ok "编辑不存在的主题 = 404" || bad "不存在主题编辑返回 $code"
+
+echo "== 7. 发帖 / 编辑 / 删除 =="
+code=$(get_as /tmp/f2_ver.jar "/forum/new?board=help")
+[ "$code" = "200" ] && grep -q "发布主题" /tmp/forum_as.html && ok "登录后发帖页 = 200" || bad "发帖页异常（$code）"
+
+code=$(post_as /tmp/f2_ver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" \
+    --data-urlencode "title=${TAG} F2 测试主题" --data-urlencode "body=正文 **加粗** 与 \`code\`")
+loc=$(grep -i '^Location:' /tmp/forum_post_h.html 2>/dev/null)
+pid=$(sql "SELECT id FROM forum_post WHERE title='${TAG} F2 测试主题' LIMIT 1;")
+if [ "$code" = "302" ] && [ -n "$pid" ]; then
+    ok "发帖成功并 302 到详情"
+else
+    bad "发帖失败（$code, pid=$pid）"
+fi
+code=$(get_as /tmp/f2_ver.jar "/forum/p/$pid")
+grep -q '<strong>加粗</strong>' /tmp/forum_as.html && ok "帖子正文 Markdown 渲染" || bad "帖子正文 Markdown 未渲染"
+grep -q "写回复" /tmp/forum_as.html && ok "作者看到回复框" || bad "作者看不到回复框"
+grep -q "/forum/p/$pid/edit" /tmp/forum_as.html && ok "作者看到编辑入口" || bad "作者看不到编辑入口"
+
+code=$(post_as /tmp/f2_ver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" \
+    --data-urlencode "title=   " --data-urlencode "body=正文")
+[ "$code" = "400" ] && grep -q "标题不能为空" /tmp/forum_post_h.html && ok "空白标题 = 400" || bad "空白标题返回 $code"
+code=$(post_as /tmp/f2_ver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" \
+    --data-urlencode "title=x" --data-urlencode "body=   ")
+[ "$code" = "400" ] && grep -q "正文不能为空" /tmp/forum_post_h.html && ok "空白正文 = 400" || bad "空白正文返回 $code"
+long_title=$(python3 - <<'EOF'
+print("标" * 121)
+EOF
+)
+code=$(post_as /tmp/f2_ver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" \
+    --data-urlencode "title=$long_title" --data-urlencode "body=y")
+[ "$code" = "400" ] && grep -q "120" /tmp/forum_post_h.html && ok "超长标题 = 400" || bad "超长标题返回 $code"
+long_body=$(python3 - <<'EOF'
+print("a" * 20001)
+EOF
+)
+code=$(post_as /tmp/f2_ver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" \
+    --data-urlencode "title=x" --data-urlencode "body=$long_body")
+[ "$code" = "400" ] && grep -q "20000" /tmp/forum_post_h.html && ok "超长正文 = 400" || bad "超长正文返回 $code"
+
+# 频率：同一账号 60 秒内第二帖
+code=$(post_as /tmp/f2_ver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" \
+    --data-urlencode "title=${TAG} 第二帖" --data-urlencode "body=y")
+[ "$code" = "429" ] && grep -q "发帖太频繁" /tmp/forum_post_h.html && ok "60 秒内连发两帖 = 429" || bad "发帖限流返回 $code"
+
+code=$(get_as /tmp/f2_ver.jar "/forum/p/$pid/edit")
+[ "$code" = "200" ] && grep -q "保存修改" /tmp/forum_as.html && ok "编辑页 = 200" || bad "编辑页异常（$code）"
+code=$(post_as /tmp/f2_ver.jar "/forum/p/$pid/edit" --data-urlencode "title=${TAG} F2 测试主题（改）" --data-urlencode "body=编辑后的正文")
+[ "$code" = "302" ] && ok "编辑保存 = 302" || bad "编辑保存返回 $code"
+get_as /tmp/f2_ver.jar "/forum/p/$pid" >/dev/null
+grep -q "${TAG} F2 测试主题（改）" /tmp/forum_as.html && ok "详情显示新标题" || bad "详情未更新标题"
+
+code=$(post_as /tmp/f2_ver.jar "/forum/p/$pid/delete" --data-urlencode "confirm=1")
+[ "$code" = "302" ] && ok "删除主题 = 302" || bad "删除主题返回 $code"
+[ "$(get "/forum/p/$pid")" = "404" ] && ok "删除后游客访问 = 404" || bad "删除后游客仍可访问"
+code=$(get_as /tmp/f2_ver.jar "/forum/p/$pid")
+[ "$code" = "200" ] && grep -q "已被删除" /tmp/forum_as.html && ok "作者看到已删除提示" || bad "作者看不到已删除提示（$code）"
+get "/forum/b/help" >/dev/null
+grep -q "${TAG} F2 测试主题" /tmp/forum_body.html && bad "已删除主题仍在列表" || ok "已删除主题不在列表"
+
+echo "== 8. 回复 =="
+ver_id=$(sql "SELECT id FROM user WHERE username='${TAG}_ver' LIMIT 1;")
+sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id)
+     SELECT id,'',0,'${TAG} 回复测试','正文',${ver_id} FROM forum_board WHERE slug='help' LIMIT 1;" >/dev/null
+rpid=$(sql "SELECT id FROM forum_post WHERE title='${TAG} 回复测试' LIMIT 1;")
+code=$(post_as /tmp/f2_ver.jar "/forum/p/$rpid/replies" --data-urlencode "body=第一条**回复**")
+[ "$code" = "302" ] && ok "回复成功 = 302" || bad "回复返回 $code"
+get_as /tmp/f2_ver.jar "/forum/p/$rpid" >/dev/null
+grep -q '<strong>回复</strong>' /tmp/forum_as.html && ok "回复 Markdown 渲染" || bad "回复未渲染"
+grep -q "写回复" /tmp/forum_as.html && ok "回复后仍显示回复框" || bad "回复后回复框消失"
+
+code=$(post_as /tmp/f2_ver.jar "/forum/p/$rpid/replies" --data-urlencode "body=第二条回复")
+[ "$code" = "429" ] && grep -q "回复太频繁" /tmp/forum_post_h.html && ok "20 秒内连发两条回复 = 429" || bad "回复限流返回 $code"
+grep -q "第二条回复" /tmp/forum_post_h.html && ok "限流后保留回复草稿" || bad "限流后草稿丢失"
+code=$(post_as /tmp/f2_ver.jar "/forum/p/$rpid/replies" --data-urlencode "body=   ")
+[ "$code" = "400" ] && ok "空白回复 = 400" || bad "空白回复返回 $code"
+long_reply=$(python3 - <<'EOF'
+print("b" * 10001)
+EOF
+)
+code=$(post_as /tmp/f2_ver.jar "/forum/p/$rpid/replies" --data-urlencode "body=$long_reply")
+[ "$code" = "400" ] && ok "超长回复 = 400" || bad "超长回复返回 $code"
+
+code=$(post_as /tmp/f2_ver.jar "/forum/p/$rpid/delete" --data-urlencode "confirm=1")
+id=$(sql "SELECT id FROM forum_post WHERE title='${TAG} 回复测试' LIMIT 1;")
+code=$(post_as /tmp/f2_ver.jar "/forum/p/$id/replies" --data-urlencode "body=x")
+[ "$code" = "404" ] && ok "已删除主题不能回复 = 404" || bad "已删除主题回复返回 $code"
+
+rid=$(sql "SELECT id FROM forum_reply WHERE post_id=$rpid ORDER BY id LIMIT 1;")
+code=$(post_as /tmp/f2_ver.jar "/forum/r/$rid/delete" --data-urlencode "confirm=1")
+[ "$code" = "302" ] && ok "删除回复 = 302" || bad "删除回复返回 $code"
+code=$(post_as /tmp/f2_ver.jar "/forum/r/$rid/delete" --data-urlencode "confirm=1")
+[ "$code" = "302" ] && ok "重复删除回复仍是 302" || bad "重复删除回复返回 $code"
+rc=$(sql "SELECT reply_count FROM forum_post WHERE id=$rpid;")
+[ "$rc" = "0" ] && ok "重复删除不会把回复数减成负数" || bad "回复数为 $rc"
+
+echo "== 9. 预览 / 管理员 / 封禁 =="
+code=$(curl -s -o /tmp/prev.json -w "%{http_code}" -H 'Content-Type: application/json' -d '{"text":"x"}' "$OJ/forum/preview")
+[ "$code" = "401" ] && ok "未登录预览 = 401" || bad "未登录预览返回 $code"
+code=$(curl -s -b /tmp/f2_ver.jar -o /tmp/prev.json -w "%{http_code}" -H 'Content-Type: application/json' \
+    -d '{"text":"**粗体** <script>alert(1)</script> [x](javascript:alert(2))"}' "$OJ/forum/preview")
+grep -q '<strong>粗体</strong>' /tmp/prev.json && ! grep -q '<script>alert' /tmp/prev.json && ok "预览 Markdown 且转义 script" || bad "预览渲染异常"
+grep -q 'javascript:' /tmp/prev.json && ! grep -q 'href="javascript' /tmp/prev.json && ok "预览拒绝 javascript 链接" || bad "预览的 javascript 链接未处理"
+
+# 管理员编辑他人主题（用 regress01 的临时帖）
+sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id)
+     SELECT id,'',0,'${TAG} 管理员编辑','正文',4 FROM forum_board WHERE slug='chat' LIMIT 1;" >/dev/null
+apid=$(sql "SELECT id FROM forum_post WHERE title='${TAG} 管理员编辑' LIMIT 1;")
+code=$(get_as /tmp/f2_admin.jar "/forum/p/$apid/edit")
+[ "$code" = "200" ] && ok "管理员可编辑他人主题" || bad "管理员编辑页返回 $code"
+code=$(post_as /tmp/f2_admin.jar "/forum/p/$apid/edit" --data-urlencode "title=${TAG} 管理员编辑（改）" --data-urlencode "body=管理员改过")
+[ "$code" = "302" ] && ok "管理员保存他人主题 = 302" || bad "管理员保存返回 $code"
+
+# 封禁后旧 Cookie 发帖
+bid=$(sql "SELECT id FROM user WHERE username='${TAG}_ver' LIMIT 1;")
+code=$(post_as /tmp/f2_admin.jar "/admin/users/$bid/status" --data-urlencode "status=1")
+[ "$code" = "302" ] && ok "管理员封禁测试账号" || bad "封禁返回 $code"
+code=$(post_as /tmp/f2_ver.jar "/forum/posts" --data-urlencode "board=help" --data-urlencode "number=" --data-urlencode "kind=0" \
+    --data-urlencode "title=x" --data-urlencode "body=y")
+[ "$code" = "403" ] && grep -q "账号已被封禁" /tmp/forum_post_h.html && ok "封禁用户发帖 = 403" || bad "封禁用户发帖返回 $code"
 
 echo
 echo "== 小结：PASS=$PASS FAIL=$FAIL =="

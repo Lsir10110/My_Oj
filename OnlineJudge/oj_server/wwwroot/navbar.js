@@ -96,7 +96,7 @@
 
             // 已登录但邮箱未验证：右下角提示条 + 重发按钮（后端 60 秒冷却）
             if (Number(data.data.verified) === 0 && (data.data.email || '').length > 0) {
-                var $bar = $('<div class="verify-bar">邮箱未验证，暂时不能提交代码。' +
+                var $bar = $('<div class="verify-bar">邮箱未验证，暂时不能提交代码和发帖。' +
                              '<a href="javascript:void(0)" class="vb-resend">重发验证邮件</a></div>');
                 $('body').append($bar);
                 $bar.find('.vb-resend').on('click', function (e) {

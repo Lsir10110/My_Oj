@@ -31,7 +31,11 @@
                 <h1>题目 {{number}} · {{title}}</h1>
                 <p class="desc">围绕这道题的提问、思路与题解。题解需要先通过本题才能发布。</p>
             </div>
-            <a class="btn" href="/question/{{number}}">查看题目</a>
+            <div class="forum-hero-actions">
+                <a class="btn" href="/question/{{number}}">查看题目</a>
+                {{#can_post}}<a class="btn" href="{{new_url}}">提问</a>{{/can_post}}
+                {{#can_solution}}<a class="btn primary" href="{{solution_url}}">写题解</a>{{/can_solution}}
+            </div>
         </section>
 
         <section class="board">

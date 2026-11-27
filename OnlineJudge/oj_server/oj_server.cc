@@ -13,6 +13,33 @@ using namespace ns_control;
 using namespace ns_user_control;
 
 Control *ctrl_ptr = nullptr;
+
+// 登录回跳：把原始路径（含查询串）作为 next 参数，只编码一次
+static std::string UrlEncode(const std::string &in)
+{
+    static const char *hex = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(in.size() * 3);
+    for (unsigned char c : in)
+    {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~')
+            out.push_back(static_cast<char>(c));
+        else
+        {
+            out.push_back('%');
+            out.push_back(hex[c >> 4]);
+            out.push_back(hex[c & 0x0F]);
+        }
+    }
+    return out;
+}
+
+static std::string LoginRedirect(const Request &req)
+{
+    return "/login.html?next=" + UrlEncode(req.target);
+}
+
 void Recovery(int signal)
 {
     ctrl_ptr->Recovery();
@@ -30,8 +57,8 @@ int main()
     ns_admin_control::AdminControl admin_ctrl(&user_ctrl,
                                               [&ctrl]() { return ctrl.ReloadQuestions(); },
                                               [&ctrl]() { return ctrl.MetricsJson(); });
-    // 论坛（F1 只读）：独立的 MySQL 连接，进程内随 main 生命周期存在
-    ns_forum_control::ForumControl forum_ctrl;
+    // 论坛：独立的 MySQL 连接，进程内随 main 生命周期存在；复用 user_ctrl 解析登录态
+    ns_forum_control::ForumControl forum_ctrl(&user_ctrl);
 
     // 异步判题默认开启（S12）：提交入队立刻返回，后台 worker 判完回填。
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
@@ -169,7 +196,8 @@ int main()
                 int code = 500;
                 const std::string sort = req.has_param("sort") ? req.get_param_value("sort") : "";
                 const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
-                forum_ctrl.BoardPage(req.matches[1], page, sort, &html, &code);
+                forum_ctrl.BoardPage(req.matches[1], page, sort,
+                                     req.get_header_value("Cookie"), &html, &code);
                 res.status = code;
                 if (html.empty())
                     html = (code == 404) ? "<h2>404</h2><p>版块不存在。</p>"
@@ -183,7 +211,8 @@ int main()
                 const std::string sort = req.has_param("sort") ? req.get_param_value("sort") : "";
                 const std::string kind = req.has_param("kind") ? req.get_param_value("kind") : "";
                 const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
-                forum_ctrl.ProblemPage(req.matches[1], page, sort, kind, &html, &code);
+                forum_ctrl.ProblemPage(req.matches[1], page, sort, kind,
+                                       req.get_header_value("Cookie"), &html, &code);
                 res.status = code;
                 if (html.empty())
                     html = (code == 404) ? "<h2>404</h2><p>这道题不存在或已下线。</p>"
@@ -196,12 +225,145 @@ int main()
                 int code = 500;
                 const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
                 forum_ctrl.PostPage((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
-                                    page, &html, &code);
+                                    page, req.get_header_value("Cookie"), &html, &code);
                 res.status = code;
                 if (html.empty())
                     html = (code == 404) ? "<h2>404</h2><p>主题不存在或已隐藏。</p>"
                                          : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
                 res.set_content(html, "text/html;charset=utf-8"); });
+
+    // ---------------- 论坛写作（F2） ----------------
+    // 统一的失败出口：401 跳登录（带回跳），其它把控制层渲染的页面原样返回
+    auto forum_fail = [](const Request &req, Response &res, int code, const std::string &html)
+    {
+        if (code == 401)
+        {
+            res.status = 302;
+            res.set_header("Location", LoginRedirect(req));
+            return;
+        }
+        res.status = code;
+        if (!html.empty())
+            res.set_content(html, "text/html;charset=utf-8");
+        else
+            res.set_content("<h2>论坛暂时不可用</h2><p>请稍后重试。</p>",
+                            "text/html;charset=utf-8");
+    };
+
+    svr.Get("/forum/new", [&forum_ctrl](const Request &req, Response &res)
+            {
+        std::string html;
+        int code = 500;
+        const std::string board = req.has_param("board") ? req.get_param_value("board") : "";
+        const std::string number = req.has_param("q") ? req.get_param_value("q") : "";
+        const std::string kind = req.has_param("kind") ? req.get_param_value("kind") : "";
+        forum_ctrl.NewPage(req.get_header_value("Cookie"), board, number, kind, &html, &code);
+        if (code == 401)
+        {
+            res.status = 302;
+            res.set_header("Location", LoginRedirect(req));
+            return;
+        }
+        res.status = code;
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get(R"(/forum/p/(\d+)/edit)", [&forum_ctrl](const Request &req, Response &res)
+            {
+        std::string html;
+        int code = 500;
+        forum_ctrl.EditPage((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
+                            req.get_header_value("Cookie"), &html, &code);
+        if (code == 401)
+        {
+            res.status = 302;
+            res.set_header("Location", LoginRedirect(req));
+            return;
+        }
+        res.status = code;
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post("/forum/posts", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+             {
+        std::string html, redirect;
+        int code = 500;
+        forum_ctrl.CreatePost(req.get_header_value("Cookie"),
+                              req.get_param_value("board"), req.get_param_value("number"),
+                              req.get_param_value("kind"), req.get_param_value("title"),
+                              req.get_param_value("body"), &html, &redirect, &code);
+        if (code == 302)
+        {
+            res.status = 302;
+            res.set_header("Location", redirect);
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
+    svr.Post(R"(/forum/p/(\d+)/edit)", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+             {
+        std::string html, redirect;
+        int code = 500;
+        forum_ctrl.UpdatePost((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
+                              req.get_header_value("Cookie"), req.get_param_value("title"),
+                              req.get_param_value("body"), &html, &redirect, &code);
+        if (code == 302)
+        {
+            res.status = 302;
+            res.set_header("Location", redirect);
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
+    svr.Post(R"(/forum/p/(\d+)/delete)", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+             {
+        std::string html, redirect;
+        int code = 500;
+        forum_ctrl.DeletePost((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
+                              req.get_header_value("Cookie"), &html, &redirect, &code);
+        if (code == 302)
+        {
+            res.status = 302;
+            res.set_header("Location", redirect);
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
+    svr.Post(R"(/forum/p/(\d+)/replies)", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+             {
+        std::string html, redirect;
+        int code = 500;
+        forum_ctrl.CreateReply((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
+                               req.get_header_value("Cookie"), req.get_param_value("body"),
+                               &html, &redirect, &code);
+        if (code == 302)
+        {
+            res.status = 302;
+            res.set_header("Location", redirect);
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
+    svr.Post(R"(/forum/r/(\d+)/delete)", [&forum_ctrl, &forum_fail](const Request &req, Response &res)
+             {
+        std::string html, redirect;
+        int code = 500;
+        forum_ctrl.DeleteReply((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
+                               req.get_header_value("Cookie"), &html, &redirect, &code);
+        if (code == 302)
+        {
+            res.status = 302;
+            res.set_header("Location", redirect);
+            return;
+        }
+        forum_fail(req, res, code, html); });
+
+    svr.Post("/forum/preview", [&forum_ctrl](const Request &req, Response &res)
+             {
+        std::string out;
+        int code = 500;
+        forum_ctrl.Preview(req.get_header_value("Cookie"), req.body, &out, &code);
+        res.status = code;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(out, "application/json;charset=utf-8"); });
 
     // ---------------- 用户系统路由 ----------------
     // 注册
