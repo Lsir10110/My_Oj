@@ -23,6 +23,12 @@
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/socket.h>
+#include <stddef.h>
+#include <vector>
+#include <linux/seccomp.h>
+#include <linux/filter.h>
+#include <linux/audit.h>
 #include "../comm/Log.hpp"
 
 namespace ns_sandbox
@@ -92,6 +98,67 @@ namespace ns_sandbox
         if (Abi() < 1)
             return "unsupported（内核未启用 Landlock）";
         return "landlock(abi=" + std::to_string(Abi()) + ")";
+    }
+
+    // ---------- 网络沙箱（seccomp） ----------
+    // Landlock 只管文件系统；用户程序仍然可以 socket()/connect() 把数据发出去，
+    // 或者访问判题机所在内网。这里用 seccomp 把网络相关系统调用一律拒绝（返回 EPERM），
+    // 程序自己还能捕获错误继续跑，不会把"想联网"误判成崩溃。
+    // 默认启用；OJ_SECCOMP=0/off 可显式关闭（排查/兼容老内核时用）。
+    inline bool NetworkEnabled()
+    {
+        const char *v = getenv("OJ_SECCOMP");
+        if (v != nullptr && (std::string(v) == "0" || std::string(v) == "off"))
+            return false;
+        return true;
+    }
+
+    inline std::string DescribeNetwork()
+    {
+        return NetworkEnabled() ? "seccomp(网络系统调用 EPERM)" : "关闭(OJ_SECCOMP=0)";
+    }
+
+    // 必须在 PR_SET_NO_NEW_PRIVS 之后、exec 之前调用。
+    // 返回 false 表示过滤器没装上，调用方不应继续执行不可信代码。
+    inline bool RestrictNetwork(std::string *err)
+    {
+#if !defined(__x86_64__)
+        if (err)
+            *err = "seccomp 禁网过滤器目前只支持 x86_64";
+        return false;
+#else
+        static const int kDenied[] = {
+            SYS_socket, SYS_socketpair, SYS_connect, SYS_bind, SYS_listen,
+            SYS_accept, SYS_accept4, SYS_sendto, SYS_recvfrom, SYS_sendmsg,
+            SYS_recvmsg, SYS_sendmmsg, SYS_recvmmsg, SYS_shutdown,
+            SYS_getsockname, SYS_getpeername, SYS_setsockopt, SYS_getsockopt};
+
+        std::vector<struct sock_filter> filter;
+        filter.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                                  offsetof(struct seccomp_data, arch)));
+        filter.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
+        // 架构不对：直接让所有系统调用失败，避免被 32 位 ABI 绕过
+        filter.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA)));
+        filter.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                                  offsetof(struct seccomp_data, nr)));
+        for (size_t i = 0; i < sizeof(kDenied) / sizeof(kDenied[0]); ++i)
+        {
+            filter.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned int)kDenied[i], 0, 1));
+            filter.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA)));
+        }
+        filter.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+
+        struct sock_fprog prog;
+        prog.len = (unsigned short)filter.size();
+        prog.filter = filter.data();
+        if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog, 0, 0) != 0)
+        {
+            if (err)
+                *err = std::string("prctl(PR_SET_SECCOMP) 失败: ") + strerror(errno);
+            return false;
+        }
+        return true;
+#endif
     }
 
     // 在"即将 exec 用户程序"的子进程里调用：给 rw_dir 读写权限，其余路径只读白名单。

@@ -83,6 +83,18 @@ namespace ns_runner
                 }
             }
 
+            // 6) 网络沙箱：Landlock 不约束网络，用户程序仍能 socket/connect。
+            //    这里用 seccomp 把网络系统调用统一拒掉（EPERM），程序自己会看到 syscall 失败。
+            if (ns_sandbox::NetworkEnabled())
+            {
+                std::string net_err;
+                if (!ns_sandbox::RestrictNetwork(&net_err))
+                {
+                    LOG(ERROR) << "网络沙箱初始化失败：" << net_err << "\n";
+                    return false;
+                }
+            }
+
             return true;
         }
 

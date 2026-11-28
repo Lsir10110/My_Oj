@@ -44,12 +44,23 @@ namespace ns_compiler
                 if (realpath(temp_path.c_str(), temp_abs) == nullptr)
                     strncpy(temp_abs, ".", sizeof(temp_abs) - 1);
                 setenv("TMPDIR", temp_abs, 1);
+                // 编译器也需要 NO_NEW_PRIVS + seccomp：恶意 #include 不该顺手联网。
+                prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
                 if (ns_sandbox::Enabled())
                 {
                     std::string sb_err;
                     if (!ns_sandbox::Restrict(temp_abs, &sb_err))
                     {
                         LOG(ERROR) << "编译沙箱初始化失败：" << sb_err << "\n";
+                        exit(125);
+                    }
+                }
+                if (ns_sandbox::NetworkEnabled())
+                {
+                    std::string net_err;
+                    if (!ns_sandbox::RestrictNetwork(&net_err))
+                    {
+                        LOG(ERROR) << "编译网络沙箱初始化失败：" << net_err << "\n";
                         exit(125);
                     }
                 }

@@ -20,7 +20,7 @@
 | 提交 | 异步判题（默认）与同步判题可切换；列表页筛选分页；详情页展示代码、输出、耗时、内存、失败原因与截断提示 |
 | 管理端 | 题库一致性自检、题目新增/编辑（题面 Markdown 预览）/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、判题机探活与恢复 |
 | 论坛 | 版块（站务公告 / 提问求助 / 闲聊灌水）与每道题的讨论区；最新/最热排序、只看题解筛选、服务端分页、标题/正文搜索；登录后可发帖与回复（题解需该题 AC、公告版仅管理员），作者可编辑/软删除；帖子/回复点赞、楼主采纳最佳答案、我的主题与我的回复；举报（主题/回复，理由与日限）；管理员可隐藏/恢复、置顶、加精、处理举报，动作全部写入审计日志；Markdown 预览与渲染、频率限制、邮箱验证门槛 |
-| 沙箱 | 独立系统用户身份、`RLIMIT_CPU/AS/FSIZE`、关闭继承 fd、`umask`、`NO_NEW_PRIVS`、Landlock 文件系统白名单 |
+| 沙箱 | 独立系统用户身份、`RLIMIT_CPU/AS/FSIZE`、关闭继承 fd、`umask`、`NO_NEW_PRIVS`、Landlock 文件系统白名单、seccomp 禁网 |
 | 运维 | 多判题机最小负载调度、故障摘除与自动恢复、共享 token 鉴权、systemd 加固单元、指标 JSON |
 
 ## 系统架构
@@ -69,7 +69,7 @@ MyOnlineJudge/
 │   │   ├── compile.hpp          编译
 │   │   ├── run.hpp              沙箱运行
 │   │   ├── compile_run.hpp      编排与结果 JSON
-│   │   ├── sandbox.hpp          Landlock 封装
+│   │   ├── sandbox.hpp          Landlock + seccomp 封装
 │   │   └── conf/judge_token     判题机共享口令
 │   ├── oj_server/               调度服务
 │   │   ├── oj_server.cc         路由入口
@@ -132,8 +132,8 @@ cd OnlineJudge
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < dp/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–013）
-for f in dp/00[2-9]_*.sql dp/01[0-3]_*.sql; do
+# 其余升级脚本按编号顺序执行（002–014）
+for f in dp/00[2-9]_*.sql dp/01[0-4]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
 ```
@@ -173,7 +173,17 @@ cd ../oj_server && make
    本地开发可把 `backend` 设为 `log`，验证码会写进 `oj_server` 日志；生产使用 `curl` 后端。
    QQ / 网易邮箱需要在邮箱设置里开启 SMTP 并使用授权码。
 
-4. **JWT 密钥**：修改 `oj_server/user_control.hpp` 中的 `token_secret` 后再编译，生产环境不要使用默认值。
+4. **JWT 密钥**：从模板生成独立密钥（不再硬编码在源码里）：
+
+   ```bash
+   cd oj_server
+   cp conf/jwt.conf.example conf/jwt.conf
+   sed -i "s/^secret = .*/secret = $(openssl rand -hex 32)/" conf/jwt.conf
+   chmod 600 conf/jwt.conf
+   ```
+
+   也可以用环境变量 `OJ_JWT_SECRET` 覆盖。缺失或短于 32 字节时 `oj_server` 会拒绝启动；
+   轮换密钥会让所有已登录会话失效一次。
 
 ### 4. 启动
 
@@ -205,6 +215,8 @@ mysql -uoj -poj123456 -D l_oj -e "UPDATE user SET role=1 WHERE username='你的�
 | `OJ_MAX_CONCURRENT` | 环境变量，默认 `4` | 单台判题机并发上限，超出返回「判题机繁忙」 |
 | `OJ_JUDGE_TOKEN` | 环境变量 / `conf/judge_token` | 判题机共享口令，环境变量优先 |
 | `OJ_LANDLOCK` | 环境变量 | 设为 `0` 临时关闭 Landlock（内核不支持时自动退化） |
+| `OJ_SECCOMP` | 环境变量 | 设为 `0` 临时关闭判题子进程的网络 seccomp 过滤 |
+| `OJ_JWT_SECRET` / `OJ_JWT_CONF` | 环境变量 | 覆盖 `conf/jwt.conf` 中的 JWT 密钥 / 配置路径 |
 | `OJ_MAIL_BACKEND` / `OJ_SMTP_URL` / `OJ_SMTP_USER` / `OJ_SMTP_PASS` / `OJ_MAIL_FROM` / `OJ_BASE_URL` | 环境变量 | 覆盖 `oj_server/conf/mail.conf` 中的同名配置 |
 | `OJ_MAIL_ECHO` | 环境变量 | `1` 时 `curl` 后端把邮件正文也写进日志（调试用，默认关） |
 | 数据库 | `oj_server/db_conf.hpp` | 主机、账号、库名 |
@@ -237,11 +249,14 @@ mysql -uoj -poj123456 -D l_oj -e "UPDATE user SET role=1 WHERE username='你的�
 3. **进程**：`fork` 后关闭继承 fd、`umask 0077`、切换到本次运行的临时目录、`PR_SET_NO_NEW_PRIVS`；
 4. **文件系统**：Landlock 白名单——只读 `/usr /bin /sbin /lib /lib64 /etc`，只写本次 `temp/`，
    `/proc`、`/tmp`、题库源码与 `judge_token` 一律拒绝；
-5. **systemd 兜底**：`NoNewPrivileges`、`ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices`、
+5. **网络**：seccomp 过滤器拒绝 `socket/socketpair/connect/bind/listen/sendto/...`，
+   返回 `EPERM`（编译与运行两个子进程都启用）；用户程序想联网只会拿到失败的 syscall；
+6. **systemd 兜底**：`NoNewPrivileges`、`ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices`、
    仅开放 `temp/` 可写、限制地址族。
 
-启动日志会打印 `[INFO] 文件系统沙箱: landlock(abi=1)`；内核不支持时打印 `[WARN]` 并退化为
-uid + 目录权限隔离。排查问题时可临时用 `OJ_LANDLOCK=0` 关闭。
+启动日志会打印 `[INFO] 文件系统沙箱: landlock(abi=1)` 与 `[INFO] 网络沙箱: seccomp(网络系统调用 EPERM)`；
+内核不支持 Landlock 时打印 `[WARN]` 并退化为 uid + 目录权限隔离。排查问题时可临时用
+`OJ_LANDLOCK=0` / `OJ_SECCOMP=0` 关闭对应层。
 
 ## 部署
 
@@ -287,6 +302,7 @@ sudo systemctl enable --now compile_server@8082   # 实例名即端口
 | `account_regression.sh` | 32 | 找回密码与改密：防枚举、冷却、重置、旧会话失效、改密换发 Cookie；需要 `backend=log` |
 | `forum_regression.sh` | 154 | 论坛：只读页面/空状态/筛选排序/分页夹取/XSS、写作门槛、发帖校验与 429、编辑/软删除、回复与计数、预览、点赞幂等、采纳权限与改选、我的主题/回复、搜索、举报校验与 409、管理端隐藏/恢复/置顶/精华/举报处理与审计 |
 | `queue_model_test` | 8 | 提交队列数据层单测，编译方式见脚本注释 |
+| `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
 
 ```bash

@@ -1,6 +1,7 @@
 #pragma once
 // 用户系统业务层：注册 / 登录 / 注销 / 鉴权 / 登录限流
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <map>
@@ -25,14 +26,72 @@ namespace ns_user_control
     using namespace ns_log;
     using namespace ns_util;
 
-    // TODO: 部署前务必换成一段足够长的随机字符串（泄露 = 任何人可伪造任意用户登录态）
-    const std::string token_secret = "oJ_2026_Change_Me_To_A_Long_Random_String!";
     const long token_ttl = 2 * 60 * 60; // token 有效期 2 小时
+
+    // JWT 签名密钥不再硬编码：泄露源码等于泄露密钥，任何人都能伪造任意用户。
+    // 读取顺序：OJ_JWT_SECRET 环境变量 → OJ_JWT_CONF 指定的文件 → conf/jwt.conf。
+    // 缺失或长度不足 32 字节时直接拒绝启动，避免"悄悄用默认值跑起来"。
+    inline std::string LoadTokenSecret()
+    {
+        const char *env = getenv("OJ_JWT_SECRET");
+        if (env != nullptr && *env != '\0')
+        {
+            std::string s(env);
+            if (s.size() >= 32)
+                return s;
+            LOG(FATAL) << "OJ_JWT_SECRET 太短（至少 32 字节）\n";
+            exit(1);
+        }
+
+        const char *conf_env = getenv("OJ_JWT_CONF");
+        const std::string path = (conf_env != nullptr && *conf_env != '\0') ? conf_env : "conf/jwt.conf";
+        std::string content;
+        if (!ns_util::FileUtil::ReadFile(path, &content, true))
+        {
+            LOG(FATAL) << "读取 JWT 配置失败：" << path
+                       << "（可从 conf/jwt.conf.example 复制，或用 OJ_JWT_SECRET）\n";
+            exit(1);
+        }
+        std::istringstream in(content);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            const size_t hash = line.find('#');
+            if (hash != std::string::npos)
+                line.erase(hash);
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos)
+                continue;
+            std::string key = line.substr(0, eq);
+            std::string val = line.substr(eq + 1);
+            const char *ws = " \t\r\n";
+            const size_t b = key.find_first_not_of(ws);
+            if (b == std::string::npos)
+                continue;
+            key = key.substr(b, key.find_last_not_of(ws) - b + 1);
+            const size_t vb = val.find_first_not_of(ws);
+            if (vb == std::string::npos)
+                continue;
+            val = val.substr(vb, val.find_last_not_of(ws) - vb + 1);
+            if (!val.empty() && (val.front() == '"' || val.front() == '\''))
+                val = val.substr(1, val.size() - 2);
+            if (key != "secret")
+                continue;
+            if (val.size() < 32)
+            {
+                LOG(FATAL) << "JWT 密钥太短（至少 32 字节）：" << path << "\n";
+                exit(1);
+            }
+            return val;
+        }
+        LOG(FATAL) << "JWT 配置缺少 secret：" << path << "\n";
+        exit(1);
+    }
 
     class UserControl
     {
     public:
-        UserControl() {}
+        UserControl() : token_secret_(LoadTokenSecret()) {}
 
         // ==================== 注册 ====================
         void Register(const std::string &in_json, int *http_code, std::string *out_json)
@@ -189,7 +248,7 @@ namespace ns_user_control
             payload["exp"] = (Json::Int64)(time(nullptr) + token_ttl);
             payload["jti"] = CryptoUtil::RandomHex(8); // token 唯一 id，注销拉黑用
             payload["tv"] = u.token_version;           // 改密/重置后 +1，旧 token 立即失效
-            std::string token = JwtUtil::Sign(payload, token_secret);
+            std::string token = JwtUtil::Sign(payload, token_secret_);
 
             // HttpOnly: JS 读不到，防 XSS 偷 token; SameSite=Lax: 防跨站 POST 的 CSRF
             *set_cookie = "oj_token=" + token +
@@ -393,7 +452,12 @@ namespace ns_user_control
                 return;
             }
             model_.BumpTokenVersion(u.id);
-            Blacklist(payload["jti"].asString(), (time_t)payload["exp"].asInt64());
+            {
+                std::string err;
+                if (!model_.RevokeToken(payload["jti"].asString(),
+                                        (long long)payload["exp"].asInt64(), &err))
+                    LOG(ERROR) << "改密后写入登出黑名单失败: " << err << "\n";
+            }
 
             User fresh;
             if (!model_.SelectById(u.id, &fresh))
@@ -415,7 +479,12 @@ namespace ns_user_control
             std::string token;
             Json::Value payload;
             if (ParseToken(cookie_header, &token, &payload))
-                Blacklist(payload["jti"].asString(), (time_t)payload["exp"].asInt64());
+            {
+                std::string err;
+                if (!model_.RevokeToken(payload["jti"].asString(),
+                                        (long long)payload["exp"].asInt64(), &err))
+                    LOG(ERROR) << "登出黑名单写入失败: " << err << "\n";
+            }
             *set_cookie = "oj_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
         }
 
@@ -427,7 +496,7 @@ namespace ns_user_control
             Json::Value p;
             if (!ParseToken(cookie_header, &token, &p))
                 return false;
-            if (IsBlacklisted(p["jti"].asString())) // 已注销的 token 立即失效
+            if (model_.IsTokenRevoked(p["jti"].asString())) // 已注销的 token 立即失效
                 return false;
             // 改密/重置密码会让 token_version+1：旧 token 里的 tv 对不上，立刻失效
             User u;
@@ -749,33 +818,7 @@ namespace ns_user_control
             fail_map_.erase(key);
         }
 
-        // ---------- 注销黑名单 ----------
-        std::map<std::string, time_t> blacklist_; // jti -> 过期时间
-        std::mutex black_mtx_;
-
-        void Blacklist(const std::string &jti, time_t expire_at)
-        {
-            if (jti.empty())
-                return;
-            std::lock_guard<std::mutex> lock(black_mtx_);
-            blacklist_[jti] = expire_at;
-            // 顺手清理已过期条目，防止 map 无限膨胀
-            time_t now = time(nullptr);
-            for (auto it = blacklist_.begin(); it != blacklist_.end();)
-            {
-                if (it->second <= now)
-                    it = blacklist_.erase(it);
-                else
-                    ++it;
-            }
-        }
-        bool IsBlacklisted(const std::string &jti)
-        {
-            if (jti.empty())
-                return false;
-            std::lock_guard<std::mutex> lock(black_mtx_);
-            return blacklist_.count(jti) > 0;
-        }
+        const std::string token_secret_;
 
         // ---------- 工具 ----------
         std::string IssueToken(const User &u)
@@ -788,7 +831,7 @@ namespace ns_user_control
             payload["exp"] = (Json::Int64)(time(nullptr) + token_ttl);
             payload["jti"] = CryptoUtil::RandomHex(8);
             payload["tv"] = u.token_version;
-            return JwtUtil::Sign(payload, token_secret);
+            return JwtUtil::Sign(payload, token_secret_);
         }
 
         std::string SessionCookie(const std::string &token)
@@ -802,7 +845,7 @@ namespace ns_user_control
             *token = GetCookieValue(cookie_header, "oj_token");
             if (token->empty())
                 return false;
-            return JwtUtil::Verify(*token, token_secret, payload);
+            return JwtUtil::Verify(*token, token_secret_, payload);
         }
 
         // 从 "k1=v1; k2=v2" 形式的 Cookie 头里取指定 key 的值

@@ -222,6 +222,51 @@ namespace ns_user_model
             return mysql_affected_rows(&mysql_) > 0;
         }
 
+        // ---------- 登出黑名单（持久化，重启/多实例仍有效） ----------
+        bool RevokeToken(const std::string &jti, long long expire_at, std::string *err = nullptr)
+        {
+            if (jti.empty())
+                return true;
+            std::lock_guard<std::mutex> lock(mtx_);
+            char ebuf[sizeof(jti) * 2 + 1];
+            unsigned long elen = mysql_real_escape_string(&mysql_, ebuf, jti.c_str(), jti.size());
+            std::string sql = "INSERT IGNORE INTO revoked_token(jti,expire_at) VALUES('" +
+                              std::string(ebuf, elen) + "',FROM_UNIXTIME(" +
+                              std::to_string(expire_at) + "))";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                if (err)
+                    *err = mysql_error(&mysql_);
+                LOG(ERROR) << "写入登出黑名单失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            // 登出频率很低，顺手清掉过期行，表不会无限增长
+            mysql_query(&mysql_, "DELETE FROM revoked_token WHERE expire_at <= NOW()");
+            return true;
+        }
+
+        bool IsTokenRevoked(const std::string &jti)
+        {
+            if (jti.empty())
+                return false;
+            std::lock_guard<std::mutex> lock(mtx_);
+            char ebuf[sizeof(jti) * 2 + 1];
+            unsigned long elen = mysql_real_escape_string(&mysql_, ebuf, jti.c_str(), jti.size());
+            const std::string sql = "SELECT 1 FROM revoked_token WHERE jti='" +
+                                    std::string(ebuf, elen) + "' AND expire_at > NOW() LIMIT 1";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "查询登出黑名单失败: " << mysql_error(&mysql_) << "\n";
+                return false; // 数据库故障时不放大成"全部会话失效"
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            const bool revoked = mysql_fetch_row(res) != nullptr;
+            mysql_free_result(res);
+            return revoked;
+        }
+
         // === P9：用户管理（管理端） ===
         // 按用户名/邮箱模糊搜索 + 状态过滤（status_filter：-1 全部 / 0 正常 / 1 已封禁），分页。
         bool ListUsers(const std::string &keyword, int status_filter, int page, int page_size,

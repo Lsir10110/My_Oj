@@ -114,10 +114,13 @@
 | 资源 | `RLIMIT_CPU / AS / FSIZE` | 限制 CPU、地址空间、可写文件大小 |
 | 进程 | 关闭 fd、`umask`、`chdir`、`NO_NEW_PRIVS` | 减少信息泄漏与提权面 |
 | 文件系统 | Landlock（Linux 5.13+） | 只读系统目录、只写本次 `temp/`，拒绝 `/proc`、`/tmp`、题库与口令文件 |
+| 网络 | seccomp（BPF） | 拒绝 `socket/socketpair/connect/bind/listen/sendto/recvfrom/sendmsg/...`，返回 `EPERM` |
 | 服务 | systemd 加固项 | `ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices`、地址族限制 |
 
 Landlock 通过 `syscall(444/445/446)` 使用，ABI 1；规则在 `compile_server/sandbox.hpp`。
 内核不支持或 `OJ_LANDLOCK=0` 时打 `[WARN]` 并退化为 uid + 目录权限隔离，判题功能不受影响。
+网络层由同一文件里的 `RestrictNetwork()` 安装 seccomp 过滤器，默认启用；`OJ_SECCOMP=0` 可关闭。
+它只拒绝网络系统调用（`EPERM`），不改变正常文件/内存操作，编译与运行两个子进程都会安装。
 
 ## 6. 存储布局
 
@@ -161,8 +164,9 @@ oj_server/questions/
 | `forum_reply` | `post_id`、`author_id`、`body`、`status`、`like_count` | 回复，按 `post_id` 分页 |
 | `forum_like` | `user_id`、`target_type`、`target_id`、`UNIQUE(user_id,target_type,target_id)` | 点赞幂等 |
 | `forum_report` | `target_type`、`target_id`、`reporter_id`、`reason`、`status`、`handler_id` | 举报与处理记录 |
+| `revoked_token` | `jti`(主键)、`expire_at` | 登出/改密后的 token 黑名单；落库后重启与多实例仍生效 |
 
-升级脚本在 `dp/` 下按编号排列，`001` 建库建账号，`002–013` 为增量。
+升级脚本在 `dp/` 下按编号排列，`001` 建库建账号，`002–014` 为增量。
 
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、
@@ -178,7 +182,8 @@ oj_server/questions/
 - **队列认领**：条件更新保证一行只被一个 worker 抢到；
 - **验证码**：`email_token` 只存 `sha256(pepper|email|code)`，命中即置 `used=1`，错 5 次整条作废；
 - **会话失效**：`CheckToken` 每次请求现查库，比对 JWT 的 `tv` 与 `user.token_version`；
-  改密、找回密码、管理员强制下线都通过递增版本让旧 token 立即失效，不依赖黑名单；
+  改密、找回密码、管理员强制下线都通过递增版本让旧 token 立即失效；单次登出（以及改密时的当前
+  token）另写入 `revoked_token`，按 `jti` 精确吊销，落库后重启或换实例都不会"复活"；
 - **角色与封禁**：管理端权限与封禁状态同样"现查库"，不信 JWT 里的旧快照。
 
 ## 9. 安全模型
@@ -186,7 +191,7 @@ oj_server/questions/
 | 面 | 措施 |
 | --- | --- |
 | 密码 | PBKDF2-HMAC-SHA256，10 万次迭代，随机盐 |
-| 会话 | JWT HS256，2 小时有效，`HttpOnly` + `SameSite=Lax` Cookie；`token_version` 支持全量失效 |
+| 会话 | JWT HS256，2 小时有效，`HttpOnly` + `SameSite=Lax` Cookie；`token_version` 支持全量失效，`revoked_token` 支持单 token 吊销；密钥来自 `conf/jwt.conf`（或 `OJ_JWT_SECRET`），缺失时拒绝启动 |
 | 注册 | 邮箱 6 位验证码，10 分钟有效、5 次尝试、一次性；未验证不能提交代码 |
 | 限流 | 登录：同一账号+IP 连错 5 次锁 10 分钟；发码：60 秒冷却、单邮箱 10 封/天、单 IP 20 封/时 |
 | 枚举 | 找回密码对未注册邮箱返回与成功一致的话术，且不写库 |

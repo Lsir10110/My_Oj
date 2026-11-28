@@ -4,6 +4,7 @@ oj_server/questions/.staging/
 
 # 本地密钥/口令：判题机 token 与发信配置（模板 mail.conf.example 可以提交）
 oj_server/conf/mail.conf
+oj_server/conf/jwt.conf
 compile_server/conf/judge_token
 oj_server/conf/judge_token
 
@@ -12,3 +13,4 @@ test/queue_model_test
 
 # Markdown 渲染器单测产物（源码在 test/markdown_test.cc）
 **/test/markdown_test
+**/test/seccomp_test

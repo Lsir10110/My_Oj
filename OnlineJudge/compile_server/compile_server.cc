@@ -121,7 +121,10 @@ int main(int argc, char *argv[])
     // N3：文件系统沙箱在子进程里各自启用（运行/编译两份），这里只把"当前内核支不支持"打出来，
     // 免得部署到老内核上以为有沙箱、其实没上。
     if (ns_sandbox::Abi() >= 1)
+    {
         std::cerr << "[INFO] 文件系统沙箱: " << ns_sandbox::Describe() << "\n";
+        std::cerr << "[INFO] 网络沙箱: " << ns_sandbox::DescribeNetwork() << "\n";
+    }
     else
         std::cerr << "[WARN] 内核未启用 Landlock（需要 Linux 5.13+），用户程序只能靠 uid/目录权限隔离。\n";
     svr.listen("0.0.0.0", atoi(argv[1]));
