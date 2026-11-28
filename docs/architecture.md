@@ -25,6 +25,7 @@
 | `submission_model.hpp` | 提交落库、列表/详情查询、异步队列（`ClaimPending` / `ResetStale`） |
 | `user_model.hpp` / `user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
 | `email_model.hpp` / `mail_sender.hpp` | 验证码令牌与发信 |
+| `mail_queue.hpp` | 发信失败的后台重试队列 |
 | `admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |
 | `admin_log_model.hpp` / `admin_control.hpp` | 审计日志、管理端页面编排与权限判断 |
 | `oj_control.hpp` | 判题编排、判题机探活、负载均衡、异步 worker |
@@ -181,6 +182,9 @@ oj_server/questions/
 - **题目写入**：暂存区 + 快照回滚 + 加锁分配题号（`MAX(number)+1`），失败不留半成品；
 - **队列认领**：条件更新保证一行只被一个 worker 抢到；
 - **验证码**：`email_token` 只存 `sha256(pepper|email|code)`，命中即置 `used=1`，错 5 次整条作废；
+- **发信**：验证码先同步发一次，失败则进内存队列按 5 秒/20 秒退避重试（最多 3 次），同一收件人
+  只保留最新一封；验证码不在发送失败时作废，用户可在 10 分钟内继续使用或重新获取；队列在进程
+  重启后丢失，队列计数与最近发送结果可在 `/admin/mail` 查看；
 - **会话失效**：`CheckToken` 每次请求现查库，比对 JWT 的 `tv` 与 `user.token_version`；
   改密、找回密码、管理员强制下线都通过递增版本让旧 token 立即失效；单次登出（以及改密时的当前
   token）另写入 `revoked_token`，按 `jti` 精确吊销，落库后重启或换实例都不会"复活"；

@@ -36,6 +36,18 @@ namespace ns_view
         std::vector<MetricsMachine> machines;
     };
 
+    struct MailStatus
+    {
+        std::string backend;
+        std::string url;
+        std::string from;
+        std::string base_url;
+        std::size_t pending = 0;
+        unsigned long long sent = 0;
+        unsigned long long retried = 0;
+        unsigned long long failed = 0;
+    };
+
     using namespace ns_model;
 
     // ctemplate 的 {{VAR}} 默认不做 HTML 转义（题目描述恰恰要保留原始 HTML 标签），
@@ -937,6 +949,44 @@ namespace ns_view
                 return;
             }
             tpl->Expand(html, &root);
+        }
+
+        bool AdminMailExpandHtml(const MailStatus &m, const std::string &default_to,
+                                 const std::string &result, const std::string &error,
+                                 std::string *html)
+        {
+            std::string src_html = template_path + "admin_mail.html";
+            ctemplate::TemplateDictionary root("admin_mail");
+            root.SetValue("title", "邮件自检");
+            root.SetValue("backend", HtmlEscape(m.backend));
+            root.SetValue("url", HtmlEscape(m.url.empty() ? "(未配置)" : m.url));
+            root.SetValue("from", HtmlEscape(m.from));
+            root.SetValue("base_url", HtmlEscape(m.base_url));
+            root.SetValue("pending", std::to_string(m.pending));
+            root.SetValue("sent", std::to_string(m.sent));
+            root.SetValue("retried", std::to_string(m.retried));
+            root.SetValue("failed", std::to_string(m.failed));
+            root.SetValue("default_to", HtmlEscape(default_to));
+            if (m.backend == "log")
+                root.AddSectionDictionary("is_log");
+            if (!result.empty())
+            {
+                root.SetValue("result", HtmlEscape(result));
+                root.AddSectionDictionary("has_result");
+            }
+            if (!error.empty())
+            {
+                root.SetValue("error", HtmlEscape(error));
+                root.AddSectionDictionary("has_error");
+            }
+            ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
+            if (tpl == nullptr)
+            {
+                LOG(ERROR) << "模板加载失败：" << src_html << "\n";
+                return false;
+            }
+            tpl->Expand(html, &root);
+            return true;
         }
     };
 }

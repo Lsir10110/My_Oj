@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>邮件自检 · OnlineJudge</title>
+    <style>
+        .board table { min-width: 680px; }
+        .ckey { width: 170px; }
+        .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .num { font: 600 26px/1.2 var(--oj-mono); color: var(--oj-ink); }
+        .board h3 { margin: 0 0 6px; font-size: 13px; color: var(--oj-muted); font-weight: 600; }
+        .board p { margin: 6px 0 0; font-size: 12px; color: var(--oj-muted); }
+        .mail-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 16px 18px; }
+        .mail-form .field-row { flex: 1 1 280px; }
+        .mail-form input { width: 100%; }
+    </style>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/forum">论坛</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <div class="admin-tabs">
+        <nav class="admin-tabs-inner" aria-label="管理导航">
+            <a href="/admin">管理后台</a>
+            <a href="/admin/problems">题目管理</a>
+            <a href="/admin/users">用户管理</a>
+            <a href="/admin/forum">论坛管理</a>
+            <a href="/admin/logs">操作日志</a>
+            <a href="/admin/metrics">运行指标</a>
+            <a class="current" href="/admin/mail">邮件自检</a>
+        </nav>
+    </div>
+
+    <main class="wrap">
+        <div class="page-head">
+            <div>
+                <p class="kicker">ADMIN / MAIL</p>
+                <h1>邮件自检</h1>
+                <p class="sub">查看当前发信配置与后台重试队列，并向指定地址发一封测试邮件。授权码不会显示在页面上。</p>
+            </div>
+        </div>
+
+        {{#is_log}}
+        <div class="notice warn">当前后端是 <code>log</code>：邮件只会写进服务日志，不会真的发出。切换真实 SMTP 请把 <code>conf/mail.conf</code> 的 <code>backend</code> 改为 <code>curl</code>。</div>
+        {{/is_log}}
+
+        {{#has_result}}
+        <div class="notice good">{{result}}</div>
+        {{/has_result}}
+        {{#has_error}}
+        <div class="notice bad">{{error}}</div>
+        {{/has_error}}
+
+        <section class="board">
+            <div class="board-head"><h2>当前配置</h2><span class="count">只读</span></div>
+            <table>
+                <tbody>
+                    <tr><th class="ckey">后端</th><td>{{backend}}</td></tr>
+                    <tr><th>SMTP 地址</th><td>{{url}}</td></tr>
+                    <tr><th>发件人</th><td>{{from}}</td></tr>
+                    <tr><th>站点地址</th><td>{{base_url}}</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="board" style="margin-top:18px">
+            <div class="board-head"><h2>后台重试队列</h2><span class="count">进程内</span></div>
+            <div class="boards" style="padding:16px 18px 0">
+                <div><h3>待发送</h3><p class="num">{{pending}}</p></div>
+                <div><h3>已发送</h3><p class="num">{{sent}}</p></div>
+                <div><h3>重试成功</h3><p class="num">{{retried}}</p></div>
+                <div><h3>最终失败</h3><p class="num">{{failed}}</p></div>
+            </div>
+            <p class="hint" style="padding:0 18px 16px">首发送失败后按 5 秒、20 秒退避重试，最多 3 次；服务重启会清空队列。</p>
+        </section>
+
+        <section class="board" style="margin-top:18px">
+            <div class="board-head"><h2>发送测试邮件</h2></div>
+            <form class="mail-form" action="/admin/mail/test" method="post">
+                <div class="field-row">
+                    <label for="to">收件人</label>
+                    <input id="to" type="email" name="to" value="{{default_to}}" placeholder="you@example.com" required>
+                </div>
+                <button class="btn primary" type="submit">发送</button>
+            </form>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 管理端</span>
+        <span>C++11 · GNU G++</span>
+    </footer>
+
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+</body>
+
+</html>

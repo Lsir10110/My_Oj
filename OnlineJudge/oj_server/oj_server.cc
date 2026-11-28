@@ -879,6 +879,42 @@ int main()
         res.set_header("Cache-Control", "no-store");
     });
 
+    svr.Get("/admin/mail", [&](const Request &req, Response &res)
+    {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.MailPage(admin, &html))
+        {
+            res.status = 500;
+            res.set_content("邮件自检页渲染失败，请查看服务日志。", "text/plain; charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html; charset=utf-8");
+        res.set_header("Cache-Control", "no-store");
+    });
+
+    svr.Post("/admin/mail/test", [&](const Request &req, Response &res)
+    {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const std::string to = req.get_param_value("to");
+        std::string msg, err;
+        if (!admin_ctrl.SendTestMail(to, admin, req.remote_addr, &msg, &err))
+        {
+            std::string html;
+            admin_ctrl.MailPage(admin, &html, "", err);
+            res.status = 502;
+            res.set_content(html, "text/html; charset=utf-8");
+            return;
+        }
+        std::string html;
+        admin_ctrl.MailPage(admin, &html, msg, "");
+        res.set_content(html, "text/html; charset=utf-8");
+    });
+
     svr.Get("/admin/logs", [&](const Request &req, Response &res)
             {
         ns_user_model::User admin;

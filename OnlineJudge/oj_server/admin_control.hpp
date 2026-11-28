@@ -416,6 +416,40 @@ namespace ns_admin_control
         // 渲染管理端的一页（含导航栏，未登录也能打开，只是内容要看鉴权结果）
         // N4：运行指标页。数据由 Control 以 JSON 提供，这里只做解析 + 渲染，
         // 解析失败就返回 false（页面 500），不要渲染出一堆 0 让人误以为"队列空了"。
+        // 邮件自检：只把 backend/url/from/base_url 和队列计数带到页面，授权码永远不出现在 HTML 里
+        bool MailPage(const ns_user_model::User &admin, std::string *html,
+                      const std::string &result = "", const std::string &error = "")
+        {
+            const MailInfo info = user_ctrl_->GetMailInfo();
+            MailStatus m;
+            m.backend = info.backend;
+            m.url = info.url;
+            m.from = info.from;
+            m.base_url = info.base_url;
+            m.pending = info.queue.pending;
+            m.sent = info.queue.sent;
+            m.retried = info.queue.retried;
+            m.failed = info.queue.failed;
+            return view_.AdminMailExpandHtml(m, admin.email, result, error, html);
+        }
+
+        bool SendTestMail(const std::string &to, const ns_user_model::User &admin,
+                          const std::string &ip, std::string *msg, std::string *err)
+        {
+            std::string e;
+            if (!user_ctrl_->SendTestMail(to, &e))
+            {
+                *err = e.empty() ? "发送失败，请查看服务日志" : e;
+                return false;
+            }
+            Audit(admin, "mail_test", to, "发送测试邮件", ip);
+            const MailInfo info = user_ctrl_->GetMailInfo();
+            *msg = "测试邮件已发送至 " + to;
+            if (info.backend == "log")
+                *msg += "（当前是 log 后端，正文在服务日志里）";
+            return true;
+        }
+
         bool MetricsPage(std::string *html)
         {
             const std::string raw = metrics_json_ ? metrics_json_() : std::string();

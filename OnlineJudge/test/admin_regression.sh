@@ -842,6 +842,40 @@ code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "
     -H 'Content-Type: application/json' -d '{"x":1}')
 [ "$code" = "400" ] && ok "预览接口拒绝非法请求体（400）" || bad "非法请求体返回 $code"
 
+# ---------- 14. 邮件自检（第 58 轮 C-1） ----------
+echo "== 14. 邮件自检 =="
+code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$NORMAL_COOKIE" "$OJ/admin/mail")
+[ "$code" = "403" ] && ok "普通用户不能看邮件自检页（403）" || bad "邮件自检页鉴权异常，返回 $code"
+
+code=$(curl -s -m 10 -o /tmp/oj_admin_mail.html -w "%{http_code}" -b "$ADMIN_COOKIE" "$OJ/admin/mail")
+[ "$code" = "200" ] && ok "管理员可以打开邮件自检页" || bad "邮件自检页返回 $code"
+if grep -q "后台重试队列" /tmp/oj_admin_mail.html && grep -q "当前配置" /tmp/oj_admin_mail.html; then
+    ok "页面展示发信配置与重试队列"
+else
+    bad "页面缺少配置或队列信息"
+fi
+
+# 授权码不能出现在页面里：从 mail.conf 取 pass，断言 HTML 不包含
+mail_pass=$(sed -n 's/^pass *= *//p' oj_server/conf/mail.conf | head -1)
+if [ -n "$mail_pass" ] && grep -qF "$mail_pass" /tmp/oj_admin_mail.html; then
+    bad "邮件自检页泄漏了 SMTP 授权码"
+else
+    ok "邮件自检页不回显授权码"
+fi
+
+code=$(curl -s -m 10 -o /tmp/oj_admin_mail_err.html -w "%{http_code}" -b "$ADMIN_COOKIE" \
+    -X POST "$OJ/admin/mail/test" -d 'to=not-an-email')
+[ "$code" = "502" ] && ok "非法收件人被拒绝（502）" || bad "非法收件人返回 $code"
+if grep -q "收件人邮箱格式不正确" /tmp/oj_admin_mail_err.html; then
+    ok "非法收件人给出了可读错误"
+else
+    bad "非法收件人没有错误提示"
+fi
+
+code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -X POST "$OJ/admin/mail/test" -d 'to=admin01@oj.invalid')
+[ "$code" = "401" ] && ok "未登录不能调用测试发信（401）" || bad "测试发信未鉴权，返回 $code"
+rm -f /tmp/oj_admin_mail.html /tmp/oj_admin_mail_err.html
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 echo "============================================================"

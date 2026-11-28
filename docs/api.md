@@ -134,6 +134,8 @@
 | GET | `/admin/metrics` | 运行指标页面 |
 | GET | `/admin/metrics.json` | 同一份指标的 JSON |
 | GET | `/admin/logs?action=&admin=&target=&date=&p=` | 审计日志筛选与分页 |
+| GET | `/admin/mail` | 邮件自检：发信配置、后台重试队列计数 |
+| POST | `/admin/mail/test` | 发送测试邮件（表单 `to`；失败返回 502 并在页面提示） |
 
 `curl` 示例：
 

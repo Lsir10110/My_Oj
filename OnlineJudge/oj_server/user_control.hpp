@@ -17,6 +17,7 @@
 #include "user_model.hpp"
 #include "mail_sender.hpp"
 #include "email_model.hpp"
+#include "mail_queue.hpp"
 
 namespace ns_user_control
 {
@@ -88,10 +89,22 @@ namespace ns_user_control
         exit(1);
     }
 
+    struct MailInfo
+    {
+        std::string backend;
+        std::string url;
+        std::string from;
+        std::string base_url;
+        ns_mail::MailQueueStats queue;
+    };
+
     class UserControl
     {
     public:
-        UserControl() : token_secret_(LoadTokenSecret()) {}
+        UserControl() : token_secret_(LoadTokenSecret()), mail_queue_(&mail_)
+        {
+            mail_queue_.Start();
+        }
 
         // ==================== 注册 ====================
         void Register(const std::string &in_json, int *http_code, std::string *out_json)
@@ -323,12 +336,12 @@ namespace ns_user_control
             }
             std::string body = "你好：\n\n你正在重置 OnlineJudge 的登录密码，本次验证码是：" + code +
                                "\n\n10 分钟内有效，只能使用一次。不是本人操作请忽略这封邮件。\n";
-            if (!mail_.Send(email, "【OnlineJudge】重置密码验证码", body, &err))
+            if (!DeliverEmail(email, "【OnlineJudge】重置密码验证码", body, &err))
             {
-                email_model_.InvalidateEmail(email, "reset");
-                LOG(ERROR) << "发送重置验证码失败: " << err << "\n";
+                // 不 InvalidateEmail：后台队列还会重试，保留这次验证码；用户重新获取会作废旧码
+                LOG(ERROR) << "发送重置验证码失败，已加入重试队列: " << err << "\n";
                 *http_code = 502;
-                *out_json = MakeResp(5001, "验证码邮件发送失败，请稍后重试或联系管理员", Json::Value());
+                *out_json = MakeResp(5001, "验证码邮件暂时没发出去，系统已加入后台重试；如仍未收到请稍后重新获取", Json::Value());
                 return;
             }
             LOG(INFO) << "重置密码验证码已发送: " << email << "\n";
@@ -615,12 +628,12 @@ namespace ns_user_control
             }
             std::string body = "你好：\n\n你正在注册 OnlineJudge，本次验证码是：" + code +
                                "\n\n10 分钟内有效，请勿转发给他人。如果不是你本人操作，请忽略这封邮件。\n";
-            if (!mail_.Send(email, "【OnlineJudge】注册验证码", body, &err))
+            if (!DeliverEmail(email, "【OnlineJudge】注册验证码", body, &err))
             {
-                email_model_.InvalidateEmail(email); // 发不出去就别占着冷却
-                LOG(ERROR) << "发送注册验证码失败: " << err << "\n";
+                // 不 InvalidateEmail：后台队列会重试这封信，验证码仍然可用
+                LOG(ERROR) << "发送注册验证码失败，已加入重试队列: " << err << "\n";
                 *http_code = 502;
-                *out_json = MakeResp(5001, "验证码邮件发送失败，请稍后重试或联系管理员", Json::Value());
+                *out_json = MakeResp(5001, "验证码邮件暂时没发出去，系统已加入后台重试；如仍未收到请稍后重新获取", Json::Value());
                 return;
             }
             LOG(INFO) << "注册验证码已发送: " << email << "\n";
@@ -673,7 +686,7 @@ namespace ns_user_control
             std::string link = mail_.Config().base_url + "/verify-email?token=" + token;
             std::string body = "你好：\n\n请点击下面的链接完成邮箱验证（24 小时内有效）：\n" +
                                link + "\n\n如果不是你本人注册，请忽略这封邮件。\n";
-            return mail_.Send(email, "【OnlineJudge】请验证你的邮箱", body, err);
+            return DeliverEmail(email, "【OnlineJudge】请验证你的邮箱", body, err);
         }
 
         // GET /verify-email?token=...
@@ -771,10 +784,49 @@ namespace ns_user_control
             return html;
         }
 
+        // 管理端"邮件自检"页用：只暴露 backend/url/from/base_url，绝不把授权码带出去
+        MailInfo GetMailInfo()
+        {
+            const ns_mail::MailConfig &c = mail_.Config();
+            MailInfo info;
+            info.backend = c.backend;
+            info.url = c.url;
+            info.from = c.from;
+            info.base_url = c.base_url;
+            info.queue = mail_queue_.Stats();
+            return info;
+        }
+
+        // 同步发一封测试邮件：结果立即返回，进队列就看不到真实错误了
+        bool SendTestMail(const std::string &to, std::string *err)
+        {
+            if (to.empty() || to.find('@') == std::string::npos || to.size() > 254)
+            {
+                *err = "收件人邮箱格式不正确";
+                return false;
+            }
+            const std::string body = "这是一封 OnlineJudge 邮件配置自检邮件。\n\n"
+                                     "收到它说明 SMTP 配置与发信链路正常。\n时间：" +
+                                     ns_util::TimeUtil::GetTimeStamp() + "\n";
+            return mail_.Send(to, "【OnlineJudge】邮件配置自检", body, err);
+        }
+
     private:
+        // 同步发一次；失败就交给后台队列重试。成功时顺手清掉这个收件人的旧任务。
+        bool DeliverEmail(const std::string &to, const std::string &subject,
+                          const std::string &body, std::string *err)
+        {
+            mail_queue_.CancelPending(to);
+            if (mail_.Send(to, subject, body, err))
+                return true;
+            mail_queue_.Enqueue(to, subject, body);
+            return false;
+        }
+
         UserModel model_;
         ns_mail::MailSender mail_;
         ns_email_model::EmailTokenModel email_model_;
+        ns_mail::MailQueue mail_queue_;
 
         // ---------- 登录失败限流（内存态，重启即清零；多实例部署时换 Redis） ----------
         struct FailItem
