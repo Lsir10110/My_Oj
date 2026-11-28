@@ -172,6 +172,23 @@ namespace ns_admin_log_model
             return true;
         }
 
+        // 留存策略：删除 create_time 早于 days 天前的审计记录，返回删除条数。
+        // days<=0 表示不清理（调用方负责判断）。
+        int DeleteBefore(int days)
+        {
+            if (days <= 0)
+                return 0;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "DELETE FROM admin_log WHERE create_time < NOW() - INTERVAL " +
+                              std::to_string(days) + " DAY";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "清理审计日志失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            return static_cast<int>(mysql_affected_rows(&mysql_));
+        }
+
     private:
         // 所有条件都用 AND 拼；日期只接受 YYYY-MM-DD 形状的输入（严格校验后直接进 SQL，不做字符串拼接外的转义）
         std::string BuildWhere(const LogQuery &q)

@@ -156,7 +156,7 @@ oj_server/questions/
 | --- | --- | --- |
 | `user` | `username`(唯一)、`password_hash`、`role`(0/1)、`status`(0/1)、`token_version` | 用户与权限；`token_version` 递增即让该用户所有 JWT 失效 |
 | `user_identity` | `user_id`、`type`、`value`、`verified`、`is_primary`、`UNIQUE(type,value)` | 邮箱等身份；一个用户可挂多个身份 |
-| `submission` | `user_id`、`question_number`、`verdict`、`status`、`reason`、`time_ms`、`memory_kb`、`state`、`code`、`stdout`、`stderr`、`truncated` | 提交与判题结果；`state` 驱动异步队列 |
+| `submission` | `user_id`、`question_number`、`verdict`、`status`、`reason`、`time_ms`、`memory_kb`、`state`、`code`、`stdout`、`stderr`、`truncated`、`finish_time` | 提交与判题结果；`state` 驱动异步队列；`finish_time` 用于指标窗口 |
 | `problem` | `number`(唯一)、`title`、`star`(难度)、`time_limit`、`mem_limit`、`mode`(func/acm)、`status`、`tags` | 题目元数据 |
 | `admin_log` | `admin_id`、`admin_name`、`action`、`target`、`detail`、`ip`、`create_time` | 管理操作审计 |
 | `email_token` | `email`、`token_hash`、`purpose`、`used`、`expires_at`、`attempts`、`ip` | 只存哈希；注册/重置/补验证三种用途 |
@@ -182,6 +182,9 @@ oj_server/questions/
 - **题目写入**：暂存区 + 快照回滚 + 加锁分配题号（`MAX(number)+1`），失败不留半成品；
 - **队列认领**：条件更新保证一行只被一个 worker 抢到；
 - **验证码**：`email_token` 只存 `sha256(pepper|email|code)`，命中即置 `used=1`，错 5 次整条作废；
+- **换绑邮箱**：新邮箱验证码（`purpose='bind'`）+ 当前密码；成功后 `user_identity` 主邮箱原地换值，
+  旧地址不再能登录；被占用的邮箱在发码和提交时各检查一次；
+- **审计留存**：`admin_log` 默认保留 90 天，启动时清理一次、之后每 24 小时一次，`OJ_LOG_RETENTION_DAYS=0` 关闭；
 - **发信**：验证码先同步发一次，失败则进内存队列按 5 秒/20 秒退避重试（最多 3 次），同一收件人
   只保留最新一封；验证码不在发送失败时作废，用户可在 10 分钟内继续使用或重新获取；队列在进程
   重启后丢失，队列计数与最近发送结果可在 `/admin/mail` 查看；

@@ -191,6 +191,35 @@ namespace ns_user_model
             return mysql_affected_rows(&mysql_) > 0;
         }
 
+        // 换绑主邮箱（C-2）：把当前主邮箱的值原地替换成新地址，旧地址随即失效。
+        // 调用方应先用 EmailExists 检查占用；唯一键冲突会在这里失败。
+        bool ReplacePrimaryEmail(uint64_t user_id, const std::string &email, std::string *err)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            char esc[512] = {0};
+            mysql_real_escape_string(&mysql_, esc, email.c_str(), (unsigned long)email.size());
+            std::string upd = "UPDATE user_identity SET value='" + std::string(esc) +
+                              "', verified=1, is_primary=1 WHERE user_id=" + std::to_string(user_id) +
+                              " AND type='email' AND is_primary=1";
+            if (mysql_query(&mysql_, upd.c_str()) != 0)
+            {
+                if (err) *err = mysql_error(&mysql_);
+                LOG(ERROR) << "换绑主邮箱失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            if (mysql_affected_rows(&mysql_) > 0)
+                return true;
+            std::string ins = "INSERT INTO user_identity(user_id, type, value, verified, is_primary) VALUES(" +
+                              std::to_string(user_id) + ", 'email', '" + std::string(esc) + "', 1, 1)";
+            if (mysql_query(&mysql_, ins.c_str()) != 0)
+            {
+                if (err) *err = mysql_error(&mysql_);
+                LOG(ERROR) << "换绑主邮箱(插入)失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            return true;
+        }
+
         // 改密/重置：写入新的密码哈希（调用方负责随后 BumpTokenVersion 踢掉旧会话）
         bool SetPassword(uint64_t id, const std::string &password_hash)
         {

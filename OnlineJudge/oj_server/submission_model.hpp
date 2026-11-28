@@ -77,7 +77,7 @@ namespace ns_submission_model
         {
             std::lock_guard<std::mutex> lock(mtx_); // 同一条连接不能被多线程并发使用
             std::string sql =
-                "INSERT INTO submission(user_id, question_number, verdict, status, reason, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr, truncated) VALUES(" +
+                "INSERT INTO submission(user_id, question_number, verdict, status, reason, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr, truncated, finish_time) VALUES(" +
                 std::to_string(s.user_id) + ", '" + Escape(s.question_number) + "', '" +
                 Escape(s.verdict) + "', " + std::to_string(s.status) + ", '" + Escape(TruncateUtf8(s.reason, 240)) + "', " +
                 std::to_string(s.cpu_limit) + ", " + std::to_string(s.mem_limit) + ", " +
@@ -86,7 +86,8 @@ namespace ns_submission_model
                 Escape(TruncateUtf8(s.code, kMaxCodeBytes)) + "', '" +
                 Escape(TruncateUtf8(s.stdout_text, kMaxTextBytes)) + "', '" +
                 Escape(TruncateUtf8(s.stderr_text, kMaxTextBytes)) + "', " +
-                (s.truncated ? "1" : "0") + ")";
+                (s.truncated ? "1" : "0") + ", " +
+                (s.state == "done" ? "NOW()" : "NULL") + ")";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "插入提交记录失败: " << mysql_error(&mysql_) << "\n";
@@ -173,7 +174,7 @@ namespace ns_submission_model
                 "', stdout='" + Escape(TruncateUtf8(stdout_s, kMaxTextBytes)) + "', stderr='" +
                 Escape(TruncateUtf8(stderr_s, kMaxTextBytes)) + "', time_ms=" + std::to_string(time_ms) +
                 ", memory_kb=" + std::to_string(memory_kb) + ", truncated=" + (truncated ? "1" : "0") +
-                ", state='done' WHERE id=" + std::to_string(id);
+                ", state='done', finish_time=NOW() WHERE id=" + std::to_string(id);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "回填判题结果失败: " << mysql_error(&mysql_) << "\n";
@@ -450,7 +451,8 @@ namespace ns_submission_model
             std::ostringstream sql;
             sql << "SELECT COUNT(*), IFNULL(AVG(time_ms),0), IFNULL(AVG(memory_kb),0), IFNULL(MAX(time_ms),0)"
                 << " FROM submission WHERE state='done'"
-                << " AND create_time >= NOW() - INTERVAL " << window_sec << " SECOND";
+                << " AND finish_time IS NOT NULL"
+                << " AND finish_time >= NOW() - INTERVAL " << window_sec << " SECOND";
             if (mysql_query(&mysql_, sql.str().c_str()) != 0)
             {
                 LOG(ERROR) << "统计判题耗时失败: " << mysql_error(&mysql_) << "\n";

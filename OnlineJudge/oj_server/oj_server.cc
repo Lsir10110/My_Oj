@@ -1,5 +1,7 @@
 #include "../comm/httplib.h"
 #include <iostream>
+#include <thread>
+#include <chrono>
 #include <signal.h>
 #include <boost/algorithm/string.hpp>
 #include <jsoncpp/json/json.h>
@@ -75,6 +77,26 @@ int main()
     else
     {
         LOG(INFO) << "异步判题已关闭（OJ_ASYNC_JUDGE=0），走同步判题\n";
+    }
+
+    // C-2：审计日志留存。默认保留 90 天，OJ_LOG_RETENTION_DAYS=0 关闭。
+    {
+        const char *ret_env = getenv("OJ_LOG_RETENTION_DAYS");
+        int retain_days = (ret_env != nullptr && ret_env[0] != '\0') ? std::atoi(ret_env) : 90;
+        if (retain_days > 0)
+        {
+            std::thread([&admin_ctrl, retain_days]()
+                        {
+                int deleted = 0;
+                admin_ctrl.CleanupLogs(retain_days, &deleted);
+                while (true)
+                {
+                    std::this_thread::sleep_for(std::chrono::hours(24));
+                    admin_ctrl.CleanupLogs(retain_days, &deleted);
+                } })
+                .detach();
+            LOG(INFO) << "审计日志留存策略：保留 " << retain_days << " 天\n";
+        }
     }
 
     // 静态资源（wwwroot 下放 index.html / login.html / register.html）
@@ -519,6 +541,25 @@ int main()
                      res.set_header("Set-Cookie", set_cookie);
                  res.set_header("Cache-Control", "no-store");
                  res.set_content(out, "application/json;charset=utf-8"); });
+
+    // C-2：换绑邮箱（新邮箱验证码 + 当前密码）
+    svr.Post("/account/email/send-code", [](const Request &req, Response &res)
+             {
+        int http_code = 500;
+        std::string out;
+        user_ctrl.SendBindCode(req.get_header_value("Cookie"), req.body, req.remote_addr, &http_code, &out);
+        res.status = http_code;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(out, "application/json;charset=utf-8"); });
+
+    svr.Post("/account/email", [](const Request &req, Response &res)
+             {
+        int http_code = 500;
+        std::string out;
+        user_ctrl.ChangeEmail(req.get_header_value("Cookie"), req.body, &http_code, &out);
+        res.status = http_code;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(out, "application/json;charset=utf-8"); });
 
     // 注销：拉黑当前 token + 清 Cookie + 跳回首页
     svr.Get("/logout", [](const Request &req, Response &res)

@@ -337,6 +337,17 @@ namespace ns_admin_control
                 LOG(ERROR) << "审计日志写入失败（操作本身已生效）action=" << action << " target=" << target << "\n";
         }
 
+        // C-2：审计日志留存。返回删除条数，-1 表示失败。
+        int CleanupLogs(int days, int *deleted)
+        {
+            int n = log_model_.DeleteBefore(days);
+            if (deleted)
+                *deleted = n;
+            if (n > 0)
+                LOG(INFO) << "清理审计日志 " << n << " 条（保留 " << days << " 天）\n";
+            return n;
+        }
+
         // P7/P10：审计日志页面（支持按动作/管理员/对象/日期过滤 + 分页）
         bool LogList(const ns_admin_log_model::LogQuery &q, std::string *html)
         {

@@ -44,6 +44,7 @@
         menu = $('<div class="user-menu">' +
                  '<div class="um-head">当前用户：' + fullName + '</div>' +
                  '<a class="um-link" href="/account_password.html">修改密码</a>' +
+                '<a class="um-link" href="/account_email.html">换绑邮箱</a>' +
                  '<a class="um-quit" href="/logout">退出登录</a>' +
                  '</div>');
         $('body').append(menu);

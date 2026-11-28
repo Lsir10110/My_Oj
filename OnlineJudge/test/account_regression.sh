@@ -36,7 +36,7 @@ U="acct_$TS";   E="$U@example.com"
 OP="OldPass123"; NP="NewPass456"; NP2="ThirdPass789"
 
 cleanup() {
-    $DB -e "DELETE t FROM email_token t WHERE t.email='$E'" 2>/dev/null
+    $DB -e "DELETE t FROM email_token t WHERE t.email='$E' OR t.email='${E}b'" 2>/dev/null
     $DB -e "DELETE i FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$U'" 2>/dev/null
     $DB -e "DELETE FROM submission WHERE user_id IN (SELECT id FROM user WHERE username='$U')" 2>/dev/null
     $DB -e "DELETE FROM user WHERE username='$U'" 2>/dev/null
@@ -140,6 +140,38 @@ check "改密前的密码登录 401" "$code" "401"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login" \
     -H 'Content-Type: application/json' -d "{\"account\":\"$U\",\"password\":\"$NP2\"}")
 check "最终密码可登录" "$code" "200"
+
+echo "== 9) 换绑邮箱"
+E2="${E}b"
+code=$(curl -s -b /tmp/acct_after_chg.cookie -o /dev/null -w '%{http_code}' -X POST "$BASE/account/email/send-code" \
+    -H 'Content-Type: application/json' -d "{\"email\":\"$E2\"}")
+check "换绑：发送验证码 200" "$code" "200"
+BIND_CODE=$(code_from_log "$E2" "换绑")
+code=$(curl -s -b /tmp/acct_after_chg.cookie -o /tmp/acct_bind_dup.json -w '%{http_code}' -X POST "$BASE/account/email/send-code" \
+    -H 'Content-Type: application/json' -d '{"email":"lsir@oj.invalid"}')
+check "换绑：已占用邮箱 400" "$code" "400"
+check "换绑：已占用 code=1006" "$(json /tmp/acct_bind_dup.json 'd["code"]')" "1006"
+code=$(curl -s -b /tmp/acct_after_chg.cookie -o /tmp/acct_bind_pw.json -w '%{http_code}' -X POST "$BASE/account/email" \
+    -H 'Content-Type: application/json' -d "{\"email\":\"$E2\",\"code\":\"$BIND_CODE\",\"password\":\"WrongPass1\"}")
+check "换绑：密码错误 400" "$code" "400"
+check "换绑：密码错误 code=1003" "$(json /tmp/acct_bind_pw.json 'd["code"]')" "1003"
+code=$(curl -s -b /tmp/acct_after_chg.cookie -o /tmp/acct_bind_code.json -w '%{http_code}' -X POST "$BASE/account/email" \
+    -H 'Content-Type: application/json' -d "{\"email\":\"$E2\",\"code\":\"000000\",\"password\":\"$NP2\"}")
+check "换绑：验证码错误 400" "$code" "400"
+check "换绑：验证码错误 code=1009" "$(json /tmp/acct_bind_code.json 'd["code"]')" "1009"
+code=$(curl -s -b /tmp/acct_after_chg.cookie -o /tmp/acct_bind_ok.json -w '%{http_code}' -X POST "$BASE/account/email" \
+    -H 'Content-Type: application/json' -d "{\"email\":\"$E2\",\"code\":\"$BIND_CODE\",\"password\":\"$NP2\"}")
+check "换绑成功 200" "$code" "200"
+check "换绑 code=0" "$(json /tmp/acct_bind_ok.json 'd["code"]')" "0"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login" \
+    -H 'Content-Type: application/json' -d "{\"account\":\"$E2\",\"password\":\"$NP2\"}")
+check "新邮箱可登录 200" "$code" "200"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login" \
+    -H 'Content-Type: application/json' -d "{\"account\":\"$E\",\"password\":\"$NP2\"}")
+check "旧邮箱不能登录 401" "$code" "401"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/account/email/send-code" \
+    -H 'Content-Type: application/json' -d "{\"email\":\"x@example.com\"}")
+check "换绑：未登录 401" "$code" "401"
 
 echo
 echo "== 小结：PASS=$PASS FAIL=$FAIL"

@@ -134,7 +134,7 @@ cd OnlineJudge
 sudo mysql < dp/001_create_l_oj.sql
 
 # 其余升级脚本按编号顺序执行（002–014）
-for f in dp/00[2-9]_*.sql dp/01[0-4]_*.sql; do
+for f in dp/00[2-9]_*.sql dp/01[0-5]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
 ```
@@ -302,7 +302,7 @@ sudo systemctl enable --now compile_server@8082   # 实例名即端口
 | `admin_regression.sh` | 158 | 管理端：鉴权矩阵、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 `backend=log` |
-| `account_regression.sh` | 32 | 找回密码与改密：防枚举、冷却、重置、旧会话失效、改密换发 Cookie；需要 `backend=log` |
+| `account_regression.sh` | 44 | 找回密码、改密、换绑邮箱：防枚举、冷却、重置、旧会话失效、改密换发 Cookie、新邮箱登录/旧邮箱失效；需要 `backend=log` |
 | `forum_regression.sh` | 154 | 论坛：只读页面/空状态/筛选排序/分页夹取/XSS、写作门槛、发帖校验与 429、编辑/软删除、回复与计数、预览、点赞幂等、采纳权限与改选、我的主题/回复、搜索、举报校验与 409、管理端隐藏/恢复/置顶/精华/举报处理与审计 |
 | `queue_model_test` | 8 | 提交队列数据层单测，编译方式见脚本注释 |
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |

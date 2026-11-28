@@ -44,6 +44,8 @@
 | POST | `/reset/send-code` | `{"email"}` | 发送找回密码验证码；未注册邮箱也返回成功话术（防枚举） |
 | POST | `/reset` | `{"email","code","password"}` | 用验证码重置密码；成功后该用户所有旧会话失效 |
 | POST | `/account/password` | `{"old_password","new_password"}` | 登录态改密；成功后重签 Cookie，其它设备的旧会话失效 |
+| POST | `/account/email/send-code` | `{"email"}` | 给待绑定的新邮箱发验证码；邮箱已被占用返回 `1006` |
+| POST | `/account/email` | `{"email","code","password"}` | 换绑主邮箱；验证码 + 当前密码；成功后旧邮箱立即失效 |
 | GET | `/verify-email?token=...` | — | 补验证链接（存量未验证账号）；一次性 |
 | POST | `/resend-verify` | 空 body | 给当前登录用户重发验证邮件 |
 

@@ -485,6 +485,164 @@ namespace ns_user_control
             *out_json = MakeResp(0, "密码已修改", Json::Value());
         }
 
+        // ==================== 换绑邮箱（C-2） ====================
+        // 给"待绑定"的新邮箱发 6 位验证码。登录即可调用，不需要先验证旧邮箱。
+        void SendBindCode(const std::string &cookie_header, const std::string &in_json,
+                          const std::string &client_ip, int *http_code, std::string *out_json)
+        {
+            Json::Value payload;
+            if (!CheckToken(cookie_header, &payload))
+            {
+                *http_code = 401;
+                *out_json = MakeResp(4001, "未登录", Json::Value());
+                return;
+            }
+            Json::Value in;
+            Json::Reader reader;
+            if (!reader.parse(in_json, in) || !in.isMember("email"))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "请填写新邮箱", Json::Value());
+                return;
+            }
+            std::string email = NormalizeEmail(in["email"].asString());
+            if (!CheckEmail(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "邮箱格式不正确", Json::Value());
+                return;
+            }
+            uint64_t user_id = static_cast<uint64_t>(payload["sub"].asInt64());
+            User u;
+            if (!model_.SelectById(user_id, &u))
+            {
+                *http_code = 401;
+                *out_json = MakeResp(4001, "账号不存在", Json::Value());
+                return;
+            }
+            if (!u.email.empty() && LowerAscii(email) == LowerAscii(u.email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "新邮箱与当前邮箱相同", Json::Value());
+                return;
+            }
+            if (model_.EmailExists(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1006, "该邮箱已被其他账号使用", Json::Value());
+                return;
+            }
+            if (email_model_.CountByIp(client_ip, 3600, "bind") >= 20 ||
+                email_model_.CountByEmail(email, 86400, false, "bind") >= 10)
+            {
+                *http_code = 429;
+                *out_json = MakeResp(1008, "发送次数已达上限，请稍后再试", Json::Value());
+                return;
+            }
+            if (email_model_.CountByEmail(email, 60, true, "bind") > 0)
+            {
+                *http_code = 429;
+                *out_json = MakeResp(1007, "发送太频繁了，请 60 秒后再试", Json::Value());
+                return;
+            }
+
+            std::string code = SixDigitCode();
+            std::string err;
+            if (!email_model_.InsertCode(email, CodeHash(email, code), client_ip, 600, &err, "bind"))
+            {
+                *http_code = 500;
+                *out_json = MakeResp(5000, "服务器内部错误", Json::Value());
+                return;
+            }
+            std::string body = "你好：\n\n你正在为 OnlineJudge 账号换绑邮箱，本次验证码是：" + code +
+                               "\n\n10 分钟内有效，只能使用一次。不是本人操作请忽略这封邮件。\n";
+            if (!DeliverEmail(email, "【OnlineJudge】换绑邮箱验证码", body, &err))
+            {
+                LOG(ERROR) << "发送换绑验证码失败，已加入重试队列: " << err << "\n";
+                *http_code = 502;
+                *out_json = MakeResp(5001, "验证码邮件暂时没发出去，系统已加入后台重试；如仍未收到请稍后重新获取", Json::Value());
+                return;
+            }
+            LOG(INFO) << "换绑邮箱验证码已发送: " << email << " (user_id=" << user_id << ")\n";
+            Json::Value data;
+            data["expire_sec"] = 600;
+            *http_code = 200;
+            *out_json = MakeResp(0, "验证码已发送，请查收新邮箱", data);
+        }
+
+        // 校验新邮箱验证码 + 当前密码后换绑；旧邮箱随即失效。
+        void ChangeEmail(const std::string &cookie_header, const std::string &in_json,
+                         int *http_code, std::string *out_json)
+        {
+            Json::Value payload;
+            if (!CheckToken(cookie_header, &payload))
+            {
+                *http_code = 401;
+                *out_json = MakeResp(4001, "未登录", Json::Value());
+                return;
+            }
+            Json::Value in;
+            Json::Reader reader;
+            if (!reader.parse(in_json, in) || !in.isMember("email") || !in.isMember("code") ||
+                !in.isMember("password"))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "参数缺失或格式错误", Json::Value());
+                return;
+            }
+            std::string email = NormalizeEmail(in["email"].asString());
+            std::string code = in["code"].asString();
+            std::string password = in["password"].asString();
+            if (!CheckEmail(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "邮箱格式不正确", Json::Value());
+                return;
+            }
+            uint64_t user_id = static_cast<uint64_t>(payload["sub"].asInt64());
+            User u;
+            if (!model_.SelectById(user_id, &u))
+            {
+                *http_code = 401;
+                *out_json = MakeResp(4001, "账号不存在", Json::Value());
+                return;
+            }
+            if (!CryptoUtil::VerifyPassword(password, u.password_hash))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1003, "当前密码不正确", Json::Value());
+                return;
+            }
+            if (!u.email.empty() && LowerAscii(email) == LowerAscii(u.email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "新邮箱与当前邮箱相同", Json::Value());
+                return;
+            }
+            if (email_model_.VerifyCode(email, CodeHash(email, code), "bind") != 1)
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1009, "验证码错误或已过期", Json::Value());
+                return;
+            }
+            if (model_.EmailExists(email))
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1006, "该邮箱已被其他账号使用", Json::Value());
+                return;
+            }
+            std::string err;
+            if (!model_.ReplacePrimaryEmail(user_id, email, &err))
+            {
+                *http_code = 500;
+                *out_json = MakeResp(5000, "服务器内部错误", Json::Value());
+                return;
+            }
+            LOG(INFO) << "用户换绑邮箱: " << u.username << " -> " << email << "\n";
+            *http_code = 200;
+            *out_json = MakeResp(0, "邮箱已更新", Json::Value());
+        }
+
         // ==================== 注销 ====================
         // 把当前 token 的 jti 拉黑到自然过期（内存黑名单），并返回"清 Cookie"头
         void Logout(const std::string &cookie_header, std::string *set_cookie)

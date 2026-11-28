@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>换绑邮箱 · OnlineJudge</title>
+    <style>
+        .auth-body .primary { width: 100%; margin-top: 18px; }
+        .code-row { display: flex; gap: 10px; align-items: stretch; }
+        .code-row input { flex: 1; min-width: 0; }
+        .code-row .btn { white-space: nowrap; }
+    </style>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    <header class="top">
+        <div class="wrap topbar">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
+            <nav class="nav" aria-label="主导航">
+                <a class="nav-btn" href="/">首页</a>
+                <a class="nav-btn" href="/all_questions">题库</a>
+                <a class="nav-btn" href="/forum">论坛</a>
+                <a class="nav-btn" href="/submissions">提交记录</a>
+            </nav>
+            <a class="login" id="login_entry" href="/login.html">登录</a>
+        </div>
+    </header>
+
+    <main class="wrap">
+        <div class="auth">
+            <section class="auth-body">
+                <h1>换绑邮箱</h1>
+                <p class="lead">验证码会发到新邮箱，换绑后旧邮箱立即失效。当前密码用于确认是本人操作。</p>
+
+                <div class="fields">
+                    <div class="field-row">
+                        <label for="email">新邮箱</label>
+                        <input id="email" type="email" maxlength="254" autocomplete="email"
+                               placeholder="用来登录和接收验证码的新邮箱">
+                    </div>
+                    <div class="field-row">
+                        <label for="code">验证码</label>
+                        <div class="code-row">
+                            <input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code"
+                                   placeholder="6 位数字">
+                            <button class="btn" id="send" type="button">发送验证码</button>
+                        </div>
+                    </div>
+                    <div class="field-row">
+                        <label for="password">当前密码</label>
+                        <input id="password" type="password" maxlength="64" autocomplete="current-password"
+                               placeholder="当前登录密码">
+                    </div>
+                </div>
+
+                <button class="btn primary" id="btn" type="button">确认换绑</button>
+                <p class="err" id="msg" role="status" hidden></p>
+                <p class="switch"><a class="text-link" href="/account_password.html">修改密码</a> · <a class="text-link" href="/">返回首页</a></p>
+            </section>
+
+            <aside class="scene">
+                <p class="eyebrow">ONLINE JUDGE / ACCOUNT</p>
+                <h2>让登录<span>更可靠</span></h2>
+                <p class="scene-copy">邮箱既用于找回密码，也可以直接作为登录名。建议使用长期有效的个人邮箱，不要使用临时邮箱。</p>
+            </aside>
+        </div>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 账号</span>
+        <span>C++11</span>
+    </footer>
+
+    <script src="/vendor/jquery-2.1.1.min.js"></script>
+    <script src="/navbar.js"></script>
+    <script>
+        (function () {
+            var btn = document.getElementById('btn');
+            var sendBtn = document.getElementById('send');
+            var msg = document.getElementById('msg');
+            var email = document.getElementById('email');
+            var code = document.getElementById('code');
+            var pwd = document.getElementById('password');
+            var timer = null;
+
+            function toast(text, ok) {
+                var box = document.getElementById('toast');
+                if (!box) {
+                    box = document.createElement('div');
+                    box.id = 'toast';
+                    box.className = 'toast';
+                    document.body.appendChild(box);
+                }
+                box.textContent = text;
+                box.classList.toggle('bad', !ok);
+                box.classList.add('show');
+                window.clearTimeout(box._t);
+                box._t = window.setTimeout(function () { box.classList.remove('show'); }, 2600);
+            }
+
+            function showError(text) {
+                if (!text) { msg.hidden = true; msg.textContent = ''; return; }
+                msg.textContent = text;
+                msg.hidden = false;
+            }
+
+            function readJson(resp) {
+                return resp.json().catch(function () { return {}; });
+            }
+
+            fetch('/me', { credentials: 'same-origin' }).then(function (r) {
+                if (r.status === 401) { location.href = '/login.html'; }
+            }).catch(function () { });
+
+            function startCountdown(sec) {
+                var left = sec;
+                sendBtn.disabled = true;
+                sendBtn.textContent = left + 's 后重发';
+                window.clearInterval(timer);
+                timer = window.setInterval(function () {
+                    left -= 1;
+                    if (left <= 0) {
+                        window.clearInterval(timer);
+                        sendBtn.disabled = false;
+                        sendBtn.textContent = '发送验证码';
+                        return;
+                    }
+                    sendBtn.textContent = left + 's 后重发';
+                }, 1000);
+            }
+
+            sendBtn.addEventListener('click', function () {
+                var addr = (email.value || '').trim();
+                showError('');
+                if (!addr) { showError('请先填写新邮箱'); email.focus(); return; }
+                sendBtn.disabled = true;
+                sendBtn.textContent = '发送中...';
+                fetch('/account/email/send-code', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json;charset=utf-8' },
+                    body: JSON.stringify({ email: addr })
+                }).then(function (r) {
+                    return readJson(r).then(function (d) { return { ok: r.ok, d: d }; });
+                }).then(function (x) {
+                    if (!x.ok) {
+                        sendBtn.disabled = false;
+                        sendBtn.textContent = '发送验证码';
+                        showError(x.d.msg || '验证码发送失败');
+                        return;
+                    }
+                    toast(x.d.msg || '验证码已发送，请查收新邮箱', true);
+                    startCountdown(60);
+                }).catch(function () {
+                    sendBtn.disabled = false;
+                    sendBtn.textContent = '发送验证码';
+                    showError('网络异常，请稍后再试');
+                });
+            });
+
+            btn.addEventListener('click', function () {
+                var addr = (email.value || '').trim();
+                var c = (code.value || '').trim();
+                var p = pwd.value || '';
+                showError('');
+                if (!addr) { showError('请填写新邮箱'); return; }
+                if (!/^\d{6}$/.test(c)) { showError('请输入 6 位数字验证码'); return; }
+                if (!p) { showError('请输入当前密码'); return; }
+                btn.disabled = true;
+                btn.textContent = '提交中...';
+                fetch('/account/email', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json;charset=utf-8' },
+                    body: JSON.stringify({ email: addr, code: c, password: p })
+                }).then(function (r) {
+                    return readJson(r).then(function (d) { return { ok: r.ok, d: d }; });
+                }).then(function (x) {
+                    btn.disabled = false;
+                    btn.textContent = '确认换绑';
+                    if (!x.ok) { showError(x.d.msg || '换绑失败'); return; }
+                    toast('邮箱已更新，之后可用新邮箱登录', true);
+                    window.setTimeout(function () { location.href = '/'; }, 1200);
+                }).catch(function () {
+                    btn.disabled = false;
+                    btn.textContent = '确认换绑';
+                    showError('网络异常，请稍后再试');
+                });
+            });
+        })();
+    </script>
+</body>
+
+</html>
