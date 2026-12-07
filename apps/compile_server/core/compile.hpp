@@ -7,8 +7,8 @@
 #include <fcntl.h>
 #include <climits>
 #include <cstring>
-#include "../../libs/common/Util.hpp"
-#include "../../libs/common/Log.hpp"
+#include "../../../libs/common/Util.hpp"
+#include "../../../libs/common/Log.hpp"
 #include "sandbox.hpp"
 namespace ns_compiler
 {

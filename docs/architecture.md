@@ -12,7 +12,7 @@
 | MySQL | 3306 | 用户、提交、题目元数据、审计、验证码 | 系统服务 |
 
 一次部署可以有多台 `compile_server`。`oj_server` 通过 `conf/service_machine.conf` 感知它们，
-两侧用 `X-Judge-Token` 共享口令互相鉴权。
+两侧用 `X-Judge-Token` 共享口令互相鉴权。`compile_server` 入口在 `app/compile_server.cc`，编译/沙箱核心在 `core/`（compile、compile_run、run、sandbox，S3f 已拆）。
 
 ## 2. 调度层（oj_server）
 
@@ -121,7 +121,7 @@
 | 网络 | seccomp（BPF） | 拒绝 `socket/socketpair/connect/bind/listen/sendto/recvfrom/sendmsg/...`，返回 `EPERM` |
 | 服务 | systemd 加固项 | `ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices`、地址族限制 |
 
-Landlock 通过 `syscall(444/445/446)` 使用，ABI 1；规则在 `apps/compile_server/sandbox.hpp`。
+Landlock 通过 `syscall(444/445/446)` 使用，ABI 1；规则在 `apps/compile_server/core/sandbox.hpp`。
 内核不支持或 `OJ_LANDLOCK=0` 时打 `[WARN]` 并退化为 uid + 目录权限隔离，判题功能不受影响。
 网络层由同一文件里的 `RestrictNetwork()` 安装 seccomp 过滤器，默认启用；`OJ_SECCOMP=0` 可关闭。
 它只拒绝网络系统调用（`EPERM`），不改变正常文件/内存操作，编译与运行两个子进程都会安装。

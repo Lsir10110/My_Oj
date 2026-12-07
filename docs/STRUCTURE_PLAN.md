@@ -1,6 +1,6 @@
 # 结构重排方案（S 阶段）
 
-> 状态：S1–S2d 已执行（2026-12-07）；S3 进行中（S3a infra、S3b model、S3c view、S3d control、S3e app/routes 已落地；S3f compile_server 待执行）。
+> 状态：S1–S2d 已执行（2026-12-07）；S3 完成（S3a infra、S3b model、S3c view、S3d control、S3e app/routes、S3f compile_server，2026-12-07）；S4 起待执行。
 > 决策依据：用户 2026-12-07 决定「做大重排（顶层 `apps/` + `libs/`），同步所有文件中的路径，
 > 每片重排后跑全量回归，无用脚本可删除」。
 > 基线：`c521951`，全量回归 569 项全绿（judge 79 / scale 12 / judge_offline 80 / offline 12 /
@@ -113,7 +113,7 @@ grep -rn "OnlineJudge/" --exclude-dir=.git --exclude-dir=third_path . # 应为 0
 | **S2b**（已完成 2026-12-07） | `compile_server/`→`apps/compile_server/`；deploy 两单元路径同步并重装；`test/fake_compile_server.py`、`offline_regression.sh`、README 同步 | ≤350 行 | 全量 + 三台判题机 active |
 | **S2c**（已完成 2026-12-07） | `oj_server/`→`apps/oj_server/`；deploy `oj_server.service` 路径同步并重装；runner/备份/清理脚本/文档全量同步；二进制重编译 | ≤500 行 | 全量 |
 | **S2d**（已完成 2026-12-07） | `dp/`→`db/migrations/`；`test/`→`scripts/test/`；`tools/`→`scripts/tools/`；`FRONTEND_STYLE.md`→`docs/frontend-style.md`；`deploy/` 提升到根；`.vscode` 提根；删除 `OnlineJudge/` 空壳与子 `.gitignore`；`.gitignore` 更新 | ≤400 行 | 全量 |
-| **S3** | `oj_server.cc` 拆 `app/`+`routes/`；control/model/view/infra 分目录（纯移动）；**S3a infra、S3b model、S3c view、S3d control、S3e app/routes 已完成 2026-12-07** | 每 commit ≤300 行 | 每个域 commit 后全量 |
+| **S3** | `oj_server.cc` 拆 `app/`+`routes/`；control/model/view/infra 分目录（纯移动）；**S3a infra、S3b model、S3c view、S3d control、S3e app/routes、S3f compile_server 已完成 2026-12-07** | 每 commit ≤300 行 | 每个域 commit 后全量 |
 | **S4** | `templatehtml/`+`wwwroot/`→`assets/`；抽公共导航/页脚 partial；C++ 常量同步 | ≤400 行 | 全量 |
 | **S5** | 死代码/无用脚本清理；`docs/architecture.md` 依赖规则；结构验收 | ≤250 行 | 全量 |
 

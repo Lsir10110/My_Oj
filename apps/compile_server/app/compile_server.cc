@@ -1,7 +1,7 @@
 #include "compile_run.hpp"
 #include "sandbox.hpp"
-#include "../../libs/vendor/httplib.h"
-#include "../../libs/common/JudgeToken.hpp"
+#include "../../../libs/vendor/httplib.h"
+#include "../../../libs/common/JudgeToken.hpp"
 #include <atomic>
 
 // 同时最多处理这么多个判题请求。默认线程池有 8 个线程，

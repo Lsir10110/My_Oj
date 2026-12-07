@@ -16,7 +16,7 @@ Restart=on-failure
 RestartSec=2
 
 # ---- 兜底加固：即使以后有人改了启动方式，这些也不会跟着松掉 ----
-# 不允许通过 setuid 程序提权（和 run.hpp 里的 PR_SET_NO_NEW_PRIVS 是双保险）
+# 不允许通过 setuid 程序提权（和 core/run.hpp 里的 PR_SET_NO_NEW_PRIVS 是双保险）
 NoNewPrivileges=yes
 # 整个文件系统只读，只放开 temp/ 给用户程序写临时文件
 ProtectSystem=strict

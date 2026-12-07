@@ -68,11 +68,12 @@ my-oj/
 │   └── vendor/httplib.h         header-only HTTP 库
 ├── apps/
 │   ├── compile_server/          编译运行服务
-│   │   ├── compile_server.cc    HTTP 入口
-│   │   ├── compile.hpp          编译
-│   │   ├── run.hpp              沙箱运行
-│   │   ├── compile_run.hpp      编排与结果 JSON
-│   │   ├── sandbox.hpp          Landlock + seccomp 封装
+│   │   ├── app/compile_server.cc HTTP 入口
+│   │   ├── core/                编译运行核心
+│   │   │   ├── compile.hpp      编译
+│   │   │   ├── compile_run.hpp  编排与结果 JSON
+│   │   │   ├── run.hpp          沙箱运行
+│   │   │   └── sandbox.hpp      Landlock + seccomp 封装
 │   │   └── conf/judge_token     判题机共享口令
 │   ├── oj_server/               调度服务
 │   │   ├── app/main.cc          入口：装配对象、注册路由、启动 HTTP

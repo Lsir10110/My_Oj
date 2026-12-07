@@ -10,9 +10,9 @@
 #include <sys/wait.h>
 #include <sys/prctl.h>
 #include <limits.h>
-#include "../../libs/common/Log.hpp"
+#include "../../../libs/common/Log.hpp"
 #include "sandbox.hpp"
-#include "../../libs/common/Util.hpp"
+#include "../../../libs/common/Util.hpp"
 namespace ns_runner
 {
     using namespace ns_util;
