@@ -90,7 +90,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 #### M0-4 一键回归脚本
 
 - **目标**：把"同步/异步切换、log 邮件后端、日志落盘、临时账号清理"固化成一个命令，避免每次手工改 conf。
-- **交付物**：`scripts/scripts/test/run_regression.sh`；README「测试」一节更新；`email/account` 脚本支持 `OJ_MAIL_BACKEND` 环境变量（当前只读 conf 文件）。
+- **交付物**：`scripts/test/run_regression.sh`；README「测试」一节更新；`email/account` 脚本支持 `OJ_MAIL_BACKEND` 环境变量（当前只读 conf 文件）。
 - **实现（2026-12-07）**：
   - `run_regression.sh`（443 行）单文件编排：前置检查（systemd 服务/端口/MySQL/二进制）、运行前快照、10 个相位、统一汇总与退出码、日志落 `/tmp/oj_regression_<ts>/`。
   - 相位顺序：`unit` → `judge`（同步）→ `scale`（8082 双判题机）→ `judge --offline` → `offline`（假判题机）→ `async`/`admin`/`forum`/`email`/`account`（异步）。支持 `--no-restart`、`--with-offline`、`--unit-only`。

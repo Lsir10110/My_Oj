@@ -1,5 +1,5 @@
 // wwwroot/navbar.js
-// 三页共用的导航栏登录态渲染：
+// 全站导航栏登录态的辅助脚本（首屏渲染由 /navboot.js 完成，这里只做菜单和兜底）：
 //   普通模式（首页/题库页）：点击用户名 → 下方弹出下拉菜单（退出登录）
 //   安静模式（题目作答页）：仅显示用户名标识，不可点击、无下拉
 // 用法（放在 </body> 前，jQuery 之后）：
@@ -29,6 +29,22 @@
     document.head.appendChild(style);
 
     var menu = null;
+
+    // 导航提示 Cookie（与首屏脚本 /navboot.js、服务端 SetNavHintCookies 对应）：
+    // 只用于首屏渲染，不承载权限——/admin/* 每次仍现查库。
+    var NAV_HINT_MAX_AGE = 7200; // 与登录 token 有效期一致
+    function setNavCookie(name, value, maxAge) {
+        document.cookie = name + '=' + encodeURIComponent(value) +
+                          '; Path=/; SameSite=Lax; Max-Age=' + maxAge;
+    }
+    function syncNavHints(username, isAdmin) {
+        setNavCookie('oj_nav_user', username || '', NAV_HINT_MAX_AGE);
+        setNavCookie('oj_nav_admin', isAdmin ? '1' : '', NAV_HINT_MAX_AGE);
+    }
+    function clearNavHints() {
+        setNavCookie('oj_nav_user', '', 0);
+        setNavCookie('oj_nav_admin', '', 0);
+    }
 
     function closeMenu() {
         if (menu) {
@@ -79,20 +95,32 @@
     $(function () {
         markCurrent();
         $.get('/me').done(function (data) {
-            if (data.code !== 0) return; // 未登录：保持"登录"按钮不动
+            if (data.code !== 0) {
+                // Cookie 里的登录态已失效（过期/被踢/注销）：清掉导航提示 Cookie，
+                // 下一页会回到"登录"按钮。本页不重绘，避免打扰。
+                clearNavHints();
+                return;
+            }
             var fullName = data.data.username;
             var shortName = fullName.length > 6 ? fullName.slice(0, 6) + '…' : fullName;
             var $entry = $('#login_entry');
             if ($entry.length === 0) return;
 
-            $entry.text(shortName).attr('title', '当前用户：' + fullName)
-                  .attr('href', 'javascript:void(0)');
-
-            // 管理员才在导航栏出现"管理"入口。
-            // 注意：这只是"看不见"，真正的权限在服务端 /admin/* 的守卫里。
-            if (data.data && Number(data.data.role) === 1) {
-                $('#login_entry').before('<a href="/admin" id="admin_entry" class="nav-btn nav-admin">管理</a>');
-                if (location.pathname.indexOf('/admin') === 0) $('#admin_entry').addClass('current');
+            // 导航栏的用户名/“管理”入口已由首屏脚本 /navboot.js 按提示 Cookie 同步渲染，
+            // 首帧即最终态；这里只刷新提示 Cookie，并为老会话（没有提示 Cookie）兜底改文案。
+            var isAdmin = Number(data.data.role) === 1;
+            syncNavHints(fullName, isAdmin);
+            if (!$entry.data('full')) {
+                $entry.text(shortName).attr('title', '当前用户：' + fullName)
+                      .attr('href', 'javascript:void(0)');
+            }
+            if (isAdmin && $('#admin_entry').length === 0) {
+                $entry.before('<a href="/admin" id="admin_entry" class="nav-btn nav-admin">管理</a>');
+            } else if (!isAdmin) {
+                $('#admin_entry').remove();
+            }
+            if (isAdmin && location.pathname.indexOf('/admin') === 0) {
+                $('#admin_entry').addClass('current');
             }
 
             // 已登录但邮箱未验证：右下角提示条 + 重发按钮（后端 60 秒冷却）

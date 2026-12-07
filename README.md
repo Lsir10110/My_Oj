@@ -109,7 +109,7 @@ my-oj/
 │   │   ├── assets/
 │   │   │   ├── templates/       服务端模板
 │   │   │   │   └── partials/nav.html  公共导航（S4b 统一注入）
-│   │   │   └── static/          静态页面、样式与本地 ACE/jQuery
+│   │   │   └── static/          静态页面、样式、导航脚本（navboot/navbar）与本地 ACE/jQuery
 │   │   └── conf/                判题机列表、口令、发信配置
 ├── db/migrations/               数据库脚本（建库与增量升级 001–015）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本
@@ -480,16 +480,16 @@ systemctl list-timers my-oj-backup.timer
 
 ## 测试
 
-所有脚本都在 `scripts/test/` 下，从仓库根目录执行，无需额外框架。数据库连接统一由 `scripts/scripts/test/db_env.sh`
+所有脚本都在 `scripts/test/` 下，从仓库根目录执行，无需额外框架。数据库连接统一由 `scripts/test/db_env.sh`
 读取 `OJ_DB_*` 环境变量（默认本机开发账号）；以 root 执行时会自动加载 `/etc/my-oj/db.env`。
 
 一条命令全量回归（systemd 环境需要 root；脚本会自行切同步/异步、用 log 邮件后端，结束后恢复服务和 conf 原样）：
 
 ```bash
 cd /path/to/my-oj
-sudo ./scripts/scripts/test/run_regression.sh                 # 单测 + 同步阶段 + 异步阶段，失败不中断、最后汇总
-sudo ./scripts/scripts/test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（判题机真下线）
-./scripts/scripts/test/run_regression.sh --unit-only          # 只跑三个单测，不需要 root
+sudo ./scripts/test/run_regression.sh                 # 单测 + 同步阶段 + 异步阶段，失败不中断、最后汇总
+sudo ./scripts/test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（判题机真下线）
+./scripts/test/run_regression.sh --unit-only          # 只跑三个单测，不需要 root
 ```
 
 日志默认写到 `/tmp/oj_regression_<时间戳>/`，每个脚本一份 `.log`；退出码 0 表示全部通过。
@@ -503,7 +503,7 @@ runner 结束时会调用 `scripts/tools/cleanup_test_data.sh` 删除它自建�
 | `judge_regression.sh` | 80 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 35 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量） |
-| `admin_regression.sh` | 162 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
+| `admin_regression.sh` | 167 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `scale_check.sh` | 12 | 判题机扩容：conf 一致性、N×2 并发分摊、停一台探活摘除、重启自动回池；需要 root 与同步模式 |
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
@@ -515,8 +515,8 @@ runner 结束时会调用 `scripts/tools/cleanup_test_data.sh` 删除它自建�
 
 ```bash
 cd /path/to/my-oj
-./scripts/scripts/test/async_regression.sh
-./scripts/scripts/test/admin_regression.sh
+./scripts/test/async_regression.sh
+./scripts/test/admin_regression.sh
 ./scripts/test/offline_regression.sh
 ```
 
@@ -530,9 +530,9 @@ cd /path/to/my-oj && sudo ./scripts/test/scale_check.sh
 题库维护工具：
 
 ```bash
-python3 scripts/scripts/tools/gen_bank/check_batch.py scripts/scripts/tools/gen_bank/batch_XX.py   # 单批自检
-python3 scripts/scripts/tools/gen_bank/desc_to_md.py                              # 旧题面转 Markdown（干跑，加 --write 落盘）
-python3 scripts/scripts/tools/gen_bank/build_bank.py --write --sql --insert        # 生成并写入题库
+python3 scripts/tools/gen_bank/check_batch.py scripts/tools/gen_bank/batch_XX.py   # 单批自检
+python3 scripts/tools/gen_bank/desc_to_md.py                              # 旧题面转 Markdown（干跑，加 --write 落盘）
+python3 scripts/tools/gen_bank/build_bank.py --write --sql --insert        # 生成并写入题库
 python3 scripts/tools/gen_bank/bank_verify.py                              # 提交参考答案，要求全部 AC
 ```
 

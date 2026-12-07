@@ -46,6 +46,19 @@ void RegisterUserRoutes(httplib::Server &svr)
                  res.status = http_code;
                  if (!set_cookie.empty())
                      res.set_header("Set-Cookie", set_cookie);
+                 // 登录成功同时下发导航栏提示 Cookie：用户名/是否管理员。
+                 // 这样页面首屏就能渲染出完整导航，navbar.js 不用再异步插入"管理"。
+                 if (http_code == 200 && !set_cookie.empty())
+                 {
+                     Json::Value login_out;
+                     Json::Reader login_reader;
+                     if (login_reader.parse(out, login_out) && login_out["data"].isObject())
+                     {
+                         const Json::Value &user = login_out["data"];
+                         ns_routes::SetNavHintCookies(res, user["username"].asString(),
+                                                      user["role"].asInt());
+                     }
+                 }
                  res.set_content(out, "application/json;charset=utf-8"); });
     // ---------------- E2：找回密码 / 修改密码 ----------------
     svr.Post("/reset/send-code", [](const Request &req, Response &res)
@@ -102,6 +115,7 @@ void RegisterUserRoutes(httplib::Server &svr)
                 std::string set_cookie;
                 user_ctrl.Logout(req.get_header_value("Cookie"), &set_cookie);
                 res.set_header("Set-Cookie", set_cookie);
+                ns_routes::ClearNavHintCookies(res);
                 res.status = 302;
                 res.set_header("Location", "/"); });
     // 查询当前登录用户（导航栏渲染用）

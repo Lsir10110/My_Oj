@@ -29,4 +29,24 @@ inline std::string LoginRedirect(const httplib::Request &req)
 {
     return "/login.html?next=" + UrlEncode(req.target);
 }
+
+// 导航栏提示 Cookie（非 HttpOnly，只用于首屏渲染）：
+// 登录成功时由服务端写入，导航栏第一帧就能画出用户名和"管理"入口，
+// 不再等 navbar.js 的 /me 回来才注入，避免切换/刷新时导航闪跳。
+// 它不含任何凭据：/admin/* 仍由服务端现查库鉴权；手动改这个 Cookie
+// 最多让自己多看到一个入口，点进去一样 401/403。
+inline void SetNavHintCookies(httplib::Response &res, const std::string &username, int role)
+{
+    // Max-Age 与登录 token 有效期保持一致（7200s），过期后由 /me 重新同步
+    const char *attrs = "; Path=/; SameSite=Lax; Max-Age=7200";
+    res.set_header("Set-Cookie", "oj_nav_user=" + UrlEncode(username) + attrs);
+    res.set_header("Set-Cookie", std::string("oj_nav_admin=") + (role == 1 ? "1" : "") + attrs);
+}
+
+// 退出登录时清掉提示 Cookie，避免下一页还渲染出旧用户名
+inline void ClearNavHintCookies(httplib::Response &res)
+{
+    res.set_header("Set-Cookie", "oj_nav_user=; Path=/; SameSite=Lax; Max-Age=0");
+    res.set_header("Set-Cookie", "oj_nav_admin=; Path=/; SameSite=Lax; Max-Age=0");
+}
 } // namespace ns_routes

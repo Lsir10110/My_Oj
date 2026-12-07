@@ -107,6 +107,29 @@ c2=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$OJ/login" -H 'Content
 [ "$c1" = "200" ] && ok "管理员登录成功" || bad "管理员登录失败 HTTP $c1"
 [ "$c2" = "200" ] && ok "普通用户登录成功" || bad "普通用户登录失败 HTTP $c2"
 
+# 导航栏首屏渲染（M2-2）：登录成功时服务端下发提示 Cookie，navboot.js 用它同步画"管理"入口，
+# 避免导航栏先没有"管理"、等 /me 回来再插入导致闪跳。提示 Cookie 不承载权限（/admin/* 仍现查库）。
+hdr_admin=/tmp/oj_admin_login_hdr.txt
+hdr_normal=/tmp/oj_normal_login_hdr.txt
+curl -s -m 5 -D "$hdr_admin" -o /dev/null -X POST "$OJ/login" -H 'Content-Type: application/json' \
+     -d "{\"username\":\"$ADMIN_NAME\",\"password\":\"$ADMIN_PASS\"}" -c "$ADMIN_COOKIE"
+curl -s -m 5 -D "$hdr_normal" -o /dev/null -X POST "$OJ/login" -H 'Content-Type: application/json' \
+     -d "{\"username\":\"$NORMAL_NAME\",\"password\":\"$NORMAL_PASS\"}" -c "$NORMAL_COOKIE"
+grep -qi '^Set-Cookie: oj_nav_user=' "$hdr_admin" && ok "管理员登录下发导航提示 Cookie（用户名）" \
+    || bad "管理员登录缺少 oj_nav_user 提示 Cookie"
+grep -qi '^Set-Cookie: oj_nav_admin=1' "$hdr_admin" && ok "管理员登录下发 oj_nav_admin=1" \
+    || bad "管理员登录未下发 oj_nav_admin=1"
+grep -qi '^Set-Cookie: oj_nav_user=regress01' "$hdr_normal" && grep -qi '^Set-Cookie: oj_nav_admin=;' "$hdr_normal" \
+    && ok "普通用户提示 Cookie 正确（有用户名、管理位为空）" \
+    || bad "普通用户提示 Cookie 不正确（应 oj_nav_user=regress01 且 oj_nav_admin= 空）"
+for page in "/" "/all_questions"; do
+    body=$(curl -s -m 5 "$OJ$page")
+    case "$body" in
+        *navboot.js*) ok "页面 $page 引入首屏导航脚本 navboot.js" ;;
+        *) bad "页面 $page 未引入 navboot.js" ;;
+    esac
+done
+
 echo "== 2. 身份矩阵（未登录 / 普通 / 管理员）=="
 # expect <用例> <方法> <路径> <cookie> <期望状态码>
 expect() {

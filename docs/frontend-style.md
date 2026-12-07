@@ -49,7 +49,8 @@
                 <a class="nav-btn" href="/all_questions">题库</a>
                 <a class="nav-btn" href="/submissions">提交记录</a>
             </nav>
-            <a class="login" id="login_entry" href="/login.html">登录</a>
+            <!-- 登录态区由首屏脚本同步渲染，放在登录入口原位置；不要改成静态链接 -->
+            <script src="/navboot.js"></script>
         </div>
     </header>
 
@@ -70,9 +71,13 @@
 1. **全站只有一条导航栏**。管理端不另做导航样式，也不在导航项里塞管理子菜单：
    管理分区用导航栏下方的一条 `.admin-tabs` 细栏（管理后台｜题目管理｜用户管理｜操作日志）。
    作答页需要安静导航时只能写 `window.NAVBAR_QUIET = true`，不允许换一套样式。
-2. `#login_entry` 是登录态唯一入口，由 `navbar.js` 接管（改文案、加下拉、注入"管理"）。
-   页面自己的脚本**不要**再改它（作答页历史代码里的 `/me` 处理已移除）。
-3. `.current` 由 `navbar.js` 按路径自动加，模板里不要手写。
+2. 导航栏登录态区（`#login_entry` / `#admin_entry`）由**首屏脚本** `/navboot.js` 负责：
+   登录成功时服务端下发 `oj_nav_user` / `oj_nav_admin` 两个提示 Cookie（非 HttpOnly，只用于渲染，
+   不承载权限——`/admin/*` 仍每次现查库），`navboot.js` 在 HTML 解析阶段同步 `document.write` 出用户名和
+   「管理」入口，浏览器首帧即最终态，切换页面/刷新时不会闪跳。`navbar.js` 只负责用户名下拉菜单、
+   `/me` 兜底（老会话没有提示 Cookie 时才异步补入口），页面自己的脚本**不要**再改这两处。
+3. `.current`：普通导航项由 `navbar.js` 按路径加；「管理」入口由 `navboot.js` 在渲染时带 `current`
+   （路径以 `/admin` 开头），模板里不要手写。
 4. 所有页面在 `</style>` 之后引入 `/oj.css`；需要覆盖旧样式时靠**后者优先**，不要用 `!important` 堆特异度。
 5. 不引入构建工具、CSS 预处理器和前端框架；jQuery 只用于既有页面的 AJAX（新页面优先用原生 DOM）。
 
