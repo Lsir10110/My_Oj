@@ -34,3 +34,17 @@ OnlineJudge/oj_server/questions/.staging/
 OnlineJudge/DEVLOG.md
 OnlineJudge/ROADMAP.md
 OnlineJudge/PLAN_USER_ADMIN.md
+
+# 本机环境配置记录与一次性引导脚本（只保留在工作区，不进版本库）
+LOCAL_SETUP.md
+.setup/
+
+# 判题机运行期临时目录（用户程序编译/运行产物）
+OnlineJudge/compile_server/temp/
+
+# 编译产物：由源码构建，部署时重新编译，不跟踪二进制
+OnlineJudge/compile_server/compile_server
+OnlineJudge/oj_server/oj_server
+
+# 第三方依赖压缩包：源码已在 third_path/ 下，归档不进版本库
+cpp-httplib-v0.7.15.zip
