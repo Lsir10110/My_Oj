@@ -1,7 +1,7 @@
 # 前端风格指南（OnlineJudge）
 
 > 本文件是**后续所有前端开发的统一约定**。新页面、新组件先对照这里，再动手写代码。
-> 样式实现集中在一个文件：[`oj_server/wwwroot/oj.css`](oj_server/wwwroot/oj.css)；
+> 样式实现集中在一个文件：[`../apps/oj_server/wwwroot/oj.css`](../apps/oj_server/wwwroot/oj.css)；
 > 页面模板里只保留"这一页独有的版式"，不重复定义公共组件。
 
 ---
@@ -121,7 +121,7 @@
 
 ## 4. ctemplate 模板约定
 
-- 模板文件在 `oj_server/templatehtml/`，静态页在 `oj_server/wwwroot/`。
+- 模板文件在 `../apps/oj_server/templatehtml/`，静态页在 `../apps/oj_server/wwwroot/`。
 - **ctemplate 不支持 `{{^section}}`**（反向 section 会报 `Illegal name in template`，
   并且 `GetTemplate` 返回 `nullptr` 后若直接 `Expand` 会让整个进程段错误）。
   空状态一律在 C++ 侧挂正向 section：`root.AddSectionDictionary("no_rows")`。

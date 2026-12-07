@@ -242,7 +242,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 > 目标结构、文件映射、路径同步清单、分片与验收标准见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 
 - **背景**：用户决定做大重排（顶层 `apps/` + `libs/`）。当前 `oj_server/` 24 个头文件与 Makefile/conf/questions/templatehtml/wwwroot 平铺，路由/控制/模型/视图没有目录边界；`third_path/` 跟踪 55 个冗余第三方文件（仅需 1 个 `httplib.h`）。
-- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移 → S2d `dp`/`test`/`tools`/文档归位 → S3 路由与分层拆分 → S4 前端资产收拢 → S5 死代码清理与架构文档。
+- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位 → S3 路由与分层拆分 → S4 前端资产收拢 → S5 死代码清理与架构文档。
 - **约束**：纯移动切片不改行为；每片 1 个 commit（≤300–500 行 diff）；每片全量回归 EXIT=0 才提交推送；systemd 单元每次同步重装并验证；备份在 S2c 前手动跑一次。
 - **验收**：`OnlineJudge/`、`third_path/`、根目录 zip 消失；`apps/libs/db/deploy/scripts/docs` 就位；`grep OnlineJudge/`/`/home/lsir`（排除本地文件）为 0；两个应用从新路径构建；全量回归 569 项全绿 + 备份恢复演练通过。
 
@@ -381,6 +381,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M1-5a 数据库凭据外置 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；错误口令/库名负向验证通过 | `OJ_DB_*` 环境变量 + `/etc/my-oj/db.env` + systemd EnvironmentFile；测试脚本统一 `db_env.sh` |
 | 2026-12-07 | M1-5b 服务加固与暴露面收敛 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；沙箱/监听手工验证通过 | 判题机默认回环；`ProtectHome=read-only`；README 安全加固与防火墙步骤 |
 | 2026-12-07 | M1-6 邮件生产化与测试隔离 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；真实发信与失败诊断手工验证通过 | runner 强制 log；`/admin/mail` 最近失败原因；mail.conf.example QQ/163 示例；README 验证码排查 |
+| 2026-12-07 | S2c `oj_server` 迁移到 `apps/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；三台判题机 active | 目录 `OnlineJudge/oj_server`→`apps/oj_server`（含题库/模板/静态资源/conf）；`oj_server.service` 重装并重启；runner/judge/scale/admin/offline/account/email/backup/switch/gitignore 路径同步；README/architecture/FRONTEND_STYLE 同步；修复 offline 目录假设与 async 慢提交用例 |
 | 2026-12-07 | S2b `compile_server` 迁移到 `apps/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；三台判题机 active 且以 ojr 运行 | 目录 `OnlineJudge/compile_server`→`apps/compile_server`；systemd 两单元重装；test/run/judge/fake/switch 脚本与 `.gitignore`/README/architecture 路径同步；`seccomp_test` include 修正 |
 | 2026-12-07 | S2a 公共库与 vendor 整理 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `comm/`→`libs/common`、`httplib.h`→`libs/vendor`；删除 `third_path`（55 文件/2.2M + 无 `.gitmodules` 的 gitlink）；27 文件 include 更新；README 目录树 |
 | 2026-12-07 | S1 结构盘点与重排方案 | 本次 | 文档改动；全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | 新增 `docs/STRUCTURE_PLAN.md`；D2 决策回填；删除重复 zip/测试产物；`OnlineJudge/` 重排方案待执行 |

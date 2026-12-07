@@ -49,8 +49,8 @@ if [ -f "$CS/conf/judge_token" ]; then
 fi
 
 echo "== 3) 收紧不该给判题用户看的目录（oj_server 以自己的用户跑）"
-[ -d "$REPO/oj_server" ] && chmod 750 "$REPO/oj_server"
-[ -f "$REPO/oj_server/conf/judge_token" ] && chmod 640 "$REPO/oj_server/conf/judge_token"
+[ -d "$REPO/../apps/oj_server" ] && chmod 750 "$REPO/../apps/oj_server"
+[ -f "$REPO/../apps/oj_server/conf/judge_token" ] && chmod 640 "$REPO/../apps/oj_server/conf/judge_token"
 
 echo "== 4) 安装并启动 systemd 单元"
 if command -v systemctl >/dev/null 2>&1; then

@@ -44,10 +44,10 @@ sql() { mysql_oj -N -B -e "$1" 2>/dev/null; }
 cleanup() {
     sql "UPDATE user SET role=1, status=0 WHERE username='$ADMIN_NAME';" >/dev/null 2>&1
     sql "UPDATE user SET role=0, status=0 WHERE username='$NORMAL_NAME';" >/dev/null 2>&1
-    rmdir oj_server/questions/999 2>/dev/null
+    rmdir ../apps/oj_server/questions/999 2>/dev/null
     # P4 测试题：无论成功失败都要清掉，否则会污染题库
     for n in $(sql "SELECT number FROM problem WHERE title LIKE '【回归】%' OR title LIKE '坏题目%'"); do
-        rm -rf "oj_server/questions/$n"
+        rm -rf "../apps/oj_server/questions/$n"
         sql "DELETE FROM problem WHERE number=$n" >/dev/null 2>&1
         sql "DELETE FROM submission WHERE question_number='$n'" >/dev/null 2>&1
     done
@@ -176,10 +176,10 @@ case "$page" in *"3 组"*) ok "ACM 题显示用例组数";; *) bad "ACM 题用�
 case "$page" in *"迁移漏题"*) bad "旧清单里有题没进 problem 表";; *) ok "无迁移漏题";; esac
 
 # 造一个孤儿目录：questions/999 有目录但库里没有这道题 → 自检必须报出来
-mkdir -p oj_server/questions/999
+mkdir -p ../apps/oj_server/questions/999
 page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
 case "$page" in *"孤儿目录"*) ok "孤儿目录被自检发现";; *) bad "孤儿目录没被发现";; esac
-rmdir oj_server/questions/999 2>/dev/null
+rmdir ../apps/oj_server/questions/999 2>/dev/null
 
 echo "== 7. 新增题目（P4）=="
 NEW_TITLE="【回归】A+B $(date +%s)"
@@ -238,7 +238,7 @@ else
 fi
 
 if [ -n "$NEW_NUM" ]; then
-    [ -f "oj_server/questions/$NEW_NUM/desc.txt" ] && [ -f "oj_server/questions/$NEW_NUM/tail.cpp" ] \
+    [ -f "../apps/oj_server/questions/$NEW_NUM/desc.txt" ] && [ -f "../apps/oj_server/questions/$NEW_NUM/tail.cpp" ] \
         && ok "题目文件已落盘（questions/${NEW_NUM}/）" || bad "题目文件缺失"
     case "$(curl -s -m 10 -G --data-urlencode "q=$NEW_TITLE" "$OJ/all_questions")" in
         *"$NEW_TITLE"*) ok "题库页立刻能搜到新题（无需重启）";;
@@ -261,7 +261,7 @@ fi
 
 # 7.4 清理：删掉测试题后 /admin/reload 让它立刻消失
 if [ -n "$NEW_NUM" ]; then
-    rm -rf "oj_server/questions/$NEW_NUM"
+    rm -rf "../apps/oj_server/questions/$NEW_NUM"
     sql "DELETE FROM problem WHERE number=$NEW_NUM" >/dev/null 2>&1
     sql "DELETE FROM submission WHERE question_number='$NEW_NUM'" >/dev/null 2>&1
     curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/reload" -d ''
@@ -289,9 +289,9 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/ad
     --data-urlencode "title=【回归】临时改过的标题" --data-urlencode "star=$ORIG_STAR" \
     --data-urlencode "cpu_limit=$ORIG_CPU" --data-urlencode "mem_limit=$ORIG_MEM" \
     --data-urlencode "mode=func" \
-    --data-urlencode "desc@oj_server/questions/1/desc.txt" \
-    --data-urlencode "header@oj_server/questions/1/header.cpp" \
-    --data-urlencode "tail@oj_server/questions/1/tail.cpp")
+    --data-urlencode "desc@../apps/oj_server/questions/1/desc.txt" \
+    --data-urlencode "header@../apps/oj_server/questions/1/header.cpp" \
+    --data-urlencode "tail@../apps/oj_server/questions/1/tail.cpp")
 [ "$code" = "302" ] && ok "保存编辑返回 302" || bad "保存编辑返回 $code（期望 302）"
 [ "$(sql "SELECT title FROM problem WHERE number=1")" = "【回归】临时改过的标题" ] \
     && ok "数据库里的标题已更新" || bad "数据库里的标题没变"
@@ -301,17 +301,17 @@ case "$(curl -s -m 10 "$OJ/all_questions")" in
 esac
 
 # 8.3 语法错误的测试代码必须被拦下，且**不能**覆盖掉原来的文件
-BEFORE_MD5=$(md5sum "oj_server/questions/1/tail.cpp" | awk '{print $1}')
+BEFORE_MD5=$(md5sum "../apps/oj_server/questions/1/tail.cpp" | awk '{print $1}')
 code=$(curl -s -o /tmp/oj_edit_bad.html -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/1/update" \
     --data-urlencode "title=【回归】不该被写进去" --data-urlencode "star=$ORIG_STAR" \
     --data-urlencode "cpu_limit=$ORIG_CPU" --data-urlencode "mem_limit=$ORIG_MEM" \
     --data-urlencode "mode=func" \
-    --data-urlencode "desc@oj_server/questions/1/desc.txt" \
-    --data-urlencode "header@oj_server/questions/1/header.cpp" \
+    --data-urlencode "desc@../apps/oj_server/questions/1/desc.txt" \
+    --data-urlencode "header@../apps/oj_server/questions/1/header.cpp" \
     --data-urlencode "tail=void Test1(){ 这不是 C++ }")
 [ "$code" = "400" ] && ok "编译不过的修改被 400 拦下" || bad "非法修改返回 $code（期望 400）"
 case "$(cat /tmp/oj_edit_bad.html)" in *"代码编译失败"*) ok "错误页带编译失败原因";; *) bad "错误页没有编译失败提示";; esac
-[ "$(md5sum "oj_server/questions/1/tail.cpp" | awk '{print $1}')" = "$BEFORE_MD5" ] \
+[ "$(md5sum "../apps/oj_server/questions/1/tail.cpp" | awk '{print $1}')" = "$BEFORE_MD5" ] \
     && ok "失败时没有覆盖磁盘上的原文件" || bad "失败时把原文件写坏了"
 
 # 8.4 改回原标题
@@ -319,9 +319,9 @@ curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/1/update" \
     --data-urlencode "title=$ORIG_TITLE" --data-urlencode "star=$ORIG_STAR" \
     --data-urlencode "cpu_limit=$ORIG_CPU" --data-urlencode "mem_limit=$ORIG_MEM" \
     --data-urlencode "mode=func" \
-    --data-urlencode "desc@oj_server/questions/1/desc.txt" \
-    --data-urlencode "header@oj_server/questions/1/header.cpp" \
-    --data-urlencode "tail@oj_server/questions/1/tail.cpp" >/dev/null
+    --data-urlencode "desc@../apps/oj_server/questions/1/desc.txt" \
+    --data-urlencode "header@../apps/oj_server/questions/1/header.cpp" \
+    --data-urlencode "tail@../apps/oj_server/questions/1/tail.cpp" >/dev/null
 [ "$(sql "SELECT title FROM problem WHERE number=1")" = "$ORIG_TITLE" ] \
     && ok "原标题已恢复" || bad "原标题没有恢复（测试改坏了一道真题！）"
 
@@ -356,8 +356,8 @@ int main(){ long long a,b; cin>>a>>b; cout<<a+b<<endl; return 0; }
 " --data-urlencode $'cases=3 4\n---\n7\n===\n-1 1\n---\n0')
     [ "$code" = "302" ] && ok "func -> acm 保存成功" || bad "切换到 acm 返回 $code"
     [ "$(sql "SELECT mode FROM problem WHERE number=$ED_NUM")" = "acm" ] && ok "库里模式已变为 acm" || bad "库里模式没变"
-    [ -f "oj_server/questions/$ED_NUM/cases/1.in" ] && ok "ACM 用例已落盘" || bad "没生成 cases/1.in"
-    [ ! -f "oj_server/questions/$ED_NUM/tail.cpp" ] && ok "ACM 模式下删掉了 tail.cpp" || bad "tail.cpp 还在"
+    [ -f "../apps/oj_server/questions/$ED_NUM/cases/1.in" ] && ok "ACM 用例已落盘" || bad "没生成 cases/1.in"
+    [ ! -f "../apps/oj_server/questions/$ED_NUM/tail.cpp" ] && ok "ACM 模式下删掉了 tail.cpp" || bad "tail.cpp 还在"
 
     # 切到 acm 之后判题链路仍然通
     python3 -c "import json,sys; json.dump({'code': sys.argv[1]}, open('/tmp/oj_admin_sub2.json','w'))" \
@@ -376,7 +376,7 @@ int main(){ long long a,b; cin>>a>>b; cout<<a+b<<endl; return 0; }
     done
     [ "$verdict" = "AC" ] && ok "编辑后的 ACM 题判题正常（AC）" || bad "编辑后的 ACM 题 verdict=$verdict（期望 AC）"
 
-    rm -rf "oj_server/questions/$ED_NUM"
+    rm -rf "../apps/oj_server/questions/$ED_NUM"
     sql "DELETE FROM problem WHERE number=$ED_NUM" >/dev/null 2>&1
     sql "DELETE FROM submission WHERE question_number='$ED_NUM'" >/dev/null 2>&1
     curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/reload" -d ''
@@ -411,8 +411,8 @@ if [ -n "$OFF_NUM" ]; then
         -X POST "$OJ/admin/problems/$OFF_NUM/offline" -d '')
     [ "$code" = "302" ] && ok "下线返回 302" || bad "下线返回 $code（期望 302）：$(cat /tmp/oj_offline.txt)"
     [ "$(sql "SELECT status FROM problem WHERE number=$OFF_NUM")" = "1" ] && ok "数据库状态置为已下线" || bad "数据库状态没变"
-    [ ! -d "oj_server/questions/$OFF_NUM" ] && ok "题库目录已移走" || bad "题库目录还在"
-    ls -d oj_server/questions/_deleted/"$OFF_NUM"-* >/dev/null 2>&1 \
+    [ ! -d "../apps/oj_server/questions/$OFF_NUM" ] && ok "题库目录已移走" || bad "题库目录还在"
+    ls -d ../apps/oj_server/questions/_deleted/"$OFF_NUM"-* >/dev/null 2>&1 \
         && ok "归档目录已生成" || bad "没找到 questions/_deleted/${OFF_NUM}-* 归档目录"
     case "$(curl -s -m 10 "$OJ/all_questions")" in
         *"$OFF_TITLE"*) bad "下线后题库页还能看到";;
@@ -434,8 +434,8 @@ if [ -n "$OFF_NUM" ]; then
         -X POST "$OJ/admin/problems/$OFF_NUM/restore" -d '')
     [ "$code" = "302" ] && ok "恢复返回 302" || bad "恢复返回 $code：$(cat /tmp/oj_restore.txt)"
     [ "$(sql "SELECT status FROM problem WHERE number=$OFF_NUM")" = "0" ] && ok "数据库状态恢复为在线" || bad "数据库状态没恢复"
-    [ -f "oj_server/questions/$OFF_NUM/tail.cpp" ] && ok "题库目录已搬回" || bad "题库目录没搬回来"
-    [ -z "$(ls -d oj_server/questions/_deleted/"$OFF_NUM"-* 2>/dev/null)" ] \
+    [ -f "../apps/oj_server/questions/$OFF_NUM/tail.cpp" ] && ok "题库目录已搬回" || bad "题库目录没搬回来"
+    [ -z "$(ls -d ../apps/oj_server/questions/_deleted/"$OFF_NUM"-* 2>/dev/null)" ] \
         && ok "归档目录已清空" || bad "归档目录还留着"
     case "$(curl -s -m 10 -G --data-urlencode "q=$OFF_TITLE" "$OJ/all_questions")" in
         *"$OFF_TITLE"*) ok "恢复后题库页重新出现";;
@@ -455,7 +455,7 @@ if [ -n "$OFF_NUM" ]; then
     done
     [ "$verdict" = "AC" ] && ok "恢复后判题正常（AC）" || bad "恢复后 verdict=$verdict"
 
-    rm -rf "oj_server/questions/$OFF_NUM"
+    rm -rf "../apps/oj_server/questions/$OFF_NUM"
     sql "DELETE FROM problem WHERE number=$OFF_NUM" >/dev/null 2>&1
     sql "DELETE FROM submission WHERE question_number='$OFF_NUM'" >/dev/null 2>&1
     curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/reload" -d ''
@@ -487,7 +487,7 @@ judge_verdict() {
 }
 
 if [ -n "$ACM_NUM" ]; then
-    base="oj_server/questions/$ACM_NUM/cases"
+    base="../apps/oj_server/questions/$ACM_NUM/cases"
     before=$(ls "$base"/*.in 2>/dev/null | wc -l)
 
     page=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems/$ACM_NUM/cases")
@@ -667,7 +667,7 @@ case "$up" in *"第 1 / "*" 页"*) ok "用户页码越界被夹回";; *) bad "�
 
 echo "== 15. 题目一致性事务化（N2）=="
 # 造一个孤儿目录：磁盘上有、problem 表里没有
-mkdir -p oj_server/questions/998 && echo "1 1" > oj_server/questions/998/1.in
+mkdir -p ../apps/oj_server/questions/998 && echo "1 1" > ../apps/oj_server/questions/998/1.in
 pf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
 case "$pf" in *"清理孤儿目录"*) ok "有孤儿目录时出现「清理孤儿目录」按钮";; *) bad "有孤儿目录却没有清理按钮";; esac
 case "$pf" in *"questions/998/"*) ok "孤儿目录在页面上被点名";; *) bad "页面没有点名孤儿目录";; esac
@@ -675,16 +675,16 @@ case "$pf" in *"questions/999/"*) bad "已归档的 999 不该再出现在提示
 
 code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/clean-orphans" -d '')
 [ "$code" = "302" ] && ok "清理孤儿目录返回 302" || bad "清理孤儿目录返回 $code"
-[ -d oj_server/questions/998 ] && bad "孤儿目录仍在 questions/ 下" || ok "孤儿目录已从 questions/ 移走"
-arch=$(ls -d oj_server/questions/_deleted/orphan-*/998 2>/dev/null | tail -1)
+[ -d ../apps/oj_server/questions/998 ] && bad "孤儿目录仍在 questions/ 下" || ok "孤儿目录已从 questions/ 移走"
+arch=$(ls -d ../apps/oj_server/questions/_deleted/orphan-*/998 2>/dev/null | tail -1)
 [ -n "$arch" ] && ok "孤儿目录已归档（$arch）" || bad "没有在 _deleted/orphan-* 下找到归档"
 
 pf=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/problems")
 case "$pf" in *"questions/998/"*) bad "清理后页面仍在提示孤儿目录";; *) ok "清理后页面不再提示孤儿目录";; esac
 
 # 暂存区不能留垃圾
-if [ -d oj_server/questions/.staging ] && [ -n "$(ls -A oj_server/questions/.staging 2>/dev/null)" ]; then
-    bad "暂存区残留：$(ls -A oj_server/questions/.staging 2>/dev/null | head -3 | tr '\n' ' ')"
+if [ -d ../apps/oj_server/questions/.staging ] && [ -n "$(ls -A ../apps/oj_server/questions/.staging 2>/dev/null)" ]; then
+    bad "暂存区残留：$(ls -A ../apps/oj_server/questions/.staging 2>/dev/null | head -3 | tr '\n' ' ')"
 else
     ok "暂存区没有残留"
 fi
@@ -704,11 +704,11 @@ curl -s -m 10 -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/create
 TMP_NUM=$(sql "SELECT number FROM problem WHERE title='$TMP_TITLE'")
 if [ -z "$TMP_NUM" ]; then
     bad "临时题没创建成功，跳过写失败回滚用例"
-    TARGET="oj_server/questions/$TMP_NUM"
+    TARGET="../apps/oj_server/questions/$TMP_NUM"
 else
     ok "临时题创建成功（#${TMP_NUM}）"
 fi
-TARGET="oj_server/questions/$TMP_NUM"
+TARGET="../apps/oj_server/questions/$TMP_NUM"
 sum_before=$(md5sum "$TARGET/desc.txt" 2>/dev/null | md5sum)
 # 用一个同名目录占住 header.cpp 的位置：rename/复制过去都会失败（EISDIR/ENOTDIR），
 # 这样 apply 的第二步必失败，正好验证"已经替换的 desc.txt 会被清单回滚"。
@@ -723,7 +723,7 @@ sum_before=$(md5sum "$TARGET/desc.txt" 2>/dev/null | md5sum)
 3'
 sum_after=$(md5sum "$TARGET/desc.txt" 2>/dev/null | md5sum)
 [ "$sum_before" = "$sum_after" ] && ok "中途失败后 desc.txt 被回滚，文件保持原样" || bad "编辑失败却改动了文件"
-rm -rf oj_server/questions/.staging/* 2>/dev/null
+rm -rf ../apps/oj_server/questions/.staging/* 2>/dev/null
 if [ -n "$TMP_NUM" ]; then
     rmdir "$TARGET/header.cpp" 2>/dev/null
     rm -rf "$TARGET"
@@ -765,7 +765,7 @@ else
     bad "metrics.json 结构不对：$(printf '%s' "$mj" | head -c 120)"
 fi
 
-conf_n=$(grep -c ':' oj_server/conf/service_machine.conf)
+conf_n=$(grep -c ':' ../apps/oj_server/conf/service_machine.conf)
 mach_n=$(printf '%s' "$mj" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["machines"]))' 2>/dev/null)
 [ "$conf_n" = "$mach_n" ] && ok "判题机台数与 conf 一致（$mach_n 台）" || bad "判题机台数不一致：conf=$conf_n json=${mach_n:-?}"
 
@@ -790,9 +790,9 @@ code=$(curl -s -m 20 -o /dev/null -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "
     --data-urlencode 'title=LRU缓存' --data-urlencode 'star=困难' \
     --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' --data-urlencode 'mode=func' \
     --data-urlencode 'tags= 哈希表 , 链表 ,, 设计 ,哈希表 ' \
-    --data-urlencode "desc@oj_server/questions/12/desc.txt" \
-    --data-urlencode "header@oj_server/questions/12/header.cpp" \
-    --data-urlencode "tail@oj_server/questions/12/tail.cpp")
+    --data-urlencode "desc@../apps/oj_server/questions/12/desc.txt" \
+    --data-urlencode "header@../apps/oj_server/questions/12/header.cpp" \
+    --data-urlencode "tail@../apps/oj_server/questions/12/tail.cpp")
 [ "$code" = "302" ] && ok "带空格/重复的标签能保存（302）" || bad "保存标签返回 $code"
 now=$(sql "select IFNULL(tags,'') from problem where number=12")
 [ "$now" = "哈希表,链表,设计" ] && ok "标签已归一化（space/重复都清掉）" || bad "标签归一化结果不对：$now"
@@ -806,9 +806,9 @@ code=$(curl -s -m 20 -o /tmp/oj_tag_err.html -w "%{http_code}" -b "$ADMIN_COOKIE
     --data-urlencode 'title=LRU缓存' --data-urlencode 'star=困难' \
     --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' --data-urlencode 'mode=func' \
     --data-urlencode 'tags=这个标签明显超过十六个字节了' \
-    --data-urlencode "desc@oj_server/questions/12/desc.txt" \
-    --data-urlencode "header@oj_server/questions/12/header.cpp" \
-    --data-urlencode "tail@oj_server/questions/12/tail.cpp")
+    --data-urlencode "desc@../apps/oj_server/questions/12/desc.txt" \
+    --data-urlencode "header@../apps/oj_server/questions/12/header.cpp" \
+    --data-urlencode "tail@../apps/oj_server/questions/12/tail.cpp")
 [ "$code" = "400" ] && ok "超长标签被拒绝（400）" || bad "超长标签没有被拒绝，返回 $code"
 if grep -q "过长" /tmp/oj_tag_err.html; then ok "超长标签给出了明确提示"; else bad "超长标签没有提示原因"; fi
 [ "$(sql "select IFNULL(tags,'') from problem where number=12")" = "哈希表,链表,设计" ] \
@@ -858,7 +858,7 @@ else
 fi
 
 # 授权码不能出现在页面里：从 mail.conf 取 pass，断言 HTML 不包含
-mail_pass=$(sed -n 's/^pass *= *//p' oj_server/conf/mail.conf | head -1)
+mail_pass=$(sed -n 's/^pass *= *//p' ../apps/oj_server/conf/mail.conf | head -1)
 if [ -n "$mail_pass" ] && grep -qF "$mail_pass" /tmp/oj_admin_mail.html; then
     bad "邮件自检页泄漏了 SMTP 授权码"
 else

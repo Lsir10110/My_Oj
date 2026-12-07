@@ -22,7 +22,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 OJ="http://127.0.0.1:8080"
-CONF="oj_server/conf/service_machine.conf"
+CONF="../apps/oj_server/conf/service_machine.conf"
 ADMIN_USER="${OJ_ADMIN_USER:-admin01}"
 ADMIN_PASS="${OJ_ADMIN_PASS:-Test12345}"
 COOKIE="/tmp/oj_scale_cookie.txt"

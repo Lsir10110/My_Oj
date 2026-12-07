@@ -7,7 +7,7 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OJ="$ROOT/oj_server"
+OJ="$(cd "$ROOT/.." && pwd)/apps/oj_server"
 CONF="$OJ/conf/service_machine.conf"
 CONF_BAK="$(mktemp /tmp/oj_conf.XXXXXX)"
 FAKE_PORT="${FAKE_PORT:-8099}"

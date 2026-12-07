@@ -6,7 +6,7 @@
 系统内置 **140 道题**（12 道函数式题 + 128 道 ACM 题），提供完整的用户体系、提交记录、管理后台、
 运行沙箱、离线回归测试与 systemd 部署方案。
 
-- **调度层**：`oj_server/` —— 题库、用户、提交、管理端、负载均衡、异步队列
+- **调度层**：`apps/oj_server/` —— 题库、用户、提交、管理端、负载均衡、异步队列
 - **执行层**：`apps/compile_server/` —— 编译用户代码、在受限子进程中运行、回传结果
 - **公共层**：`libs/common/` —— 日志、工具、PBKDF2、JWT、判题机口令；`libs/vendor/httplib.h` —— header-only HTTP 库
 
@@ -73,7 +73,6 @@ MyOnlineJudge/
 │   │   ├── compile_run.hpp      编排与结果 JSON
 │   │   ├── sandbox.hpp          Landlock + seccomp 封装
 │   │   └── conf/judge_token     判题机共享口令
-├── OnlineJudge/
 │   ├── oj_server/               调度服务
 │   │   ├── oj_server.cc         路由入口
 │   │   ├── oj_control.hpp       判题编排 / 负载均衡 / 异步 worker
@@ -97,6 +96,7 @@ MyOnlineJudge/
 │   │   ├── templatehtml/        服务端模板
 │   │   ├── wwwroot/             静态页面、样式与本地 ACE/jQuery
 │   │   └── conf/                判题机列表、口令、发信配置
+├── OnlineJudge/
 │   ├── dp/                      数据库脚本（建库与增量升级）
 │   ├── deploy/                  systemd 单元与部署脚本
 │   ├── test/                    回归脚本与数据层单测
@@ -149,15 +149,15 @@ done
 
 ```bash
 cd apps/compile_server && make
-cd ../../OnlineJudge/oj_server && make
+cd ../oj_server && make
 ```
 
-> `oj_server/Makefile` 只把 `oj_server.cc` 当源文件，改了任意 `.hpp` 必须 `make clean && make`，
+> `apps/oj_server/Makefile` 只把 `oj_server.cc` 当源文件，改了任意 `.hpp` 必须 `make clean && make`，
 > 否则链接到的还是旧实现。
 
 ### 3. 配置
 
-1. **判题机列表**：`oj_server/conf/service_machine.conf`，每行 `IP: 端口`：
+1. **判题机列表**：`apps/oj_server/conf/service_machine.conf`，每行 `IP: 端口`：
 
    ```
    127.0.0.1: 8081
@@ -170,14 +170,14 @@ cd ../../OnlineJudge/oj_server && make
    单机试跑时只保留 `127.0.0.1: 8081` 一行即可；默认三行对应「部署 / 多判题机」里的 8081/8082/8083。
 
 2. **判题机口令**（多机部署必配）：把同一个随机串分别写入
-   `apps/compile_server/conf/judge_token` 与 `oj_server/conf/judge_token`，权限 `600`/`640`。
+   `apps/compile_server/conf/judge_token` 与 `apps/oj_server/conf/judge_token`，权限 `600`/`640`。
    两边都为空时表示单机开发模式、不校验口令。
 
 3. **发信**（注册与找回密码需要）：复制模板并填写 SMTP 参数：
 
    ```bash
-   cp oj_server/conf/mail.conf.example oj_server/conf/mail.conf
-   chmod 600 oj_server/conf/mail.conf
+   cp apps/oj_server/conf/mail.conf.example apps/oj_server/conf/mail.conf
+   chmod 600 apps/oj_server/conf/mail.conf
    ```
 
    本地开发可把 `backend` 设为 `log`，验证码会写进 `oj_server` 日志；生产使用 `curl` 后端。
@@ -212,7 +212,7 @@ cd ../../OnlineJudge/oj_server && make
 5. **JWT 密钥**：从模板生成独立密钥（不再硬编码在源码里）：
 
    ```bash
-   cd oj_server
+   cd apps/oj_server
    cp conf/jwt.conf.example conf/jwt.conf
    sed -i "s/^secret = .*/secret = $(openssl rand -hex 32)/" conf/jwt.conf
    chmod 600 conf/jwt.conf
@@ -228,7 +228,7 @@ cd ../../OnlineJudge/oj_server && make
 cd apps/compile_server && ./compile_server 8081
 
 # 调度服务（监听 8080）
-cd ../../OnlineJudge/oj_server && ./oj_server
+cd ../oj_server && ./oj_server
 ```
 
 多机部署时 `oj_server` 启动前要确保 conf 里的每台判题机都已监听，否则会被当作故障机。
@@ -278,12 +278,12 @@ tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再在单�
 | `OJ_LANDLOCK` | 环境变量 | 设为 `0` 临时关闭 Landlock（内核不支持时自动退化） |
 | `OJ_SECCOMP` | 环境变量 | 设为 `0` 临时关闭判题子进程的网络 seccomp 过滤 |
 | `OJ_JWT_SECRET` / `OJ_JWT_CONF` | 环境变量 | 覆盖 `conf/jwt.conf` 中的 JWT 密钥 / 配置路径 |
-| `OJ_MAIL_BACKEND` / `OJ_SMTP_URL` / `OJ_SMTP_USER` / `OJ_SMTP_PASS` / `OJ_MAIL_FROM` / `OJ_BASE_URL` | 环境变量 | 覆盖 `oj_server/conf/mail.conf` 中的同名配置 |
+| `OJ_MAIL_BACKEND` / `OJ_SMTP_URL` / `OJ_SMTP_USER` / `OJ_SMTP_PASS` / `OJ_MAIL_FROM` / `OJ_BASE_URL` | 环境变量 | 覆盖 `apps/oj_server/conf/mail.conf` 中的同名配置 |
 | `OJ_MAIL_ECHO` | 环境变量 | `1` 时 `curl` 后端把邮件正文也写进日志（调试用，默认关） |
 | 数据库连接 | 环境变量 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` | 默认本机 `oj@127.0.0.1/l_oj`；生产写 `/etc/my-oj/db.env`（root 600，模板 `deploy/db.env.example`） |
-| 判题机列表 | `oj_server/conf/service_machine.conf` | 每行 `IP: 端口` |
+| 判题机列表 | `apps/oj_server/conf/service_machine.conf` | 每行 `IP: 端口` |
 | 题目元数据 | MySQL `l_oj.problem` | 题号、标题、难度、时限、内存限制、模式、上下线、标签 |
-| 题目正文 | `oj_server/questions/{题号}/` | `desc.txt`、`header.cpp`、`tail.cpp`；ACM 题另有 `cases/N.in`、`cases/N.out` |
+| 题目正文 | `apps/oj_server/questions/{题号}/` | `desc.txt`、`header.cpp`、`tail.cpp`；ACM 题另有 `cases/N.in`、`cases/N.out` |
 
 ## 判题结果
 
@@ -385,7 +385,7 @@ ExecStart=/home/lsir/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 ### 安全加固（M1-5b）
 
 - **服务沙箱**：`oj_server.service` 带 `NoNewPrivileges`、`ProtectSystem=strict`、`ProtectHome=read-only`、
-  `PrivateTmp`、`PrivateDevices`、`RestrictAddressFamilies`，只把 `oj_server/questions/` 加进
+  `PrivateTmp`、`PrivateDevices`、`RestrictAddressFamilies`，只把 `apps/oj_server/questions/` 加进
   `ReadWritePaths`（题目暂存/下线归档需要）；`compile_server*` 单元同样加固，只有 `apps/compile_server/temp/` 可写。
 - **监听收敛**：判题机默认只监听 `127.0.0.1`；跨机部署才显式放开 `0.0.0.0`，并限制来源为调度层主机。
   可用 `ss -ltnp | grep -E '8080|808[123]'` 核对。
@@ -446,8 +446,8 @@ sudo OnlineJudge/deploy/restore.sh ~/backups/my-oj/my-oj-*.tar.gz \
 1. 按「依赖 / 快速开始」装好 MySQL、编译工具链并拉取仓库、编译；
 2. 恢复数据库：`mysql -uoj -p l_oj < db/l_oj.sql`（或 root 建 `l_oj` 后导入）；
 3. 题库与判题机配置：
-   `tar -xzf 备份.tar.gz questions -C OnlineJudge/oj_server/`、
-   `tar -xzf 备份.tar.gz conf/service_machine.conf -C OnlineJudge/oj_server/conf/`；
+   `tar -xzf 备份.tar.gz questions -C apps/oj_server/`、
+   `tar -xzf 备份.tar.gz conf/service_machine.conf -C apps/oj_server/conf/`；
 4. 按 `conf/SECRETS-REDACTED.txt` 重建 `jwt.conf`、两处 `judge_token`、`mail.conf`；
 5. 按「部署」安装 systemd、启动服务，并用管理员登录做一次提交/判题/论坛/邮件冒烟。
 
@@ -509,8 +509,8 @@ cd OnlineJudge
 扩容自检（需同步模式与 root；使用 conf 里已配置的 ≥2 台常驻实例，会停/起最后一台验证探活摘除与自动恢复）：
 
 ```bash
-cd oj_server && OJ_ASYNC_JUDGE=0 ./oj_server &
-cd .. && sudo ./test/scale_check.sh
+cd apps/oj_server && OJ_ASYNC_JUDGE=0 ./oj_server &
+cd ../../OnlineJudge && sudo ./test/scale_check.sh
 ```
 
 题库维护工具：

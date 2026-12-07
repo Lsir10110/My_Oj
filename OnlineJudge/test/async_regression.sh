@@ -94,7 +94,7 @@ w("wa.json", head % """        if (x == 121) return false;
 w("ce.json", "#include <bits/stdc++.h>\nint main(){ this_is_not_cpp }\n")
 w("acm_ac.json", "#include <iostream>\nusing namespace std;\n"
                  "int main(){long long a,b;if(!(cin>>a>>b))return 0;cout<<a+b<<endl;return 0;}\n")
-w("slow.json", "#include <unistd.h>\nint main(){usleep(1500000);return 0;}\n",
+w("slow.json", head % """        std::this_thread::sleep_for(std::chrono::milliseconds(1500)); return true;""",
   cpu_limit=5, mem_limit=30000)
 PY
 
@@ -206,7 +206,7 @@ echo "== 6. "判题中"页面 =="
 resp=$(submit 1 slow.json)
 sid=$(printf '%s' "$resp" | pick submission_id)
 page=$(curl -s "$OJ/submission/$sid")
-if printf '%s' "$page" | grep -q "judging-banner"; then
+if printf '%s' "$page" | grep -q 'class="judging-banner"'; then
     ok "详情页显示"判题中"横幅"
 else
     bad "详情页没有"判题中"横幅"

@@ -403,7 +403,7 @@ fi
 # /proc 与 /tmp 都是"权限上人人可读可写"、但不在白名单里的路径，所以能区分出
 # "是 Landlock 在拦"而不是"碰巧目录权限不让进"。
 echo "== 6.2 文件系统沙箱（N3） =="
-SECRET_PATH="$(pwd)/oj_server/user_model.hpp" python3 - "$TMPD" <<'PYEOF'
+SECRET_PATH="$REPO_ABS/../apps/oj_server/user_model.hpp" python3 - "$TMPD" <<'PYEOF'
 import json, os, sys
 out = sys.argv[1]
 secret = os.environ.get("SECRET_PATH", "/tmp/secret")
@@ -778,7 +778,7 @@ fi
 # 5) 隔离：oj_server 目录已收紧到 750（不是判题用户），用户程序不该读得到
 CODE='#include <cstdio>
 #include <iostream>
-int main(){FILE*f=fopen("'"$REPO_ABS"'/oj_server/oj_server.cc","r");std::cout<<(f?"readable":"denied")<<std::endl;if(f)fclose(f);return 0;}'
+int main(){FILE*f=fopen("'"$REPO_ABS"'/../apps/oj_server/oj_server.cc","r");std::cout<<(f?"readable":"denied")<<std::endl;if(f)fclose(f);return 0;}'
 j=$(sandbox_post "$(mkjson "$CODE")")
 case "$(printf '%s' "$j" | pick stdout)" in
     *"denied"*) ok "判题用户读不到 oj_server 源码（目录 750 生效）" ;;

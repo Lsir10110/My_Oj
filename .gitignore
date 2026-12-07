@@ -23,10 +23,6 @@ bin-release/
 # 测试用编译产物（源码在 test/*.cc）
 **/test/queue_model_test
 
-# 题目归档区与写盘暂存区（运行期数据，不进版本库）
-OnlineJudge/oj_server/questions/_deleted/
-OnlineJudge/oj_server/questions/.staging/
-
 # Python 缓存
 **/__pycache__/
 
@@ -39,13 +35,16 @@ OnlineJudge/PLAN_USER_ADMIN.md
 LOCAL_SETUP.md
 .setup/
 
+# 运行期数据与本地密钥（题目归档、发信/JWT/token）
+apps/oj_server/questions/_deleted/
+apps/oj_server/questions/.staging/
+apps/oj_server/conf/mail.conf
+apps/oj_server/conf/jwt.conf
+apps/oj_server/conf/judge_token
+
 # 判题机运行期临时目录（用户程序编译/运行产物）
-apps/compile_server/conf/judge_token
 apps/compile_server/temp/
 
 # 编译产物：由源码构建，部署时重新编译，不跟踪二进制
 apps/compile_server/compile_server
-OnlineJudge/oj_server/oj_server
-
-# 第三方依赖压缩包：源码已在 third_path/ 下，归档不进版本库
-cpp-httplib-v0.7.15.zip
+apps/oj_server/oj_server

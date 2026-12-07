@@ -7,7 +7,7 @@
 
 | 进程 | 默认端口 | 职责 | 启动方式 |
 | --- | --- | --- | --- |
-| `oj_server` | 8080（固定） | 页面、业务接口、数据库、异步队列、调度 | `cd OnlineJudge/oj_server && ./oj_server` |
+| `oj_server` | 8080（固定） | 页面、业务接口、数据库、异步队列、调度 | `cd apps/oj_server && ./oj_server` |
 | `compile_server` | 参数指定（示例 8081/8082） | 编译与沙箱运行，不访问数据库 | `cd apps/compile_server && ./compile_server 8081` |
 | MySQL | 3306 | 用户、提交、题目元数据、审计、验证码 | 系统服务 |
 
@@ -118,7 +118,7 @@
 | 网络 | seccomp（BPF） | 拒绝 `socket/socketpair/connect/bind/listen/sendto/recvfrom/sendmsg/...`，返回 `EPERM` |
 | 服务 | systemd 加固项 | `ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices`、地址族限制 |
 
-Landlock 通过 `syscall(444/445/446)` 使用，ABI 1；规则在 `compile_server/sandbox.hpp`。
+Landlock 通过 `syscall(444/445/446)` 使用，ABI 1；规则在 `apps/compile_server/sandbox.hpp`。
 内核不支持或 `OJ_LANDLOCK=0` 时打 `[WARN]` 并退化为 uid + 目录权限隔离，判题功能不受影响。
 网络层由同一文件里的 `RestrictNetwork()` 安装 seccomp 过滤器，默认启用；`OJ_SECCOMP=0` 可关闭。
 它只拒绝网络系统调用（`EPERM`），不改变正常文件/内存操作，编译与运行两个子进程都会安装。
@@ -126,7 +126,7 @@ Landlock 通过 `syscall(444/445/446)` 使用，ABI 1；规则在 `compile_serve
 ## 6. 存储布局
 
 ```
-oj_server/questions/
+apps/oj_server/questions/
 ├── 1/                       函数式题
 │   ├── desc.txt             题面（Markdown）
 │   ├── header.cpp           初始模板

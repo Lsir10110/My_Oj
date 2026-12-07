@@ -23,12 +23,12 @@ if [ ! -f "$LOG" ]; then echo "[STOP] 找不到日志 $LOG"; exit 1; fi
 curl -s -m 3 -o /dev/null "$BASE/all_questions" || { echo "[STOP] $BASE 不可达"; exit 1; }
 
 # 本脚本靠日志抽验证码：发信后端必须是 log（curl 后端会把码发到真实邮箱）
-CFG_BACKEND=$(grep -E '^[[:space:]]*backend[[:space:]]*=' "$ROOT/oj_server/conf/mail.conf" 2>/dev/null \
+CFG_BACKEND=$(grep -E '^[[:space:]]*backend[[:space:]]*=' "$ROOT/../apps/oj_server/conf/mail.conf" 2>/dev/null \
     | head -1 | sed 's/.*=[[:space:]]*//' | tr -d '\r')
 if [ "$CFG_BACKEND" != "log" ] && [ "${OJ_MAIL_BACKEND:-}" != "log" ]; then
     echo "[STOP] 当前发信后端是 '${CFG_BACKEND:-未配置}'，本脚本需要 log 后端才能从日志抽验证码。"
     echo "       用 OJ_MAIL_BACKEND=log 启动 oj_server（环境变量优先级高于 conf），"
-    echo "       或把 oj_server/conf/mail.conf 的 backend 改成 log 后重启。"
+    echo "       或把 apps/oj_server/conf/mail.conf 的 backend 改成 log 后重启。"
     exit 1
 fi
 

@@ -42,8 +42,8 @@ OJ_BACKUP_DIR=${OJ_BACKUP_DIR:-$HOME/backups/my-oj}
 KEEP_DAYS=${OJ_BACKUP_KEEP_DAYS:-7}
 KEEP_WEEKS=${OJ_BACKUP_KEEP_WEEKS:-4}
 
-QUESTIONS_DIR="$OJ_ROOT/oj_server/questions"
-CONF_DIR="$OJ_ROOT/oj_server/conf"
+QUESTIONS_DIR="$OJ_ROOT/../apps/oj_server/questions"
+CONF_DIR="$OJ_ROOT/../apps/oj_server/conf"
 ARCHIVE_PREFIX="my-oj"
 LOCK_FILE="$OJ_BACKUP_DIR/.backup.lock"
 
@@ -140,7 +140,7 @@ mysqldump --defaults-extra-file="$CNF" \
     || die "mysqldump 失败（数据库 $OJ_DB_NAME）"
 [ -s "$WORK/db/${OJ_DB_NAME}.sql" ] || die "数据库导出为空：$WORK/db/${OJ_DB_NAME}.sql"
 
-# 2) 题库文件（只拷 oj_server/questions，不含 test/temp 等运行目录）
+# 2) 题库文件（只拷 apps/oj_server/questions，不含 test/temp 等运行目录）
 cp -a "$QUESTIONS_DIR" "$WORK/questions" || die "拷贝题库目录失败：$QUESTIONS_DIR"
 
 # 3) 非敏感配置；密钥只记录"已排除"，绝不入备份
@@ -148,15 +148,11 @@ cp -a "$CONF_DIR/service_machine.conf" "$WORK/conf/service_machine.conf" 2>/dev/
     || log "提示：未找到 service_machine.conf，跳过"
 cat >"$WORK/conf/SECRETS-REDACTED.txt" <<'EOF'
 本备份不包含任何明文密钥，以下文件需要单独保管/重建：
-- oj_server/conf/mail.conf        SMTP 账号与授权码
-- oj_server/conf/jwt.conf         JWT 签名 secret
-- oj_server/conf/judge_token      判题机共享口令
+- apps/oj_server/conf/mail.conf        SMTP 账号与授权码
+- apps/oj_server/conf/jwt.conf         JWT 签名 secret
+- apps/oj_server/conf/judge_token      判题机共享口令
 - apps/compile_server/conf/judge_token 判题机共享口令
 
-整机重建时：
-1. 用密码管理器中的值恢复上述文件（mail.conf / jwt.conf / judge_token，权限 600）；
-2. 或者重新生成：jwt.conf 用 `openssl rand -hex 32` 生成 secret 后重启 oj_server（旧会话全部失效）；
-3. judge_token 必须是 oj_server 与所有 compile_server 的同一份随机串。
 EOF
 
 # 4) MANIFEST：恢复校验用
