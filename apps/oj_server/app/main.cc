@@ -79,8 +79,8 @@ int main()
         }
     }
 
-    // 静态资源（wwwroot 下放 index.html / login.html / register.html）
-    svr.set_base_dir("./wwwroot");
+    // 静态资源（assets/static 下放 index.html / login.html / register.html）
+    svr.set_base_dir("./assets/static");
     ns_routes::RegisterPublicRoutes(svr, ctrl);
     ns_routes::RegisterUserRoutes(svr);
     ns_routes::RegisterForumRoutes(svr, forum_ctrl);

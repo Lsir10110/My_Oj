@@ -13,7 +13,7 @@
 
 namespace ns_view
 {
-    const std::string template_path = "./templatehtml/";
+    const std::string template_path = "./assets/templates/";
     // N4：指标页的数据结构。视图层不直接依赖 Control，数据由控制层填好再传进来。
     struct MetricsMachine
     {

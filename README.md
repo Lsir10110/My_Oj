@@ -106,8 +106,9 @@ my-oj/
 │   │   │   ├── forum_view.hpp   论坛页面、发帖表单与互动控件渲染
 │   │   │   └── markdown.hpp     题面 Markdown 渲染（header-only）
 │   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
-│   │   ├── templatehtml/        服务端模板
-│   │   ├── wwwroot/             静态页面、样式与本地 ACE/jQuery
+│   │   ├── assets/
+│   │   │   ├── templates/       服务端模板
+│   │   │   └── static/          静态页面、样式与本地 ACE/jQuery
 │   │   └── conf/                判题机列表、口令、发信配置
 ├── db/migrations/               数据库脚本（建库与增量升级 001–015）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本

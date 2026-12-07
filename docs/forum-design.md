@@ -56,7 +56,7 @@
 | Markdown | `view/markdown.hpp` `ns_markdown::Renderer::ToHtml` | 帖子正文渲染、编辑器预览 |
 | 转义 | `view/oj_view.hpp` `HtmlEscape` | 标题、摘要、用户名、错误信息 |
 | 审计 | `model/admin_log_model.hpp` + `control/admin_control.hpp` `Audit` | 管理操作写 `admin_log` |
-| 样式 | `wwwroot/oj.css` 的 `.board` / `.card` / `.btn` / `.field` / `.pager` | 不新增设计系统 |
+| 样式 | `assets/static/oj.css` 的 `.board` / `.card` / `.btn` / `.field` / `.pager` | 不新增设计系统 |
 
 ### 3.2 结构性约束
 
@@ -144,7 +144,7 @@ oj_server (8080)
 ### 6.4 导航
 
 - `navbar.js` 的 `markCurrent()` 增加 `/forum` → "论坛"。
-- 所有 `templatehtml/*.html` 的导航加 `<a href="/forum">论坛</a>`（逐页改，F1 用清单核对）。
+- 所有 `assets/templates/*.html` 的导航加 `<a href="/forum">论坛</a>`（逐页改，F1 用清单核对）。
 - 题目页 `<div class="copy md">` 上方加"讨论区"入口，指向 `/forum/q/{number}`；不显示帖子数（避免题目页多一次查询，F3 之后再考虑）。
 - 管理端二级导航加"论坛"标签（F4）。
 
