@@ -29,6 +29,7 @@
 ### 1.2 上线门槛（全部满足才对外开放）
 
 - [ ] HTTPS 可用，Cookie 带 `Secure`，有 CSRF 防护与基本安全响应头。
+  > D2 决策（2026-12-07）：不买域名，采用公网 IP + 端口访问，暂不追求上线；M1-1（HTTPS/Cookie Secure/CSRF）暂缓，上线前再实施。
 - [ ] 登录暴力破解冷却确认（现有内存锁 5 次/10 分钟，重启清零可接受）。
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [ ] 邮件真实可达；SMTP 失败有重试与可见的队列积压。
@@ -64,11 +65,13 @@
 | --- | --- | --- | --- | --- |
 | M0 | 收尾与回归环境 | 部分 | 3–4 | 无 |
 | M1 | 安全与运维底座（P0） | **是** | 6–8 | M0 |
+| S | 结构整理（开发期插队） | 否 | 7 | M1 |
 | M2 | 可观测与发布流程 | 最小集是 | 3–4 | M1 |
 | M3 | 判题增强 | 否 | 3–4 | M1 |
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
-顺序：**M0 → M1 → M2（最小集）→ 上线 → M3/M4 按需**。
+顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。
+S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛。
 
 ## 4. 任务详情
@@ -234,6 +237,15 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **回归**：全量 `--with-offline`（见下）；email/account 在 conf 为 curl 的情况下仍按 log 跑通。
 - **验收**：回归可在 SMTP 生产配置下安全运行；管理员一眼看出配置错/网络错/被拒。
 
+### S 结构整理（开发期优先，2026-12-07 起）
+
+> 目标结构、文件映射、路径同步清单、分片与验收标准见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
+
+- **背景**：用户决定做大重排（顶层 `apps/` + `libs/`）。当前 `oj_server/` 24 个头文件与 Makefile/conf/questions/templatehtml/wwwroot 平铺，路由/控制/模型/视图没有目录边界；`third_path/` 跟踪 55 个冗余第三方文件（仅需 1 个 `httplib.h`）。
+- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理 → S2b `compile_server` 迁移 → S2c `oj_server` 迁移 → S2d `dp`/`test`/`tools`/文档归位 → S3 路由与分层拆分 → S4 前端资产收拢 → S5 死代码清理与架构文档。
+- **约束**：纯移动切片不改行为；每片 1 个 commit（≤300–500 行 diff）；每片全量回归 EXIT=0 才提交推送；systemd 单元每次同步重装并验证；备份在 S2c 前手动跑一次。
+- **验收**：`OnlineJudge/`、`third_path/`、根目录 zip 消失；`apps/libs/db/deploy/scripts/docs` 就位；`grep OnlineJudge/`/`/home/lsir`（排除本地文件）为 0；两个应用从新路径构建；全量回归 569 项全绿 + 备份恢复演练通过。
+
 ### M2 可观测与发布流程
 
 #### M2-1 指标采样落库 + 最小告警
@@ -344,7 +356,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 编号 | 事项 | 建议 | 状态 |
 | --- | --- | --- | --- |
 | D1 | HTTPS 方案 | Caddy | 已定（2026-12-07） |
-| D2 | 域名与服务器 | 暂无可用域名，方案后议：免费/低价二级域名、Cloudflare Tunnel、内网内部 CA 等 | 待讨论 |
+| D2 | 域名与服务器 | 不买域名，公网 IP + 端口访问；暂不追求上线，M1-1 暂缓 | 已定（2026-12-07） |
 | D3 | 注册策略 | 开放注册 + 强制邮箱验证 | 已定（2026-12-07） |
 | D4 | 提交频控 | 小范围阶段暂不做；触发条件见 M1-2 | 已定（2026-12-07） |
 | D5 | 备份位置 | 本机独立目录 + 定期拷贝到另一台设备 | 已定（2026-12-07） |
@@ -369,3 +381,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M1-5a 数据库凭据外置 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；错误口令/库名负向验证通过 | `OJ_DB_*` 环境变量 + `/etc/my-oj/db.env` + systemd EnvironmentFile；测试脚本统一 `db_env.sh` |
 | 2026-12-07 | M1-5b 服务加固与暴露面收敛 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；沙箱/监听手工验证通过 | 判题机默认回环；`ProtectHome=read-only`；README 安全加固与防火墙步骤 |
 | 2026-12-07 | M1-6 邮件生产化与测试隔离 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；真实发信与失败诊断手工验证通过 | runner 强制 log；`/admin/mail` 最近失败原因；mail.conf.example QQ/163 示例；README 验证码排查 |
+| 2026-12-07 | S1 结构盘点与重排方案 | 本次 | 文档改动；全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | 新增 `docs/STRUCTURE_PLAN.md`；D2 决策回填；删除重复 zip/测试产物；`OnlineJudge/` 重排方案待执行 |
