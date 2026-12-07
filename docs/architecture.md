@@ -16,7 +16,7 @@
 
 ## 2. 调度层（oj_server）
 
-按职责拆成 model / control / view / infra 四层，全部 header-only，由 `oj_server.cc` 组装路由；目录拆分进行中（S3：model、view、infra 已拆）：
+按职责拆成 model / control / view / infra 四层，全部 header-only，由 `oj_server.cc` 组装路由；目录拆分进行中（S3：model、view、control、infra 已拆）：
 
 | 文件 | 职责 |
 | --- | --- |
@@ -24,12 +24,12 @@
 | `model/problem_model.hpp` | `problem` 表读写、题号分配、上下线 |
 | `model/oj_model.hpp` | 题库组装：元数据查库 + 正文读文件；启动时 `Reload()`，支持热加载 |
 | `model/submission_model.hpp` | 提交落库、列表/详情查询、异步队列（`ClaimPending` / `ResetStale`） |
-| `model/user_model.hpp` / `user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
+| `model/user_model.hpp` / `control/user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
 | `model/email_model.hpp` / `infra/mail_sender.hpp` | 验证码令牌与发信 |
 | `infra/mail_queue.hpp` | 发信失败的后台重试队列 |
 | `model/admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |
-| `model/admin_log_model.hpp` / `admin_control.hpp` | 审计日志、管理端页面编排与权限判断 |
-| `oj_control.hpp` | 判题编排、判题机探活、负载均衡、异步 worker |
+| `model/admin_log_model.hpp` / `control/admin_control.hpp` | 审计日志、管理端页面编排与权限判断 |
+| `control/oj_control.hpp` | 判题编排、判题机探活、负载均衡、异步 worker |
 | `view/oj_view.hpp` | ctemplate 渲染与 HTML 转义 |
 | `view/forum_view.hpp` | 论坛页面、发帖表单与互动控件渲染 |
 | `view/markdown.hpp` | 题面 Markdown 渲染（header-only） |

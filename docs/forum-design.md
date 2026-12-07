@@ -55,7 +55,7 @@
 | 分页控件 | `view/oj_view.hpp` `View::PagerHtml(path, params, page, max_page)` | 列表统一翻页，单页自动不渲染 |
 | Markdown | `view/markdown.hpp` `ns_markdown::Renderer::ToHtml` | 帖子正文渲染、编辑器预览 |
 | 转义 | `view/oj_view.hpp` `HtmlEscape` | 标题、摘要、用户名、错误信息 |
-| 审计 | `model/admin_log_model.hpp` + `admin_control.hpp` `Audit` | 管理操作写 `admin_log` |
+| 审计 | `model/admin_log_model.hpp` + `control/admin_control.hpp` `Audit` | 管理操作写 `admin_log` |
 | 样式 | `wwwroot/oj.css` 的 `.board` / `.card` / `.btn` / `.field` / `.pager` | 不新增设计系统 |
 
 ### 3.2 结构性约束
@@ -96,7 +96,7 @@
   ▼
 oj_server (8080)
   ├── view/forum_view.hpp ctemplate 渲染、HTML 转义、分页参数
-  ├── forum_control.hpp   权限、频率、长度、AC 校验、状态机
+  ├── control/forum_control.hpp 权限、频率、长度、AC 校验、状态机
   ├── model/forum_model.hpp 5 张表的 SQL（独立连接 + mutex）
   └── 复用：CheckToken / CheckAdmin / PagerHtml / markdown.hpp / Audit
         │
@@ -474,7 +474,7 @@ UPDATE forum_post SET accepted_reply_id=? WHERE id=? AND author_id=?
 
 - `db/migrations/013_create_forum.sql`、`db/migrations/init.sql` 同步；种子版块。
 - `model/forum_model.hpp`：版块列表、帖子列表（版块/题目/最新/热门）、帖子详情、回复列表。
-- `forum_control.hpp`：只读编排 + 可见性规则。
+- `control/forum_control.hpp`：只读编排 + 可见性规则。
 - `view/forum_view.hpp` + `forum_index.html`、`forum_board.html`、`forum_post.html`（先只读）。
 - 导航：`navbar.js` + 13 个模板 + 题目页"讨论区"入口。
 - 用 SQL 造 2 个测试用户、3 篇帖子、5 条回复做页面验收。

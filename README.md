@@ -89,10 +89,11 @@ my-oj/
 │   │   │   ├── db_conf.hpp      数据库连接配置（环境变量优先）
 │   │   │   ├── mail_sender.hpp  发信（log / curl）
 │   │   │   └── mail_queue.hpp   发信失败的后台重试队列
-│   │   ├── oj_control.hpp       判题编排 / 负载均衡 / 异步 worker
-│   │   ├── user_control.hpp     注册 / 登录 / 改密 / 会话
-│   │   ├── admin_control.hpp    管理端
-│   │   ├── forum_control.hpp    论坛编排：只读分页、写作校验、权限与频控
+│   │   ├── control/             控制层
+│   │   │   ├── oj_control.hpp   判题编排 / 负载均衡 / 异步 worker
+│   │   │   ├── user_control.hpp 注册 / 登录 / 改密 / 会话
+│   │   │   ├── admin_control.hpp 管理端
+│   │   │   └── forum_control.hpp 论坛编排：只读分页、写作校验、权限与频控
 │   │   ├── view/                渲染层
 │   │   │   ├── oj_view.hpp      ctemplate 渲染
 │   │   │   ├── forum_view.hpp   论坛页面、发帖表单与互动控件渲染

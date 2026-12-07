@@ -14,13 +14,13 @@
 #include <atomic>
 #include <random>
 #include <jsoncpp/json/json.h>
-#include "../../libs/vendor/httplib.h"
-#include "../../libs/common/Log.hpp"
-#include "../../libs/common/Util.hpp"
+#include "../../../libs/vendor/httplib.h"
+#include "../../../libs/common/Log.hpp"
+#include "../../../libs/common/Util.hpp"
 #include "oj_model.hpp"
 #include "oj_view.hpp"
 #include "submission_model.hpp"
-#include "../../libs/common/JudgeToken.hpp"
+#include "../../../libs/common/JudgeToken.hpp"
 
 namespace ns_control
 {

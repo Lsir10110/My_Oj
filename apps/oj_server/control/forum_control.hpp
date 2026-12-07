@@ -13,7 +13,7 @@
 #include "forum_model.hpp"
 #include "forum_view.hpp"
 #include "user_control.hpp"
-#include "../../libs/common/Log.hpp"
+#include "../../../libs/common/Log.hpp"
 
 namespace ns_forum_control
 {
