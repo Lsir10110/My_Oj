@@ -1,7 +1,7 @@
 // K1：题面 Markdown 渲染器单元测试（不依赖 MySQL / HTTP / 模板）
 //
 // 编译（在 oj_server/ 目录下）：
-//   g++ -std=c++11 -I. -o ../test/markdown_test ../test/markdown_test.cc
+//   g++ -std=c++11 -I. -Iview -o ../test/markdown_test ../test/markdown_test.cc
 // 运行：
 //   ./test/markdown_test
 #include "markdown.hpp"

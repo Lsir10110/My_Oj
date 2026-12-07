@@ -30,7 +30,7 @@ PROBLEMS = [
 
 ## 题面格式（`desc`）
 
-用 Markdown 写（K3 起统一格式；渲染器是服务端的最小实现，见 `oj_server/markdown.hpp`）。
+用 Markdown 写（K3 起统一格式；渲染器是服务端的最小实现，见 `apps/oj_server/view/markdown.hpp`）。
 支持标题、段落、列表、围栏代码、引用、分隔线，以及行内 `` `代码` `` / `**加粗**` / `*斜体*` / `[链接](url)`；
 不支持 HTML（会被当纯文本转义）和表格。固定写这五段，段与段之间空一行：
 

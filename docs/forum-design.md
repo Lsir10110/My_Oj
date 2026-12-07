@@ -14,7 +14,7 @@
 | 题解 | 与讨论同表，`kind=1`；发题解必须在该题有 `AC` 提交 |
 | 治理 | 管理员统管（隐藏/恢复/置顶/精华/处理举报），普通用户只能举报 |
 | 存储 | MySQL 单库新增 5 张表，纯增量，不改既有表 |
-| 渲染 | 服务端 ctemplate + 复用现有 `markdown.hpp`，不引入前端框架 |
+| 渲染 | 服务端 ctemplate + 复用现有 `view/markdown.hpp`，不引入前端框架 |
 | 导航 | 全站导航新增"论坛"，题目页新增"讨论区"入口 |
 | 准入 | 写操作（发帖/回复/编辑/点赞/举报/采纳）要求至少一个已验证邮箱；浏览不受限 |
 | 规模假设 | 单机、小规模；offset 分页，LIKE 搜索，不做缓存层与全文索引 |
@@ -52,9 +52,9 @@
 | --- | --- | --- |
 | 会话与用户 | `user_control.hpp` `CheckToken` / `GetUserById` | 页面与接口取当前用户 |
 | 管理员判定 | `admin_control.hpp` `CheckAdmin` | 返回 0 / -1(401) / -2(403)，角色现查库 |
-| 分页控件 | `oj_view.hpp` `View::PagerHtml(path, params, page, max_page)` | 列表统一翻页，单页自动不渲染 |
-| Markdown | `markdown.hpp` `ns_markdown::Renderer::ToHtml` | 帖子正文渲染、编辑器预览 |
-| 转义 | `oj_view.hpp` `HtmlEscape` | 标题、摘要、用户名、错误信息 |
+| 分页控件 | `view/oj_view.hpp` `View::PagerHtml(path, params, page, max_page)` | 列表统一翻页，单页自动不渲染 |
+| Markdown | `view/markdown.hpp` `ns_markdown::Renderer::ToHtml` | 帖子正文渲染、编辑器预览 |
+| 转义 | `view/oj_view.hpp` `HtmlEscape` | 标题、摘要、用户名、错误信息 |
 | 审计 | `model/admin_log_model.hpp` + `admin_control.hpp` `Audit` | 管理操作写 `admin_log` |
 | 样式 | `wwwroot/oj.css` 的 `.board` / `.card` / `.btn` / `.field` / `.pager` | 不新增设计系统 |
 
@@ -95,7 +95,7 @@
   │  GET 页面 / POST 表单 / fetch JSON
   ▼
 oj_server (8080)
-  ├── forum_view.hpp      ctemplate 渲染、HTML 转义、分页参数
+  ├── view/forum_view.hpp ctemplate 渲染、HTML 转义、分页参数
   ├── forum_control.hpp   权限、频率、长度、AC 校验、状态机
   ├── model/forum_model.hpp 5 张表的 SQL（独立连接 + mutex）
   └── 复用：CheckToken / CheckAdmin / PagerHtml / markdown.hpp / Audit
@@ -475,7 +475,7 @@ UPDATE forum_post SET accepted_reply_id=? WHERE id=? AND author_id=?
 - `db/migrations/013_create_forum.sql`、`db/migrations/init.sql` 同步；种子版块。
 - `model/forum_model.hpp`：版块列表、帖子列表（版块/题目/最新/热门）、帖子详情、回复列表。
 - `forum_control.hpp`：只读编排 + 可见性规则。
-- `forum_view.hpp` + `forum_index.html`、`forum_board.html`、`forum_post.html`（先只读）。
+- `view/forum_view.hpp` + `forum_index.html`、`forum_board.html`、`forum_post.html`（先只读）。
 - 导航：`navbar.js` + 13 个模板 + 题目页"讨论区"入口。
 - 用 SQL 造 2 个测试用户、3 篇帖子、5 条回复做页面验收。
 - 验收：`/forum`、`/forum/b/help`、`/forum/q/13`、`/forum/p/{id}` 均 200；空版块/空题目有空状态；分页与 404 正确；既有回归全绿。

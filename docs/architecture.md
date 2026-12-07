@@ -16,7 +16,7 @@
 
 ## 2. 调度层（oj_server）
 
-按职责拆成 model / control / view / infra 四层，全部 header-only，由 `oj_server.cc` 组装路由；目录拆分进行中（S3：model、infra 已拆）：
+按职责拆成 model / control / view / infra 四层，全部 header-only，由 `oj_server.cc` 组装路由；目录拆分进行中（S3：model、view、infra 已拆）：
 
 | 文件 | 职责 |
 | --- | --- |
@@ -30,7 +30,9 @@
 | `model/admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |
 | `model/admin_log_model.hpp` / `admin_control.hpp` | 审计日志、管理端页面编排与权限判断 |
 | `oj_control.hpp` | 判题编排、判题机探活、负载均衡、异步 worker |
-| `oj_view.hpp` | ctemplate 渲染与 HTML 转义 |
+| `view/oj_view.hpp` | ctemplate 渲染与 HTML 转义 |
+| `view/forum_view.hpp` | 论坛页面、发帖表单与互动控件渲染 |
+| `view/markdown.hpp` | 题面 Markdown 渲染（header-only） |
 
 ### 判题机管理
 
@@ -173,7 +175,7 @@ apps/oj_server/questions/
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、
 登录与邮箱门槛（登录 + 未封禁 + 已验证邮箱）、版块 `min_role`、题解 AC 校验、标题/正文长度与
-发帖/回复频率限制；`forum_view.hpp` 复用 `markdown.hpp` 渲染正文与预览，并输出作者/管理员才可见的
+发帖/回复频率限制；`view/forum_view.hpp` 复用 `view/markdown.hpp` 渲染正文与预览，并输出作者/管理员才可见的
 编辑、删除与回复控件。发帖、回复与软删除在事务或单条语句中同步维护 `reply_count`、
 `last_active_time` 与采纳状态。F3 增加帖子/回复点赞（`forum_like` 唯一键 + 事务内维护计数，允许自赞）
 与楼主采纳（仅讨论帖、回复需属于该帖），以及 `/forum/mine` 的个人主题/回复列表。F4 增加标题/正文搜索（`LIKE` 通配符转义）、主题/回复举报（唯一键防重复、每日限额）与管理端治理：隐藏/恢复通过 `status` 软删除控制游客可见性，置顶/精华落在 `forum_post` 标志位，回复隐藏/恢复在事务中同步 `reply_count` 并清理被隐藏的采纳答案；所有治理动作写 `admin_log`。

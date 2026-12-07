@@ -93,9 +93,10 @@ my-oj/
 │   │   ├── user_control.hpp     注册 / 登录 / 改密 / 会话
 │   │   ├── admin_control.hpp    管理端
 │   │   ├── forum_control.hpp    论坛编排：只读分页、写作校验、权限与频控
-│   │   ├── oj_view.hpp          ctemplate 渲染
-│   │   ├── forum_view.hpp       论坛页面、发帖表单与互动控件渲染
-│   │   ├── markdown.hpp         题面 Markdown 渲染（header-only）
+│   │   ├── view/                渲染层
+│   │   │   ├── oj_view.hpp      ctemplate 渲染
+│   │   │   ├── forum_view.hpp   论坛页面、发帖表单与互动控件渲染
+│   │   │   └── markdown.hpp     题面 Markdown 渲染（header-only）
 │   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
 │   │   ├── templatehtml/        服务端模板
 │   │   ├── wwwroot/             静态页面、样式与本地 ACE/jQuery

@@ -242,11 +242,12 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 > 目标结构、文件映射、路径同步清单、分片与验收标准见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 
 - **背景**：用户决定做大重排（顶层 `apps/` + `libs/`）。当前 `oj_server/` 24 个头文件与 Makefile/conf/questions/templatehtml/wwwroot 平铺，路由/控制/模型/视图没有目录边界；`third_path/` 跟踪 55 个冗余第三方文件（仅需 1 个 `httplib.h`）。
-- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位（已完成）→ S3 路由与分层拆分（进行中：S3a infra、S3b model 已完成）→ S4 前端资产收拢 → S5 死代码清理与架构文档。
+- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位（已完成）→ S3 路由与分层拆分（进行中：S3a infra、S3b model、S3c view 已完成）→ S4 前端资产收拢 → S5 死代码清理与架构文档。
 - **约束**：纯移动切片不改行为；每片 1 个 commit（≤300–500 行 diff）；每片全量回归 EXIT=0 才提交推送；systemd 单元每次同步重装并验证；备份在 S2c 前手动跑一次。
 - **S2d（已完成 2026-12-07）**：`dp/`→`db/migrations/`、`test/`→`scripts/test/`、`tools/`→`scripts/tools/`、`FRONTEND_STYLE.md`→`docs/frontend-style.md`，`deploy/` 与 `.vscode/` 提升到仓库根，删除 `OnlineJudge/` 空壳与子 `.gitignore`；脚本 `ROOT` 统一指向仓库根、相对路径改 `apps/...`；`my-oj-backup.service` 的 `ExecStart` 改根路径并重装；README/ROADMAP/architecture/forum-design/frontend-style 全量同步；全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）；备份/恢复演练通过（784K 归档，13 表行数、题库文件数与哈希一致）。
 - **S3a（已完成 2026-12-07）**：`db_conf.hpp`、`mail_sender.hpp`、`mail_queue.hpp` 移入 `apps/oj_server/infra/`；Makefile 加 `-Iinfra`，runner 单测编译同步；README/architecture/STRUCTURE_PLAN 目录同步；全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）。
 - **S3b（已完成 2026-12-07）**：8 个 model 头文件（problem/oj/submission/user/email/admin/admin_log/forum_model）移入 `apps/oj_server/model/`，库内相对 include 深度修正；Makefile 与 runner 单测加 `-Imodel`；全量回归 EXIT=0。
+- **S3c（已完成 2026-12-07）**：`markdown.hpp`、`oj_view.hpp`、`forum_view.hpp` 移入 `apps/oj_server/view/`，相对 include 深度修正；Makefile 加 `-Iview`，runner 与 markdown_test 编译参数同步；全量回归 EXIT=0。
 - **附带修复（2026-12-07）**：判题机在并发下父进程 `O_TRUNC` 重定向文件可能截断子进程输出，导致偶发空 stdout/WA；`run.hpp` 改为 `fork()` 前打开三个重定向 fd，重编译后 480 请求并发压测 0 失败。
 - **验收**：`OnlineJudge/`、`third_path/`、根目录 zip 消失；`apps/libs/db/deploy/scripts/docs` 就位；`grep OnlineJudge/`/`/home/lsir`（排除本地文件）为 0；两个应用从新路径构建；全量回归 569 项全绿 + 备份恢复演练通过。
 
@@ -378,6 +379,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M0-5 基线冒烟 | — | 服务/登录/提交 AC/管理端/邮件自检通过 | 详见对话记录 |
 | 2026-12-07 | M0-4a 测试脚本适配 | 本次 | 两次全量 `--with-offline` EXIT=0、0 失败 | cookie 隔离/论坛种子/离线 IP/邮件后端/`Finish` 签名 |
 | 2026-12-07 | M0-4b 回归编排 + 文档 | 本次 | 同上 | `run_regression.sh` 443 行；README/ROADMAP 更新 |
+| 2026-12-07 | S3c oj_server 拆出 `view/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | markdown/oj_view/forum_view→`apps/oj_server/view/`；Makefile、runner、markdown_test 加 `-Iview`；README/architecture/STRUCTURE_PLAN 同步 |
 | 2026-12-07 | S3b oj_server 拆出 `model/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | 8 个 model 头文件→`apps/oj_server/model/`；相对 include 深度修正；Makefile 与 runner 加 `-Imodel`；README/architecture/STRUCTURE_PLAN 同步 |
 | 2026-12-07 | S3a oj_server 拆出 `infra/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `db_conf`/`mail_sender`/`mail_queue`→`apps/oj_server/infra/`；Makefile 与 runner 单测加 `-Iinfra`；README/architecture/STRUCTURE_PLAN 同步 |
 | 2026-12-07 | 判题机并发输出截断修复 | 本次 | 全量 `--with-offline` EXIT=0、0 失败；480 请求并发压测 0 失败 | `run.hpp` 重定向 fd 移到 `fork()` 前，避免父进程 `O_TRUNC` 截断子进程输出 |

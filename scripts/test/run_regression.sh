@@ -196,7 +196,7 @@ run_units() {
     local build_ok=1
     ( cd "$OJ_DIR" && g++ -std=c++11 -I. -Iinfra -Imodel -I../../libs/common -o "$BUILD_DIR/queue_model_test" \
           "$ROOT/scripts/test/queue_model_test.cc" -lmysqlclient -lpthread ) >>"$log" 2>&1 || build_ok=0
-    ( cd "$OJ_DIR" && g++ -std=c++11 -I. -o "$BUILD_DIR/markdown_test" \
+    ( cd "$OJ_DIR" && g++ -std=c++11 -I. -Iview -o "$BUILD_DIR/markdown_test" \
           "$ROOT/scripts/test/markdown_test.cc" ) >>"$log" 2>&1 || build_ok=0
     ( cd "$ROOT" && g++ -std=c++11 -o "$BUILD_DIR/seccomp_test" \
           "$ROOT/scripts/test/seccomp_test.cc" ) >>"$log" 2>&1 || build_ok=0
