@@ -138,6 +138,12 @@
 | GET | `/admin/logs?action=&admin=&target=&date=&p=` | 审计日志筛选与分页 |
 | GET | `/admin/mail` | 邮件自检：发信配置、后台重试队列计数 |
 | POST | `/admin/mail/test` | 发送测试邮件（表单 `to`；失败返回 502 并在页面提示） |
+| POST | `/admin/rejudge/submission/{id}` | M3-1 重判单条已判完的提交；异步模式专用，返回 JSON `{status,count,detail}` 或 `{status,reason}` |
+| POST | `/admin/rejudge/problem/{题号}` | M3-1 按题批量重判（单次上限 500 条；pending+judging>200 时拒绝） |
+
+重判接口是 JSON 接口，与表单类管理接口不同：成功 `{"status":0,"count":N,"detail":"原结论 AC×3"}`；
+被拒绝（同步模式、队列积压、状态已在队列中）返回 HTTP 400 + `{"status":400,"reason":"..."}`；
+内部错误返回 500。原结论会写入审计日志（`admin_log.action=rejudge`）。
 
 `curl` 示例：
 

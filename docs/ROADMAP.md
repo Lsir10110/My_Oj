@@ -34,7 +34,7 @@
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
 - [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
-- [x] 全量回归（约 569 项）+ 判题机故障演练通过（M0-4/M1 完成，每片均复跑）。
+- [x] 全量回归（约 586 项）+ 判题机故障演练通过（M0-4/M1 完成，每片均复跑）。
 - [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（已完成）；数据库口令非默认值（当前开发环境仍为默认口令，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
@@ -48,7 +48,7 @@
 ## 2. 现状基线（2026-12-07）
 
 - **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱已在线。
-- **回归**：10 个脚本约 569 项（judge 80、async 22、admin 158、offline 12、email 34、account 44、forum 154、queue 8、seccomp 3、markdown 54）。
+- **回归**：10 个脚本约 586 项（judge 80、async 35、admin 162、offline 12、email 34、account 44、forum 154、queue 8、seccomp 3、markdown 54）。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -294,7 +294,17 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **边界**：只管理员；重判不删除历史记录（保留原 verdict 到审计/新字段评估）；不自动重判全站。
 - **提交拆分**：单 commit（≤450 行）。
 - **回归**：judge/async/admin 全量 + 权限矩阵；重复点击幂等；队列有积压时拒绝。
-- **验收**：单条/批量重判结果正确；审计可查；失败可停止。
+- **实现（2026-12-07）**：
+  - `submission_model` 增加 `RejudgeOne`/`RejudgeByProblem`：只重置 `state='done'` 的记录为
+    `pending` 并清空 `judge_time`/`finish_time`，旧 verdict 保留到 worker 回填前；按题批量单次
+    `LIMIT 500`，避免一次点击灌爆队列。
+  - `Control` 提供 `RejudgeSubmission`/`RejudgeProblem`：同步模式（无 worker 消费 pending）直接
+    拒绝并说明；`pending+judging > 200` 时拒绝，等队列消化。
+  - 管理端两个 JSON 接口：`POST /admin/rejudge/submission/{id}`、`POST /admin/rejudge/problem/{题号}`；
+    成功返回 `{status:0,count,detail}`，被拒绝 400、内部错误 500；权限复用 `require_admin`（401/403）。
+  - 入口：提交详情页管理员多一个"重判这条提交"按钮；用例页多一个"重判本题全部提交"按钮；
+    按钮只是展示，服务端仍鉴权。审计写 `admin_log.action=rejudge`，`detail` 含原结论（如"原结论 AC×3"）。
+  - 边界：不做区间重判（按题已覆盖主要场景）；不做自动/定时重判；不删除历史提交。
 
 #### M3-2 多语言判题
 
@@ -379,6 +389,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 日期 | 任务 | 提交 | 回归 | 备注 |
 | --- | --- | --- | --- | --- |
 | 2026-12-07 | M0-1 ROADMAP + README 索引 | 本次 | 文档改动，无代码回归 | — |
+| 2026-12-07 | M3-1 重判 | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 35/admin 162/forum 154/email 34/account 44） | 单条/按题重判；同步模式与队列积压拒绝；审计含原结论；详情页/用例页按钮；API 文档 |
 | 2026-12-07 | M0-2 仓库瘦身 | 本次 | 不涉及运行时代码 | 移除 2 个二进制 + 1 个 zip 的跟踪 |
 | 2026-12-07 | M0-3 SMTP 生产化 | 不涉及仓库 | 实测发信成功 | QQ SMTP；`mail.conf` 已 gitignore |
 | 2026-12-07 | D1–D7 决策确认 | — | — | D1 Caddy；D2 域名待定；D3 开放注册；D4 暂不频控；D5/D6/D7 按建议 |

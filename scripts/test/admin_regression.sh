@@ -125,6 +125,11 @@ expect "管理员 /admin/problems"     GET /admin/problems   "$ADMIN_COOKIE"  20
 expect "匿名看题目页"               GET /question/1       ""            200
 expect "匿名提交代码"               POST /judge/1         ""            401
 expect "普通用户提交代码"           POST /judge/1         "$NORMAL_COOKIE" 200
+# M3-1：重判接口权限矩阵（POST 的管理端接口必须 401/403；参数校验在权限之后）
+expect "未登录重判单条提交"         POST /admin/rejudge/submission/1 ""               401
+expect "普通用户重判单条提交"       POST /admin/rejudge/submission/1 "$NORMAL_COOKIE" 403
+expect "未登录批量重判"             POST /admin/rejudge/problem/1    ""               401
+expect "普通用户批量重判"           POST /admin/rejudge/problem/1    "$NORMAL_COOKIE" 403
 
 echo "== 3. 角色现查库（降权即时生效）=="
 sql "UPDATE user SET role=0 WHERE username='$ADMIN_NAME';" >/dev/null

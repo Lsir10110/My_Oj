@@ -232,6 +232,99 @@ else
     bad "判完后详情页标记没有消失"
 fi
 
+echo "== 7. M3-1 重判 =="
+# 把 regress01 临时提成管理员（EXIT trap 恢复），复用已登录的 cookie 测管理端接口
+ORIG_ROLE=$(sql "select role from user where username='regress01'")
+restore_role() { sql "UPDATE user SET role=$ORIG_ROLE WHERE username='regress01'" >/dev/null; }
+trap restore_role EXIT
+sql "UPDATE user SET role=1 WHERE username='regress01'" >/dev/null
+role_now=$(sql "select role from user where username='regress01'")
+[ "$role_now" = "1" ] && ok "临时管理员提权成功（role=1）" || bad "提权失败（role=$role_now）"
+
+# 7.1 管理员详情页出现"重判"入口；匿名用户页面不出现（权限控制在后端，按钮只是展示）
+page=$(curl -s "$OJ/submission/$sid" -b "$COOKIE")
+if printf '%s' "$page" | grep -q 'id="rejudge-one"'; then
+    ok "管理员在提交详情页看到重判按钮"
+else
+    bad "管理员看不到重判按钮"
+fi
+if curl -s "$OJ/submission/$sid" | grep -q 'id="rejudge-one"'; then
+    bad "匿名用户也能看到重判按钮（应只展示给管理员）"
+else
+    ok "匿名用户详情页没有重判按钮"
+fi
+
+# 7.2 单条重判：慢提交（1.5s）判完后重置，重复点击应被拒绝
+rid=$(submit 1 slow.json | pick submission_id)
+for _ in $(seq 1 40); do
+    [ "$(sql "select state from submission where id=$rid")" = "done" ] && break
+    sleep 0.5
+done
+old_verdict=$(sql "select verdict from submission where id=$rid")
+r1=$(curl -s -X POST -d '' "$OJ/admin/rejudge/submission/$rid" -b "$COOKIE")
+if [ "$(printf '%s' "$r1" | pick status)" = "0" ] && [ "$(printf '%s' "$r1" | pick count)" = "1" ]; then
+    ok "单条重判已入队（原结论 $old_verdict）"
+else
+    bad "单条重判失败：$r1"
+fi
+state_now=$(sql "select state from submission where id=$rid")
+case "$state_now" in
+    pending|judging) ok "重判后状态回到队列（$state_now）" ;;
+    *) bad "重判后状态不对：$state_now" ;;
+esac
+r2=$(curl -s -X POST -d '' "$OJ/admin/rejudge/submission/$rid" -b "$COOKIE")
+r2_reason=$(printf '%s' "$r2" | pick reason)
+if [ "$(printf '%s' "$r2" | pick status)" = "400" ] && printf '%s' "$r2_reason" | grep -q "队列中\|正在判题"; then
+    ok "重复点击被拒绝（幂等）：$r2_reason"
+else
+    bad "重复点击没有被拒绝：$r2"
+fi
+rid_verdict=""
+for _ in $(seq 1 40); do
+    rid_verdict=$(sql "select concat(state,'|',verdict) from submission where id=$rid")
+    [ "${rid_verdict%%|*}" = "done" ] && break
+    sleep 0.5
+done
+[ "$rid_verdict" = "done|$old_verdict" ] && ok "重判后重新判完且结论与原来一致（$rid_verdict）" \
+    || bad "重判后结论不对：期望 done|$old_verdict，实际 $rid_verdict"
+
+# 7.3 审计：admin_log 记录 rejudge + 原结论
+audit=$(sql "select count(*) from admin_log where action='rejudge' and target='submission:$rid'")
+[ "$audit" -ge 1 ] && ok "审计日志记录了单条重判（$audit 条）" || bad "审计日志没有单条重判记录"
+audit_detail=$(sql "select detail from admin_log where action='rejudge' and target='submission:$rid' order by id desc limit 1")
+printf '%s' "$audit_detail" | grep -q "原结论" && ok "审计 detail 带原结论（$audit_detail）" \
+    || bad "审计 detail 没带原结论：$audit_detail"
+
+# 7.4 无 cookie 调管理接口应 401（不能靠隐藏按钮当权限）
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '' "$OJ/admin/rejudge/submission/$rid")
+[ "$code" = "401" ] && ok "无登录调用重判接口返回 401" || bad "无登录调用返回 $code（期望 401）"
+
+# 7.5 按题批量重判：本题已判完的记录全部回队列
+id_b1=$(submit 1 ac.json | pick submission_id)
+id_b2=$(submit 1 ac.json | pick submission_id)
+for _ in $(seq 1 40); do
+    st_b=$(sql "select count(*) from submission where id in ($id_b1,$id_b2) and state='done'")
+    [ "$st_b" = "2" ] && break
+    sleep 0.5
+done
+rb=$(curl -s -X POST -d '' "$OJ/admin/rejudge/problem/1" -b "$COOKIE")
+rb_count=$(printf '%s' "$rb" | pick count)
+if [ "$(printf '%s' "$rb" | pick status)" = "0" ] && [ "${rb_count:-0}" -ge 2 ]; then
+    ok "按题批量重判已入队（count=$rb_count）$(printf '%s' "$rb" | pick detail)"
+else
+    bad "按题批量重判失败：$rb"
+fi
+q1_pending=$(sql "select count(*) from submission where question_number='1' and state in ('pending','judging')")
+[ "${q1_pending:-0}" -ge 2 ] && ok "第 1 题有 $q1_pending 条排在队列里" \
+    || bad "第 1 题队列里只有 ${q1_pending:-0} 条"
+for _ in $(seq 1 160); do
+    left=$(sql "select count(*) from submission where question_number='1' and state in ('pending','judging')")
+    [ "${left:-0}" = "0" ] && break
+    sleep 0.5
+done
+vb=$(sql "select group_concat(verdict order by id) from submission where id in ($id_b1,$id_b2) and state='done'")
+[ "$vb" = "AC,AC" ] && ok "批量重判后两条 AC 重新判完（整题队列已清空）" || bad "批量重判后结论不对：$vb"
+
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"
 if [ "$FAIL" -eq 0 ]; then
