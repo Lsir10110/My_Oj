@@ -218,6 +218,29 @@ mysql -uoj -poj123456 -D l_oj -e "UPDATE user SET role=1 WHERE username='你的�
 
 重新登录后，导航栏会出现「管理」入口。
 
+正式上线前先清理测试数据（见下一节），再用正常注册流程创建正式管理员，最后按上面 SQL 提权。
+
+### 6. 清理测试数据（上线前）
+
+测试与回归会在库里留下 `verify01`、`regress01`、`admin01` 及其提交/帖子/审计日志。上线前执行：
+
+```bash
+cd OnlineJudge
+tools/cleanup_test_data.sh            # 默认 dry-run：只列清单，不动库
+tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再在单事务里删除
+```
+
+- 默认目标账号：`verify01 regress01 admin01`；清理其他测试账号用 `--user 用户名`（可重复）。
+- 只按"明确列出的用户名"删除，不按角色/邮箱后缀猜；不碰题目、板块、站点配置与真实用户。
+- 备份位置 `tools/cleanup_backups/`（权限 600、已 gitignore）；回滚：
+
+  ```bash
+  mysql -uoj -poj123456 -D l_oj < tools/cleanup_backups/l_oj_cleanup_<时间>.sql
+  ```
+
+- 脚本可重复执行，结束时自动校验目标数据为 0。回归 runner 结束时会用本工具清理它自建的
+  `regress01`/`admin01`，不会动其它账号。
+
 ## 配置参考
 
 | 配置 | 位置 | 说明 |
@@ -329,6 +352,8 @@ sudo ./test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（�
 
 日志默认写到 `/tmp/oj_regression_<时间戳>/`，每个脚本一份 `.log`；退出码 0 表示全部通过。
 邮件后端由 `OJ_MAIL_BACKEND=log` 环境变量切换（优先级高于 `conf/mail.conf`），不改动生产配置。
+runner 结束时会调用 `tools/cleanup_test_data.sh` 删除它自建的 `regress01`/`admin01` 及其测试数据，
+正式账号与其它数据不受影响。
 
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
@@ -353,11 +378,11 @@ cd OnlineJudge
 ./test/offline_regression.sh
 ```
 
-扩容自检（需同步模式，异步是单 worker、看不到分流）：
+扩容自检（需同步模式与 root；使用 conf 里已配置的 ≥2 台常驻实例，会停/起最后一台验证探活摘除与自动恢复）：
 
 ```bash
 cd oj_server && OJ_ASYNC_JUDGE=0 ./oj_server &
-cd .. && ./test/scale_check.sh     # 起临时 8082 → 分流 → 杀进程 → 自动恢复 → 清理
+cd .. && sudo ./test/scale_check.sh
 ```
 
 题库维护工具：

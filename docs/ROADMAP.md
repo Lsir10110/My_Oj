@@ -69,7 +69,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M0 → M1 → M2（最小集）→ 上线 → M3/M4 按需**。
-M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-3 → M1-4 → M1-5 → M1-6 推进，M1-3/M1-4 是上线硬门槛。
+M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛。
 
 ## 4. 任务详情
 
@@ -162,7 +162,31 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **目标**：清除测试账号/测试提交/测试帖，正式管理员可登录，`user_identity` 回填完成。
 - **改动**：`OnlineJudge/tools/cleanup_test_data.sh`（默认 dry-run，列出将删除的行；确认后才执行；执行前自动备份）；删除/禁用 `verify01` 等测试账号；创建正式管理员（走正常注册 + 邮箱验证 + 提权流程）；`docs/forum-design.md` §17 的存量账号回填要求在正式数据上复核。
 - **边界**：只清理明确列出的测试标识；不删任何真实用户；脚本可重复执行；`admin_regression`/回归临时账号由测试脚本自建自清，不依赖线上账号。
-- **提交拆分**：M1-4 单 commit（≤150 行）。
+- **提交拆分**：M1-4 单 commit（清理脚本约 150 行 + runner 兜底 + 回归脚本适配 + README/ROADMAP）。
+- **实现（2026-12-07）**：
+  - `OnlineJudge/tools/cleanup_test_data.sh`：默认 dry-run；`--apply` 前 `mysqldump --single-transaction`
+    整库备份到 `tools/cleanup_backups/`（600、已 gitignore）；单事务删除目标账号的提交/主题/回复/点赞/举报/
+    邮件令牌/审计日志与身份，再删账号；结束校验残留为 0；可重复执行。
+  - 实际清理：`verify01/regress01/admin01` 3 个账号、331 条提交、4 个主题、1 个点赞、189 条审计、4 条邮件令牌；
+    备份 `l_oj_cleanup_20261207-150906.sql`（860K）；清理后题目 140、板块 3 保持不变。
+  - 正式管理员 `admin`（邮箱 392460746@qq.com）走正常流程创建：`/register/send-code` → `/register`（6 位邮箱码）
+    → 登录 → SQL `role=1`；24 位随机非默认口令，管理端 200，三台判题机在线；初始口令仅交付给用户，不落盘、不入库。
+  - `run_regression.sh` 结束调用清理工具（root 运行时降权到 `lsir`），删除回归自建 `regress01`/`admin01`
+    及其数据，避免污染正式库。
+  - `docs/forum-design.md` §17 复核：当前为重建后的干净库（清理前仅 3 个测试账号），无"无邮箱身份"的遗留
+    账号，无需回填；§17 保留历史参考。
+  - 干净库复核暴露并修复 3 处测试脚本假设（2026-12-07）：
+    - `judge_regression.sh` 分页断言原假设第 2 页固定 20 条；总数 21~39 时第 2 页只有 `total-20` 条，
+      改为 `min(20, total_rows-20)`；
+    - `forum_regression.sh` 预置帖硬编码 `author_id=1`（verify01 已清理后变孤儿），改为动态取
+      `regress01`/管理员/任意用户 id；预置帖标题是断言的一部分、不能加 TAG 前缀，改用正文标记
+      `__fixture_forum` 供 `cleanup` 精确删除，测试临时帖作者同步动态化；
+    - `scale_check.sh` 并发提交非 AC 时只计数、没有诊断信息；失败时打印该提交的
+      `id/verdict/status/reason/stdout`，便于区分真判错与环境抖动。
+  - 修复后全量回归（`sudo ./test/run_regression.sh --with-offline`，日志
+    `/tmp/oj_regression_20261207-153952/`）：**judge 79、scale 12、judge_offline 80、offline 12、
+    async 22、admin 158、forum 154、email 34、account 44，失败 0、跳过 0、退出码 0**；结束后三台
+    判题机 active、conf 恢复三行、库中仅正式 `admin`（1 条历史验证码令牌），无回归残留。
 - **回归**：清理后首页/题目/提交/论坛数据符合预期；管理员登录并可操作；全量回归使用临时账号通过。
 - **验收**：正式管理员非默认口令；测试数据为 0；备份可回滚清理动作。
 
@@ -317,3 +341,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M0-4a 测试脚本适配 | 本次 | 两次全量 `--with-offline` EXIT=0、0 失败 | cookie 隔离/论坛种子/离线 IP/邮件后端/`Finish` 签名 |
 | 2026-12-07 | M0-4b 回归编排 + 文档 | 本次 | 同上 | `run_regression.sh` 443 行；README/ROADMAP 更新 |
 | 2026-12-07 | M0-6 判题机扩容（3 台） | 本次 | 全量 `--with-offline` EXIT=0、0 失败；scale 12/0 | 8082/8083 常驻；conf 3 行；temp 文件名加 pid |
+| 2026-12-07 | M1-4 测试数据清理 + 管理员交接 | 本次 | 清理后全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；修复 clean-DB 暴露的 3 处测试假设 | 测试数据 0；正式管理员 `admin`；备份可回滚 |

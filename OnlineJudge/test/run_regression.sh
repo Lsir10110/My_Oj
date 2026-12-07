@@ -461,6 +461,24 @@ echo "   配置文件校验：$(sha256sum "$OJ_DIR/conf/service_machine.conf" | 
 # 测试遗留兜底：queue_model 自己的 TESTQ 临时行
 mysql -uoj -poj123456 -D l_oj -e "DELETE FROM submission WHERE question_number='TESTQ'" >/dev/null 2>&1 || true
 
+# M1-4：本 runner 自建的临时账号（judge/async 的 regress01、admin/forum/scale 的 admin01）
+# 以及它们产生的提交/帖子/审计/令牌，跑完统一清理，避免测试数据污染正式库。
+# 只传明确的两个账号；verify01 等其它账号不属于 runner 创建，不在自动清理范围。
+if [ -x "$ROOT/tools/cleanup_test_data.sh" ]; then
+    # root 跑 runner 时降权到 lsir 执行：备份目录/文件保持由站点用户持有，后续手工维护不需要 sudo。
+    if [ "$(id -u)" -eq 0 ]; then
+        runuser -u lsir -- bash "$ROOT/tools/cleanup_test_data.sh" --apply --quiet \
+            --user regress01 --user admin01 >"$LOGDIR/cleanup.log" 2>&1 \
+            || echo "   [WARN] 回归临时账号清理失败，见 $LOGDIR/cleanup.log"
+    else
+        bash "$ROOT/tools/cleanup_test_data.sh" --apply --quiet \
+            --user regress01 --user admin01 >"$LOGDIR/cleanup.log" 2>&1 \
+            || echo "   [WARN] 回归临时账号清理失败，见 $LOGDIR/cleanup.log"
+    fi
+else
+    echo "   [WARN] 缺少 tools/cleanup_test_data.sh，回归临时账号未清理"
+fi
+
 # ---------- 汇总 ----------
 echo
 echo "================ 回归汇总 ================"

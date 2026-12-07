@@ -269,7 +269,9 @@ if [ "$total_rows" -gt 20 ]; then
     page2=$(curl -s -m 10 "$OJ/submissions?p=2")
     if echo "$page2" | grep -q '第 2 / '; then ok "第 2 页可访问"; else bad "翻到第 2 页失败"; fi
     rows2=$(echo "$page2" | grep -c 'class="idlink"')
-    if [ "$rows2" -eq 20 ]; then ok "第 2 页也是 20 条"; else bad "第 2 页行数应为 20，实际 ${rows2}"; fi
+    expect2=$((total_rows - 20))
+    [ "$expect2" -gt 20 ] && expect2=20
+    if [ "$rows2" -eq "$expect2" ]; then ok "第 2 页也是 ${expect2} 条"; else bad "第 2 页行数应为 ${expect2}，实际 ${rows2}"; fi
 else
     ok "提交不足 20 条，跳过分页断言"
 fi

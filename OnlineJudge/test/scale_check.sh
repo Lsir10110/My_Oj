@@ -168,7 +168,18 @@ wait
 ac=0; other=0
 for i in $(seq 1 $((N * 2))); do
     r=$(cat "$TMPD/s$i.out" 2>/dev/null)
-    [ "${r%% *}" = "AC" ] && ac=$((ac + 1)) || other=$((other + 1))
+    if [ "${r%% *}" = "AC" ]; then
+        ac=$((ac + 1))
+    else
+        other=$((other + 1))
+        echo "     第 $i 个并发提交非 AC："
+        python3 - "$TMPD/s$i.json" <<'PYEOF' 2>/dev/null || true
+import json, sys
+d = json.load(open(sys.argv[1]))
+keep = ["id", "verdict", "status", "reason", "stdout", "time", "memory"]
+print("     " + json.dumps({k: d.get(k) for k in keep if k in d}, ensure_ascii=False))
+PYEOF
+    fi
 done
 [ "$ac" = "$((N * 2))" ] && ok "$((N * 2)) 个并发提交全部 AC" || bad "并发提交 AC=$ac/$((N * 2))，其他 $other"
 used=0

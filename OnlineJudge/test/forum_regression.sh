@@ -10,7 +10,8 @@
 #   5. 导航：公开页面都有"论坛"入口，题目页有"讨论区"
 #
 # 用法：./test/forum_regression.sh
-# 前置：oj_server 监听 8080；mysql 可用（脚本用 SQL 造/清测试帖子）
+# 前置：oj_server 监听 8080；mysql 可用；库中至少有一个账号（
+#       优先用 judge 回归建的 regress01，干净库先跑 judge_regression.sh）
 # ============================================================
 set -u
 
@@ -34,6 +35,11 @@ login() {
 }
 
 cleanup() {
+    # 预置帖（标题是断言的一部分、没有 TAG 前缀，用正文标记精确删除）
+    sql "DELETE FROM forum_report WHERE (target_type=1 AND target_id IN (SELECT id FROM forum_post WHERE body LIKE '%${FIXTURE_MARK:-__fixture_forum}%')) OR (target_type=2 AND target_id IN (SELECT id FROM forum_reply WHERE post_id IN (SELECT id FROM forum_post WHERE body LIKE '%${FIXTURE_MARK:-__fixture_forum}%')));" >/dev/null 2>&1
+    sql "DELETE FROM forum_like WHERE target_type=1 AND target_id IN (SELECT id FROM forum_post WHERE body LIKE '%${FIXTURE_MARK:-__fixture_forum}%');" >/dev/null 2>&1
+    sql "DELETE FROM forum_reply WHERE post_id IN (SELECT id FROM forum_post WHERE body LIKE '%${FIXTURE_MARK:-__fixture_forum}%');" >/dev/null 2>&1
+    sql "DELETE FROM forum_post WHERE body LIKE '%${FIXTURE_MARK:-__fixture_forum}%';" >/dev/null 2>&1
     sql "DELETE FROM forum_report WHERE reporter_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%');" >/dev/null 2>&1
     sql "DELETE FROM forum_report WHERE (target_type=1 AND target_id IN (SELECT id FROM forum_post WHERE title LIKE '${TAG}%')) OR (target_type=2 AND target_id IN (SELECT id FROM forum_reply WHERE post_id IN (SELECT id FROM forum_post WHERE title LIKE '${TAG}%')));" >/dev/null 2>&1
     sql "DELETE FROM forum_like WHERE user_id IN (SELECT id FROM user WHERE username LIKE '${TAG}%');" >/dev/null 2>&1
@@ -45,26 +51,36 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 预置帖需要一个真实存在的作者（作者名会 JOIN 出来，作者被删后帖子会成为孤儿）。
+# 优先用 judge 回归创建的 regress01，其次任意管理员、任意用户；干净到连账号都没有时无法造，直接停。
+AUTHOR_ID="$(sql "SELECT COALESCE((SELECT id FROM user WHERE username='regress01' LIMIT 1),(SELECT id FROM user WHERE role=1 ORDER BY id LIMIT 1),(SELECT id FROM user ORDER BY id LIMIT 1));")"
+if [ -z "$AUTHOR_ID" ]; then
+    echo "  [STOP] 需要至少一个账号作为预置帖作者（请先跑 judge_regression.sh 创建 regress01）"
+    exit 1
+fi
+FIXTURE_MARK="__fixture_forum"
+
 # 论坛 F1 回归原本依赖开发库里手工造的数据；这里显式、幂等地补上，
 # 保证干净库/重复跑也能稳定通过（只在缺失时插入，不会覆盖已有帖子）。
+# 预置帖标题是断言的一部分、不能加 TAG 前缀，因此用正文标记 FIXTURE_MARK 供 cleanup 精确清理。
 echo "== 0. 预置数据（幂等） =="
 # 详情页锚点 + help 版帖子 + 最热排序（2 回复 1 赞）；固定 id=2 与 /forum/p/2 对齐
 sql "INSERT INTO forum_post(id,board_id,question_number,kind,title,body,author_id,status,reply_count,like_count,last_active_time)
-     SELECT 2,2,'',0,'数组越界为什么有时不报错','数组越界为什么有时不报错？本地正常但提交 WA，这里是预置正文。',1,0,2,1,NOW()
+     SELECT 2,2,'',0,'数组越界为什么有时不报错','数组越界为什么有时不报错？本地正常但提交 WA，这里是预置正文。${FIXTURE_MARK}',${AUTHOR_ID},0,2,1,NOW()
      WHERE NOT EXISTS (SELECT 1 FROM forum_post WHERE id=2);" >/dev/null
 sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id,status,reply_count,like_count,last_active_time)
-     SELECT 2,'',0,'数组越界为什么有时不报错','数组越界为什么有时不报错？本地正常但提交 WA，这里是预置正文。',1,0,2,1,NOW()
+     SELECT 2,'',0,'数组越界为什么有时不报错','数组越界为什么有时不报错？本地正常但提交 WA，这里是预置正文。${FIXTURE_MARK}',${AUTHOR_ID},0,2,1,NOW()
      WHERE NOT EXISTS (SELECT 1 FROM forum_post WHERE title='数组越界为什么有时不报错' AND board_id=2);" >/dev/null
-# 老库/上次跑残留的预置帖可能是旧正文：补齐搜索正文用例需要的 WA 字样
-sql "UPDATE forum_post SET body='数组越界为什么有时不报错？本地正常但提交 WA，这里是预置正文。'
-     WHERE title='数组越界为什么有时不报错' AND body NOT LIKE '%WA%';" >/dev/null
+# 老库/上次跑残留的预置帖可能是旧正文：补齐搜索正文用例需要的 WA 字样并打上标记
+sql "UPDATE forum_post SET body='数组越界为什么有时不报错？本地正常但提交 WA，这里是预置正文。${FIXTURE_MARK}'
+     WHERE title='数组越界为什么有时不报错' AND body NOT LIKE '%${FIXTURE_MARK}%';" >/dev/null
 # 题目 #13 的题解帖锚点（只看题解 / 筛选）
 sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id,status,last_active_time)
-     SELECT 0,'13',1,'第 13 题的滑动窗口写法','滑动窗口示例题解正文。',1,0,NOW()
+     SELECT 0,'13',1,'第 13 题的滑动窗口写法','滑动窗口示例题解正文。${FIXTURE_MARK}',${AUTHOR_ID},0,NOW()
      WHERE NOT EXISTS (SELECT 1 FROM forum_post WHERE board_id=0 AND question_number='13' AND kind=1);" >/dev/null
 # 闲聊版 1 条底帖：分页用例再动态插入 21 条
 sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id,status,last_active_time)
-     SELECT 3,'',0,'闲聊预置帖','闲聊占位。',1,0,NOW()
+     SELECT 3,'',0,'闲聊预置帖','闲聊占位。${FIXTURE_MARK}',${AUTHOR_ID},0,NOW()
      WHERE NOT EXISTS (SELECT 1 FROM forum_post WHERE board_id=3 AND title='闲聊预置帖');" >/dev/null
 
 echo "== 1. 页面与 404 =="
@@ -92,7 +108,7 @@ grep -q "这道题还没有讨论" /tmp/forum_body.html && ok "无帖子题目�
 sol_base=$(sql "SELECT COUNT(*) FROM forum_post WHERE board_id=0 AND question_number='13' AND kind=1 AND status=0;")
 all_base=$(sql "SELECT COUNT(*) FROM forum_post WHERE board_id=0 AND question_number='13' AND status=0;")
 sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id)
-     VALUES(0,'13',0,'${TAG} 讨论帖','这是**讨论**正文',1);" >/dev/null
+     VALUES(0,'13',0,'${TAG} 讨论帖','这是**讨论**正文',${AUTHOR_ID});" >/dev/null
 get "/forum/q/13" >/dev/null
 n=$(grep -c 'class="post-row"' /tmp/forum_body.html)
 [ "$n" = "$((all_base + 1))" ] && ok "题目 #13 全部主题 = $n" || bad "题目 #13 全部主题 = $n（期望 $((all_base + 1))）"
@@ -110,7 +126,7 @@ chat_base=$(sql "SELECT COUNT(*) FROM forum_post WHERE board_id=(SELECT id FROM 
 values=""
 sep=""
 for i in $(seq 1 21); do
-    values="${values}${sep}(@b,'','${TAG} 分页 ${i}','分页测试正文',1,NOW())"
+    values="${values}${sep}(@b,'','${TAG} 分页 ${i}','分页测试正文',${AUTHOR_ID},NOW())"
     sep=","
 done
 sql "SET @b=(SELECT id FROM forum_board WHERE slug='chat');
@@ -131,7 +147,7 @@ grep -q 'class="pg-input"[^>]*value="1"' /tmp/forum_body.html && ok "页码 0 �
 
 echo "== 4. 转义 =="
 sql "INSERT INTO forum_post(board_id,question_number,kind,title,body,author_id)
-     VALUES(0,'',0,'${TAG} <script>alert(1)</script>','<script>alert(2)</script> **加粗**',1);" >/dev/null
+     VALUES(0,'',0,'${TAG} <script>alert(1)</script>','<script>alert(2)</script> **加粗**',${AUTHOR_ID});" >/dev/null
 pid=$(sql "SELECT id FROM forum_post WHERE title LIKE '${TAG}%' AND title LIKE '%script%' LIMIT 1;")
 get "/forum/p/$pid" >/dev/null
 if grep -q '<script>alert' /tmp/forum_body.html; then
