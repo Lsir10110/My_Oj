@@ -23,7 +23,7 @@ set -u -o pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OJ_DIR="$ROOT/oj_server"
-CS_DIR="$ROOT/compile_server"
+CS_DIR="$(cd "$ROOT/.." && pwd)/apps/compile_server"
 BASE="http://127.0.0.1:8080"
 # 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
 . "$ROOT/test/db_env.sh"

@@ -7,7 +7,7 @@
 运行沙箱、离线回归测试与 systemd 部署方案。
 
 - **调度层**：`oj_server/` —— 题库、用户、提交、管理端、负载均衡、异步队列
-- **执行层**：`compile_server/` —— 编译用户代码、在受限子进程中运行、回传结果
+- **执行层**：`apps/compile_server/` —— 编译用户代码、在受限子进程中运行、回传结果
 - **公共层**：`libs/common/` —— 日志、工具、PBKDF2、JWT、判题机口令；`libs/vendor/httplib.h` —— header-only HTTP 库
 
 ## 功能概览
@@ -65,7 +65,7 @@ MyOnlineJudge/
 ├── libs/
 │   ├── common/                  公共模块（Log / Util / Crypto / Jwt / JudgeToken）
 │   └── vendor/httplib.h         header-only HTTP 库
-├── OnlineJudge/
+├── apps/
 │   ├── compile_server/          编译运行服务
 │   │   ├── compile_server.cc    HTTP 入口
 │   │   ├── compile.hpp          编译
@@ -73,6 +73,7 @@ MyOnlineJudge/
 │   │   ├── compile_run.hpp      编排与结果 JSON
 │   │   ├── sandbox.hpp          Landlock + seccomp 封装
 │   │   └── conf/judge_token     判题机共享口令
+├── OnlineJudge/
 │   ├── oj_server/               调度服务
 │   │   ├── oj_server.cc         路由入口
 │   │   ├── oj_control.hpp       判题编排 / 负载均衡 / 异步 worker
@@ -101,7 +102,6 @@ MyOnlineJudge/
 │   ├── test/                    回归脚本与数据层单测
 │   ├── tools/gen_bank/          题库生成与校验工具
 │   └── FRONTEND_STYLE.md        前端设计约定
-└── third_path/                  第三方源码（ctemplate、httplib 参考副本）
 ```
 
 ## 依赖
@@ -148,8 +148,8 @@ done
 ### 2. 编译
 
 ```bash
-cd OnlineJudge/compile_server && make
-cd ../oj_server && make
+cd apps/compile_server && make
+cd ../../OnlineJudge/oj_server && make
 ```
 
 > `oj_server/Makefile` 只把 `oj_server.cc` 当源文件，改了任意 `.hpp` 必须 `make clean && make`，
@@ -170,7 +170,7 @@ cd ../oj_server && make
    单机试跑时只保留 `127.0.0.1: 8081` 一行即可；默认三行对应「部署 / 多判题机」里的 8081/8082/8083。
 
 2. **判题机口令**（多机部署必配）：把同一个随机串分别写入
-   `compile_server/conf/judge_token` 与 `oj_server/conf/judge_token`，权限 `600`/`640`。
+   `apps/compile_server/conf/judge_token` 与 `oj_server/conf/judge_token`，权限 `600`/`640`。
    两边都为空时表示单机开发模式、不校验口令。
 
 3. **发信**（注册与找回密码需要）：复制模板并填写 SMTP 参数：
@@ -225,10 +225,10 @@ cd ../oj_server && make
 
 ```bash
 # 判题机（端口作为参数；多台常驻建议用 systemd 实例，见「部署 / 多判题机」）
-cd OnlineJudge/compile_server && ./compile_server 8081
+cd apps/compile_server && ./compile_server 8081
 
 # 调度服务（监听 8080）
-cd ../oj_server && ./oj_server
+cd ../../OnlineJudge/oj_server && ./oj_server
 ```
 
 多机部署时 `oj_server` 启动前要确保 conf 里的每台判题机都已监听，否则会被当作故障机。
@@ -379,14 +379,14 @@ curl -s -b admin.cookie http://127.0.0.1:8080/admin/machines
 `0.0.0.0`（或设置环境变量 `OJ_LISTEN_ADDR=0.0.0.0`），并只允许调度层主机访问该端口：
 
 ```ini
-ExecStart=/home/lsir/my-oj/OnlineJudge/compile_server/compile_server 8081 0.0.0.0
+ExecStart=/home/lsir/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 ```
 
 ### 安全加固（M1-5b）
 
 - **服务沙箱**：`oj_server.service` 带 `NoNewPrivileges`、`ProtectSystem=strict`、`ProtectHome=read-only`、
   `PrivateTmp`、`PrivateDevices`、`RestrictAddressFamilies`，只把 `oj_server/questions/` 加进
-  `ReadWritePaths`（题目暂存/下线归档需要）；`compile_server*` 单元同样加固，只有 `compile_server/temp/` 可写。
+  `ReadWritePaths`（题目暂存/下线归档需要）；`compile_server*` 单元同样加固，只有 `apps/compile_server/temp/` 可写。
 - **监听收敛**：判题机默认只监听 `127.0.0.1`；跨机部署才显式放开 `0.0.0.0`，并限制来源为调度层主机。
   可用 `ss -ltnp | grep -E '8080|808[123]'` 核对。
 - **防火墙**：仓库不自动开启防火墙（避免锁死 SSH）。在主机上按需执行：

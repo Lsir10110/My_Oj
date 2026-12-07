@@ -40,10 +40,11 @@ LOCAL_SETUP.md
 .setup/
 
 # 判题机运行期临时目录（用户程序编译/运行产物）
-OnlineJudge/compile_server/temp/
+apps/compile_server/conf/judge_token
+apps/compile_server/temp/
 
 # 编译产物：由源码构建，部署时重新编译，不跟踪二进制
-OnlineJudge/compile_server/compile_server
+apps/compile_server/compile_server
 OnlineJudge/oj_server/oj_server
 
 # 第三方依赖压缩包：源码已在 third_path/ 下，归档不进版本库

@@ -10,8 +10,8 @@ Type=simple
 User=ojrun
 Group=ojrun
 
-WorkingDirectory=/home/lsir/my-oj/OnlineJudge/compile_server
-ExecStart=/home/lsir/my-oj/OnlineJudge/compile_server/compile_server 8081
+WorkingDirectory=/home/lsir/my-oj/apps/compile_server
+ExecStart=/home/lsir/my-oj/apps/compile_server/compile_server 8081
 Restart=on-failure
 RestartSec=2
 
@@ -20,7 +20,7 @@ RestartSec=2
 NoNewPrivileges=yes
 # 整个文件系统只读，只放开 temp/ 给用户程序写临时文件
 ProtectSystem=strict
-ReadWritePaths=/home/lsir/my-oj/OnlineJudge/compile_server/temp
+ReadWritePaths=/home/lsir/my-oj/apps/compile_server/temp
 # /home 整体只读，仅 temp/ 可写
 ProtectHome=read-only
 # 私有 /tmp、私有设备、不建新特权

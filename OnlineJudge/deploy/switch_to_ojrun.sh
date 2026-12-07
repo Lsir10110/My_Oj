@@ -12,7 +12,7 @@ set -euo pipefail
 
 RUN_USER="${OJ_RUN_USER:-ojrun}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-CS="$REPO/compile_server"
+CS="$(cd "$REPO/.." && pwd)/apps/compile_server"
 
 if ! id "$RUN_USER" >/dev/null 2>&1; then
     echo "用户 $RUN_USER 不存在，先建：useradd -r -s /sbin/nologin $RUN_USER"

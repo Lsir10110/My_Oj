@@ -21,12 +21,13 @@
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
+REPO_ABS="$(pwd)"
 
 OJ="http://127.0.0.1:8080"
 # 默认打本机的 8081；排查/灰度时可以指到别的实例（例如临时起的 8099：OJ_RUNNER=http://127.0.0.1:8099）
 RUNNER="${OJ_RUNNER:-http://127.0.0.1:8081}"
 # 判题机共享口令（S10d）：脚本直连 8081 的请求都要带上，值取自 compile_server 的本地配置
-TOKEN="$(cat "$(cd "$(dirname "$0")/.." && pwd)/compile_server/conf/judge_token" 2>/dev/null || true)"
+TOKEN="$(cat "$(cd "$(dirname "$0")/../.." && pwd)/apps/compile_server/conf/judge_token" 2>/dev/null || true)"
 # 判题机的启动命令（--offline 分支恢复环境时用），生产上可覆盖成 systemctl 形式
 OJ_START_CMD="${OJ_START_CMD:-}"
 [ -z "$TOKEN" ] && TOKEN="${OJ_JUDGE_TOKEN:-}"
@@ -488,12 +489,12 @@ if [ "${1:-}" = "--offline" ]; then
     #   OJ_START_CMD="sudo systemctl restart compile_server"
     # 即可。默认值保持单机开发的用法不变。
     if [ -n "$OJ_START_CMD" ]; then
-        ( cd compile_server && eval "$OJ_START_CMD" ) </dev/null >>/tmp/compile_server.log 2>&1
+        ( cd "$REPO_ABS/apps/compile_server" && eval "$OJ_START_CMD" ) </dev/null >>/tmp/compile_server.log 2>&1
     else
-        cd compile_server
+        cd "$REPO_ABS/apps/compile_server"
         setsid ./compile_server 8081 </dev/null >/tmp/compile_server.log 2>&1 &
         disown
-        cd ..
+        cd "$REPO_ABS"
     fi
     # 等 8081 真的开始 accept 再恢复：只 sleep 固定秒数会遇到"机器被标记在线但其实还没监听"
     for _ in $(seq 1 40); do
@@ -708,8 +709,7 @@ fi
 
 # ---------- 14. 运行沙箱（S10c） ----------
 echo "== 14. 运行沙箱 =="
-REPO_ABS="$(cd "$(dirname "$0")/.." && pwd)"
-CS_DIR="$REPO_ABS/compile_server"
+CS_DIR="$(cd "$REPO_ABS/.." && pwd)/apps/compile_server"
 TEMP_ABS="$CS_DIR/temp"
 sandbox_post() {
     curl -s -m 20 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \

@@ -10,14 +10,14 @@ Type=simple
 User=ojrun
 Group=ojrun
 
-WorkingDirectory=/home/lsir/my-oj/OnlineJudge/compile_server
-ExecStart=/home/lsir/my-oj/OnlineJudge/compile_server/compile_server %i
+WorkingDirectory=/home/lsir/my-oj/apps/compile_server
+ExecStart=/home/lsir/my-oj/apps/compile_server/compile_server %i
 Restart=on-failure
 RestartSec=2
 
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/home/lsir/my-oj/OnlineJudge/compile_server/temp
+ReadWritePaths=/home/lsir/my-oj/apps/compile_server/temp
 # /home 整体只读，仅 temp/ 可写
 ProtectHome=read-only
 PrivateTmp=yes

@@ -151,7 +151,7 @@ cat >"$WORK/conf/SECRETS-REDACTED.txt" <<'EOF'
 - oj_server/conf/mail.conf        SMTP 账号与授权码
 - oj_server/conf/jwt.conf         JWT 签名 secret
 - oj_server/conf/judge_token      判题机共享口令
-- compile_server/conf/judge_token 判题机共享口令
+- apps/compile_server/conf/judge_token 判题机共享口令
 
 整机重建时：
 1. 用密码管理器中的值恢复上述文件（mail.conf / jwt.conf / judge_token，权限 600）；

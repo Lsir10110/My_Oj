@@ -21,8 +21,8 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                          "compile_server", "conf", "judge_token")
+TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                          "apps", "compile_server", "conf", "judge_token")
 
 
 def read_token():

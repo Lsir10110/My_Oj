@@ -7,7 +7,7 @@
 #include <unistd.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
-#include "../compile_server/sandbox.hpp"
+#include "../../apps/compile_server/sandbox.hpp"
 
 int main()
 {

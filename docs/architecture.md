@@ -8,7 +8,7 @@
 | 进程 | 默认端口 | 职责 | 启动方式 |
 | --- | --- | --- | --- |
 | `oj_server` | 8080（固定） | 页面、业务接口、数据库、异步队列、调度 | `cd OnlineJudge/oj_server && ./oj_server` |
-| `compile_server` | 参数指定（示例 8081/8082） | 编译与沙箱运行，不访问数据库 | `cd OnlineJudge/compile_server && ./compile_server 8081` |
+| `compile_server` | 参数指定（示例 8081/8082） | 编译与沙箱运行，不访问数据库 | `cd apps/compile_server && ./compile_server 8081` |
 | MySQL | 3306 | 用户、提交、题目元数据、审计、验证码 | 系统服务 |
 
 一次部署可以有多台 `compile_server`。`oj_server` 通过 `conf/service_machine.conf` 感知它们，
