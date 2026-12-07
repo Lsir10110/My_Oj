@@ -1,6 +1,6 @@
 [Unit]
 Description=OnlineJudge compile_server (判题机，端口 %i)
-Documentation=file:///home/lsir/MyOnlineJudge/OnlineJudge/DEVLOG.md
+Documentation=file:///home/lsir/my-oj/OnlineJudge/README.md
 After=network.target
 
 [Service]
@@ -10,14 +10,14 @@ Type=simple
 User=ojrun
 Group=ojrun
 
-WorkingDirectory=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server
-ExecStart=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server/compile_server %i
+WorkingDirectory=/home/lsir/my-oj/OnlineJudge/compile_server
+ExecStart=/home/lsir/my-oj/OnlineJudge/compile_server/compile_server %i
 Restart=on-failure
 RestartSec=2
 
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/home/lsir/MyOnlineJudge/OnlineJudge/compile_server/temp
+ReadWritePaths=/home/lsir/my-oj/OnlineJudge/compile_server/temp
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

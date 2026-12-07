@@ -158,7 +158,13 @@ cd ../oj_server && make
 
    ```
    127.0.0.1: 8081
+   127.0.0.1: 8082
+   127.0.0.1: 8083
    ```
+
+   文件属主保持运行 `oj_server` 的用户（本机 `lsir`）、权限 `644`。**`oj_server` 只在启动时加载一次该文件**：
+   增删判题机后必须 `sudo systemctl restart oj_server`，否则 `/admin/machines` 里看不到变化。
+   单机试跑时只保留 `127.0.0.1: 8081` 一行即可；默认三行对应「部署 / 多判题机」里的 8081/8082/8083。
 
 2. **判题机口令**（多机部署必配）：把同一个随机串分别写入
    `compile_server/conf/judge_token` 与 `oj_server/conf/judge_token`，权限 `600`/`640`。
@@ -191,12 +197,14 @@ cd ../oj_server && make
 ### 4. 启动
 
 ```bash
-# 判题机（端口作为参数；多台就多开几个端口并写进 service_machine.conf）
+# 判题机（端口作为参数；多台常驻建议用 systemd 实例，见「部署 / 多判题机」）
 cd OnlineJudge/compile_server && ./compile_server 8081
 
 # 调度服务（监听 8080）
 cd ../oj_server && ./oj_server
 ```
+
+多机部署时 `oj_server` 启动前要确保 conf 里的每台判题机都已监听，否则会被当作故障机。
 
 打开 <http://127.0.0.1:8080> 即可使用。
 
@@ -274,15 +282,31 @@ sudo OnlineJudge/deploy/switch_to_ojrun.sh
 
 ### 多判题机
 
+以本机三台为例（8081 为 `compile_server.service`，8082/8083 用模板实例）：
+
 ```bash
+# 1) 安装多实例模板（首次）
 sudo cp OnlineJudge/deploy/compile_server@.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now compile_server@8082   # 实例名即端口
+
+# 2) 启动 8082/8083，并设为开机自启；实例名就是端口号
+sudo systemctl enable --now compile_server@8082 compile_server@8083
+
+# 3) 每台都要在 conf 里有一行；写完后必须重启调度层
+#    （service_machine.conf 只在 oj_server 启动时加载一次）
+sudo systemctl restart oj_server
+
+# 4) 确认调度层看到三台
+curl -s -b admin.cookie http://127.0.0.1:8080/admin/machines
 ```
 
-把新机器写进 `oj_server/conf/service_machine.conf` 后重启 `oj_server`。调度按"当前负载最少"选择机器，
-单台并发由 `OJ_MAX_CONCURRENT` 控制；机器故障会被摘除，恢复后由 5 秒一次的探活自动放回调度池。
-在线状态与队列积压可在 `/admin/machines`、`/admin/metrics` 查看。
+`service_machine.conf` 由运行 `oj_server` 的用户（本机 `lsir`）持有，权限 `644`；不要用 root 写入后
+留下不可读属主。调度按"当前负载最少"选择机器，单台并发由 `OJ_MAX_CONCURRENT` 控制；机器故障会被
+摘除，恢复后由 5 秒一次的探活自动放回调度池。在线状态与队列积压可在 `/admin/machines`、
+`/admin/metrics` 查看。
+
+扩容自检：`sudo ./test/scale_check.sh`（要求同步模式 `OJ_ASYNC_JUDGE=0`，会停/起最后一台实例验证
+探活摘除与自动恢复，结束后自动拉起）。
 
 ### 运行指标
 
@@ -314,6 +338,7 @@ sudo ./test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（�
 | `async_regression.sh` | 22 | 异步链路：入队、排队、回填、轮询、"判题中"页面 |
 | `admin_regression.sh` | 158 | 管理端：鉴权矩阵、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
+| `scale_check.sh` | 12 | 判题机扩容：conf 一致性、N×2 并发分摊、停一台探活摘除、重启自动回池；需要 root 与同步模式 |
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
 | `account_regression.sh` | 44 | 找回密码、改密、换绑邮箱：防枚举、冷却、重置、旧会话失效、改密换发 Cookie、新邮箱登录/旧邮箱失效；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
 | `forum_regression.sh` | 154 | 论坛：只读页面/空状态/筛选排序/分页夹取/XSS、写作门槛、发帖校验与 429、编辑/软删除、回复与计数、预览、点赞幂等、采纳权限与改选、我的主题/回复、搜索、举报校验与 409、管理端隐藏/恢复/置顶/精华/举报处理与审计 |

@@ -43,6 +43,8 @@ CONF_TOUCHED=0
 COMPILE_TOUCHED=0
 ORIG_OJ_ACTIVE=""
 ORIG_CS_ACTIVE=""
+ORIG_CS_UNITS=""
+MACHINE_ADDRS=()
 RESTORED=0
 SERVICE_MANAGED=0
 
@@ -82,6 +84,26 @@ wait_port_free() {
     return 1
 }
 
+# 启动运行前记录的所有 compile_server systemd 单元（8081 主单元 + 8082/8083 实例）
+start_all_compile_units() {
+    local u
+    for u in $ORIG_CS_UNITS; do
+        systemctl start "$u" 2>/dev/null || true
+    done
+}
+
+wait_all_machines() {
+    local addr n="${1:-60}" ok=0 total=0
+    for addr in "${MACHINE_ADDRS[@]}"; do
+        total=$((total + 1))
+        if wait_http "http://$addr/hello" "$n"; then
+            ok=$((ok + 1))
+        fi
+    done
+    echo "   判题机就绪：$ok/$total"
+    [ "$ok" = "$total" ]
+}
+
 stop_manual_oj() {
     pkill -x oj_server 2>/dev/null || true
     local i
@@ -108,16 +130,11 @@ restore_managed_env() {
     rm -rf /tmp/oj_regress_payload
     [ "$CONF_TOUCHED" = 1 ] && restore_service_machine_conf
 
-    # 手工 compile_server（judge --offline 用）清掉，再恢复 systemd
-    if [ "$COMPILE_TOUCHED" = 1 ]; then
-        pkill -x compile_server 2>/dev/null || true
-        sleep 0.3
-        systemctl start compile_server 2>/dev/null || true
-        wait_http "$RUNNER/hello" 60 || echo "[WARN] compile_server 8081 未在 15s 内就绪"
-    elif [ "$ORIG_CS_ACTIVE" = "active" ]; then
-        systemctl start compile_server 2>/dev/null || true
-        wait_http "$RUNNER/hello" 60 || echo "[WARN] compile_server 8081 未在 15s 内就绪"
-    fi
+    # 手工 compile_server（judge --offline 用）清掉，再按运行前记录恢复全部 systemd 实例
+    pkill -x compile_server 2>/dev/null || true
+    sleep 0.3
+    start_all_compile_units
+    wait_all_machines 60 || echo "[WARN] 有判题机未在 15s 内就绪"
     if [ "$ORIG_OJ_ACTIVE" = "active" ] || [ "${OJ_SERVICE_STOPPED:-0}" = 1 ]; then
         systemctl start oj_server 2>/dev/null || true
         if ! wait_http "$BASE/all_questions" 60; then
@@ -256,15 +273,6 @@ start_oj() {
     echo "   oj_server 已就绪（OJ_ASYNC_JUDGE=$mode，日志 $SERVER_LOG）"
 }
 
-ensure_two_machines() {
-    local conf="$OJ_DIR/conf/service_machine.conf"
-    if ! grep -qE ':[[:space:]]*8082' "$conf"; then
-        printf '127.0.0.1: 8082\n' >>"$conf"
-        CONF_TOUCHED=1
-        echo "   临时在 service_machine.conf 追加 8082（跑完恢复）"
-    fi
-}
-
 # ---------- 参数校验 ----------
 if [ "$NO_RESTART" = 1 ]; then
     MANAGED=0
@@ -291,10 +299,10 @@ if [ "$NO_RESTART" = 1 ]; then
     [ -f "$SERVER_LOG" ] && [ -s "$SERVER_LOG" ] || echo "   [WARN] $SERVER_LOG 为空，email/account 可能拿不到验证码"
     if [ "$MODE" = "sync" ]; then
         run_phase judge lsir bash "$ROOT/test/judge_regression.sh"
-        if grep -qE ':[[:space:]]*8082' "$OJ_DIR/conf/service_machine.conf"; then
-            run_phase scale lsir bash "$ROOT/test/scale_check.sh"
+        if [ "$(id -u)" -eq 0 ]; then
+            run_phase scale root bash "$ROOT/test/scale_check.sh"
         else
-            record_skip scale "conf 里没有 8082 第二台机器"
+            record_skip scale "scale_check 需要 root（systemctl 控制判题机实例）"
         fi
     else
         run_phase async lsir bash "$ROOT/test/async_regression.sh"
@@ -325,6 +333,19 @@ for c in curl python3 mysql g++ systemctl runuser; do has_cmd "$c" || die "缺�
 mysql -uoj -poj123456 -D l_oj -N -B -e "SELECT 1" >/dev/null 2>&1 || die "MySQL 连接失败（-uoj -poj123456 -D l_oj）"
 wait_http "$BASE/all_questions" 20 || die "当前 oj_server 不可达；managed 模式需要先有一个可运行实例（用于记录原始状态）"
 
+# 判题机配置通常不止 8081：记录 conf 里的全部地址，并在开跑前确认它们已启动。
+# 注意 service_machine.conf 是 oj_server 启动时一次性加载的，改完必须重启 oj_server。
+while IFS= read -r line; do
+    line="$(printf '%s' "$line" | tr -d ' \r')"
+    case "$line" in ''|\#*) continue ;; esac
+    MACHINE_ADDRS+=("$line")
+done < "$OJ_DIR/conf/service_machine.conf"
+[ "${#MACHINE_ADDRS[@]}" -ge 1 ] || die "service_machine.conf 里没有可用判题机"
+ORIG_CS_UNITS=$(systemctl list-units --all --no-legend 'compile_server*' 2>/dev/null \
+    | awk '{print $1}' | grep -E '^compile_server(@[0-9]+\.service|\.service)$' | tr '\n' ' ')
+echo "==> 判题机配置：${MACHINE_ADDRS[*]}"
+wait_all_machines 20 || die "有判题机未启动；请先 systemctl start 对应 compile_server 实例"
+
 ORIG_OJ_ACTIVE=$(systemctl is-active oj_server 2>/dev/null || true)
 ORIG_CS_ACTIVE=$(systemctl is-active compile_server 2>/dev/null || true)
 echo "==> 原始状态：oj_server=${ORIG_OJ_ACTIVE:-unknown} compile_server=${ORIG_CS_ACTIVE:-unknown}"
@@ -338,9 +359,9 @@ SERVICE_MANAGED=1
 OJ_SERVICE_STOPPED=1
 systemctl stop oj_server 2>/dev/null || true
 stop_manual_oj
-systemctl start compile_server 2>/dev/null || true
-if ! wait_http "$RUNNER/hello" 60; then
-    die "compile_server 8081 未就绪，无法回归（先检查 systemctl status compile_server）"
+start_all_compile_units
+if ! wait_all_machines 60; then
+    die "判题机未全部就绪，无法回归（先检查 systemctl status compile_server*）"
 fi
 
 # ---------- 同步相位：judge ----------
@@ -351,13 +372,15 @@ start_oj 0
 run_phase judge lsir bash "$ROOT/test/judge_regression.sh"
 stop_manual_oj
 
-# ---------- 扩容自检：需要 8082 第二台 ----------
-info "阶段 B：扩容自检（临时追加 8082）"
-ensure_two_machines
-start_oj 0
-run_phase scale lsir bash "$ROOT/test/scale_check.sh"
-stop_manual_oj
-restore_service_machine_conf
+# ---------- 扩容自检：使用 conf 里已配置的 N 台常驻实例 ----------
+info "阶段 B：扩容自检（${#MACHINE_ADDRS[@]} 台判题机）"
+if [ "${#MACHINE_ADDRS[@]}" -ge 2 ]; then
+    start_oj 0
+    run_phase scale root bash "$ROOT/test/scale_check.sh"
+    stop_manual_oj
+else
+    record_skip scale "conf 里只有 1 台判题机，无法测横向扩容"
+fi
 
 # ---------- 可选：判题机真下线（judge --offline） ----------
 if [ "$WITH_OFFLINE" = 1 ]; then
@@ -382,6 +405,10 @@ if [ "$WITH_OFFLINE" = 1 ]; then
         wait_http "$RUNNER/hello" 60 || true
         COMPILE_TOUCHED=0
     else
+        # 判题机真下线 = "全部判题机都不可用"。多台常驻实例时，把 conf 临时收成一台再测，
+        # 否则 pkill 之后其余实例可能先恢复，请求未必真的全下线，断言会偶发失败。
+        head -1 "$SNAP/service_machine.conf" > "$OJ_DIR/conf/service_machine.conf"
+        CONF_TOUCHED=1
         start_oj 0
         run_phase judge_offline root env OJ_START_CMD="systemctl start compile_server" \
             bash "$ROOT/test/judge_regression.sh" --offline
@@ -389,10 +416,12 @@ if [ "$WITH_OFFLINE" = 1 ]; then
         rm -rf /tmp/oj_regress_payload
         systemctl stop oj-regression-cs 2>/dev/null || true
         systemctl reset-failed oj-regression-cs 2>/dev/null || true
-        systemctl restart compile_server 2>/dev/null || true
-        wait_http "$RUNNER/hello" 60 || echo "[WARN] compile_server 恢复超时"
+        # judge --offline 的 pkill 会 SIGTERM 掉所有 compile_server（含 8082/8083），
+        # systemd 对 SIGTERM 视为正常停止、不会自动拉起，所以这里必须全部显式恢复。
+        start_all_compile_units
         COMPILE_TOUCHED=0
         restore_service_machine_conf
+        wait_all_machines 60 || echo "[WARN] 判题机恢复超时"
     fi
 fi
 
@@ -423,6 +452,7 @@ if [ -f "$SNAP/mail.conf" ] && ! cmp -s "$SNAP/mail.conf" "$OJ_DIR/conf/mail.con
 fi
 restore_managed_env || die "服务恢复失败，请手工 systemctl restart oj_server"
 echo "   oj_server $(systemctl is-active oj_server) / compile_server $(systemctl is-active compile_server)"
+wait_all_machines 30 && echo "   全部判题机已恢复" || echo "   [WARN] 有判题机未恢复"
 echo "   配置文件校验：$(sha256sum "$OJ_DIR/conf/service_machine.conf" | awk '{print $1}' | sed 's/^/sha256=/' )"
 [ "$(sha256sum "$OJ_DIR/conf/service_machine.conf" | awk '{print $1}')" = "$ORIG_CONF_SHA" ] \
     && echo "   service_machine.conf 已恢复原样" \

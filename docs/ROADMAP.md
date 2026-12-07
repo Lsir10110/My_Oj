@@ -82,6 +82,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | M0-3 | SMTP 生产化：QQ SMTP 配置与实测发信（配置不入库） | 已完成（环境） |
 | M0-4 | 一键回归脚本 `test/run_regression.sh` | 已完成（本次提交） |
 | M0-5 | 基线冒烟与现状记录：确认服务、判题、页面、审计、邮件队列 | 本次记录 |
+| M0-6 | 判题机扩容：8081/8082/8083 三台常驻实例 + conf 写入 + 多实例临时文件隔离 | 已完成（本次提交） |
 
 #### M0-4 一键回归脚本
 
@@ -101,6 +102,24 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **回归**：`--with-offline` 全量连续跑两遍均 EXIT=0、0 失败 0 跳过；10 个脚本全绿（README 表 569 项 + scale 12 项 + judge --offline 80 项重跑）；生产 conf 恢复 sha256 一致、两个 systemd 服务 active。
 - **验收**：从当前 systemd 环境执行一条命令即可跑完；退出码 0/非 0 可靠；日志可读。
 - **风险/回滚**：重启失败会短时停服 → 脚本先检查、失败时打印恢复命令；改动仅测试目录，业务回滚无成本。
+
+#### M0-6 判题机扩容（8082/8083）
+
+- **目标**：判题机从 1 台扩到 3 台常驻 systemd 实例，`oj_server` 能识别并分摊，不再依赖"临时进程 + 临时追加 conf"。
+- **实现（2026-12-07）**：
+  - `deploy/compile_server@.service` 路径修正为当前仓库（`/home/lsir/my-oj`），安装为多实例模板；
+    `systemctl enable --now compile_server@8082 compile_server@8083` 拉起 8082/8083。
+  - `oj_server/conf/service_machine.conf` 固定写 3 行 `127.0.0.1: 8081/8082/8083`；属主 `lsir`、权限 `644`，
+    与运行 `oj_server` 的用户一致。**conf 只在启动时加载一次**，增删机器必须 `systemctl restart oj_server`。
+  - 多实例共享 `compile_server/temp/`：`UniqFileName()` 加入 pid，避免两个实例同一毫秒生成同名临时文件互相覆盖。
+  - `scale_check.sh` 重写为"N 台 + 常驻实例"：核对 conf 与在线列表一致；N×2 并发提交全 AC 且每台机器
+    load 被采样到；停最后一台 → 周期探活摘除 → 故障期间判题仍成功；重启 → 自动回池 → 判题成功。
+    需要 root 与同步模式，结束自动恢复被停实例。
+  - `run_regression.sh` 适配：开跑前校验 conf 里全部判题机就绪；`judge --offline` 相位临时收成单台 conf，
+    保证"全部判题机下线"语义；相位结束恢复全部 systemd 实例与 conf；phase B 按 N 台跑缩放自检。
+- **验收**：`/admin/machines` 返回 3 台在线；扩容后 `--with-offline` 全量回归通过；runner 结束后 3 台
+  active、`service_machine.conf` sha256 与开跑前一致。
+- **风险/回滚**：多实例共享 temp 已用 pid 隔离；停用 8082/8083 并把 conf 改回 1 行 + 重启 `oj_server` 即回单机。
 
 ### M1 安全与运维底座（P0，上线硬门槛）
 
@@ -242,7 +261,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | `queue_model_test` | 编译 | 队列数据层 | 队列 |
 | `seccomp_test` | 编译 | 网络沙箱 | 沙箱 |
 | `markdown_test` | 编译 | Markdown 渲染/XSS | 题面/论坛渲染 |
-| `scale_check.sh` | 同步模式、临时 8082 | 扩容分流与恢复 | 调度 |
+| `scale_check.sh` | 同步模式、root、conf 里 ≥2 台常驻实例 | 扩容分摊、探活摘除、自动恢复 | 调度/扩容 |
 
 - **全量回归** = 上表全部脚本 + 编译 + 冒烟（首页/登录/提交/管理/邮件队列）。
 - 回归产生的临时账号/提交/帖子必须由脚本清理；runner 结束时兜底检查。
@@ -297,3 +316,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M0-5 基线冒烟 | — | 服务/登录/提交 AC/管理端/邮件自检通过 | 详见对话记录 |
 | 2026-12-07 | M0-4a 测试脚本适配 | 本次 | 两次全量 `--with-offline` EXIT=0、0 失败 | cookie 隔离/论坛种子/离线 IP/邮件后端/`Finish` 签名 |
 | 2026-12-07 | M0-4b 回归编排 + 文档 | 本次 | 同上 | `run_regression.sh` 443 行；README/ROADMAP 更新 |
+| 2026-12-07 | M0-6 判题机扩容（3 台） | 本次 | 全量 `--with-offline` EXIT=0、0 失败；scale 12/0 | 8082/8083 常驻；conf 3 行；temp 文件名加 pid |

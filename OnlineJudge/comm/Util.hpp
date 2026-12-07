@@ -83,7 +83,10 @@ namespace ns_util
             id++;
             std::string ms = TimeUtil::GetTimeMs();
             std::string uniq_id = std::to_string(id);
-            return ms + "_" + uniq_id;
+            // 多台 compile_server 共享同一个 temp/ 目录：只靠"毫秒 + 进程内序号"时，
+            // 两个进程可能在同一毫秒各自生成 _1，临时文件名撞车会互相覆盖。
+            // 加上 pid 后不同实例天然隔离（同一实例内仍靠原子序号保证唯一）。
+            return ms + "_" + std::to_string(getpid()) + "_" + uniq_id;
         }
         static bool WriteFile(const std::string &target, const std::string &content)
         {
