@@ -37,7 +37,9 @@ using namespace compile_run;
 using namespace httplib;
 void USAGE(std::string proc)
 {
-    std::cerr << "Usage:" << "\n\t" << proc << " prot" << std::endl;
+    std::cerr << "Usage:" << "\n\t" << proc << " prot [listen_addr]" << std::endl;
+    std::cerr << "  listen_addr 默认 127.0.0.1（仅本机）；跨机部署显式传 0.0.0.0，"
+              << "并在防火墙/安全组只放行调度层主机。" << std::endl;
 }
 // 判题机鉴权（S10d）：只要这台机器配了 token，没带对的一律 401。
 // 故意返回非 200：oj_server 会把"这台机器异常"记日志并摘除，
@@ -56,7 +58,7 @@ static bool CheckJudgeToken(const Request &req, Response &res)
 
 int main(int argc, char *argv[])
 {
-    if(argc != 2)
+    if(argc != 2 && argc != 3)
     {
         USAGE(argv[0]);
         return 1;
@@ -127,5 +129,15 @@ int main(int argc, char *argv[])
     }
     else
         std::cerr << "[WARN] 内核未启用 Landlock（需要 Linux 5.13+），用户程序只能靠 uid/目录权限隔离。\n";
-    svr.listen("0.0.0.0", atoi(argv[1]));
+    // M1-5b：判题机默认只监听回环，避免被同网段直接访问；跨机部署时用第二个参数或
+    // OJ_LISTEN_ADDR 显式放开，并由防火墙限制来源（默认值保持"最小暴露面"）。
+    const char *addr = argc == 3 ? argv[2] : "127.0.0.1";
+    if (argc != 3)
+    {
+        const char *env_addr = getenv("OJ_LISTEN_ADDR");
+        if (env_addr != nullptr && *env_addr != '\0')
+            addr = env_addr;
+    }
+    std::cerr << "[INFO] 监听地址: " << addr << ":" << argv[1] << "\n";
+    svr.listen(addr, atoi(argv[1]));
 }

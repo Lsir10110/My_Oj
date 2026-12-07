@@ -215,7 +215,12 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
   - 新增 `test/db_env.sh`：统一 `mysql_oj` 连接函数，优先级为调用方变量 > `/etc/my-oj/db.env`（root 可读时）> 开发默认值；9 个回归脚本与 `run_regression.sh` 全部改用；`queue_model_test.cc`、`tools/gen_bank/build_bank.py` 同步读 `OJ_DB_*`（默认值仍可直接跑）。
   - README「快速开始 / 配置 / 部署 / 测试」补充 db.env 的创建、权限、轮换与 systemd 安装步骤。
   - 验证：`OJ_DB_PASS=错口令` 时 `queue_model_test` 明确报连接失败并退出 1，`OJ_DB_NAME=不存在` 时 `build_bank.py` 失败退出；unit 8/0；全量 `--with-offline` **EXIT=0、0 失败**（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）。
-- **M1-5b 待办**：`oj_server.service` 加固项（NoNewPrivileges/ProtectSystem=strict/PrivateTmp/ReadWritePaths 等）、`compile_server` 监听地址默认回环（多机显式 0.0.0.0）、防火墙/安全组步骤写入部署文档。
+- **M1-5b 实现（2026-12-07）**：
+  - `compile_server` 监听地址可配置：第二个参数 `[listen_addr]` 或环境变量 `OJ_LISTEN_ADDR`，默认 `127.0.0.1`；跨机部署显式传 `0.0.0.0` 并由防火墙限制来源。
+  - `oj_server.service` 加固：`NoNewPrivileges`、`ProtectSystem=strict`、`ProtectHome=read-only`、`PrivateTmp`、`PrivateDevices`、`ProtectKernelTunables`、`ProtectControlGroups`、`RestrictAddressFamilies`、`LockPersonality`，可写白名单仅 `oj_server/questions/`；`compile_server.service`/`compile_server@.service` 同步加 `ProtectHome=read-only`；修正单元里的 README 文档路径。
+  - 本机验证：重启后 4 个服务 active、首页与三台判题机 `/hello` 均 200；`ss -ltn` 显示 8081/8082/8083 只听 `127.0.0.1`，LAN 访问 8081/8082 被拒（http 000）；在 `oj_server` 命名空间内实测 `/home` 不可写、`questions/` 可写（`nsenter`）。
+  - README 新增「安全加固（M1-5b）」：沙箱项、监听收敛、ufw/云安全组示例、HTTPS 完成后把 8080 收回 `127.0.0.1` 的过渡说明。
+  - 回归：全量 `--with-offline` **EXIT=0、0 失败**（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44），结束后 4 个服务与 conf 均恢复。
 
 #### M1-6 邮件生产化与测试隔离
 
@@ -359,3 +364,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M1-3a 每日备份 + systemd timer | 本次 | 备份/恢复演练/保留策略/失败路径专项验证通过 | 784K 归档；13 表行数与题库哈希一致；每日 03:30 触发 |
 | 2026-12-07 | M1-3b 恢复演练与运维文档 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | README 备份与恢复章节；timer 已安装 |
 | 2026-12-07 | M1-5a 数据库凭据外置 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；错误口令/库名负向验证通过 | `OJ_DB_*` 环境变量 + `/etc/my-oj/db.env` + systemd EnvironmentFile；测试脚本统一 `db_env.sh` |
+| 2026-12-07 | M1-5b 服务加固与暴露面收敛 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；沙箱/监听手工验证通过 | 判题机默认回环；`ProtectHome=read-only`；README 安全加固与防火墙步骤 |

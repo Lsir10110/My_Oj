@@ -1,6 +1,6 @@
 [Unit]
 Description=OnlineJudge compile_server (判题机，端口 %i)
-Documentation=file:///home/lsir/my-oj/OnlineJudge/README.md
+Documentation=file:///home/lsir/my-oj/README.md
 After=network.target
 
 [Service]
@@ -18,6 +18,8 @@ RestartSec=2
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/home/lsir/my-oj/OnlineJudge/compile_server/temp
+# /home 整体只读，仅 temp/ 可写
+ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

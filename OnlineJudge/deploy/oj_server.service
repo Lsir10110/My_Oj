@@ -17,5 +17,23 @@ ExecStart=/home/lsir/my-oj/OnlineJudge/oj_server/oj_server
 Restart=on-failure
 RestartSec=2
 
+# ---- 兜底加固：即使应用层被突破，也拿不到更多系统权限 ----
+# 禁止通过 setuid/file capabilities 提权
+NoNewPrivileges=yes
+# 整个文件系统只读；oj_server 只需要写题库目录（题目暂存/下线归档）与私有 /tmp
+ProtectSystem=strict
+ReadWritePaths=/home/lsir/my-oj/OnlineJudge/oj_server/questions
+# /home 整体只读，只有上面的题库目录可写（避免被利用改写仓库/密钥文件）
+ProtectHome=read-only
+# private /tmp：邮件发送的临时文件、题面编辑临时文件都在私有 /tmp 里
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+# 只保留网络相关地址族
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# 不允许改变进程执行域/写可执行内存
+LockPersonality=yes
+
 [Install]
 WantedBy=multi-user.target

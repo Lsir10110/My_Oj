@@ -363,6 +363,36 @@ curl -s -b admin.cookie http://127.0.0.1:8080/admin/machines
 扩容自检：`sudo ./test/scale_check.sh`（要求同步模式 `OJ_ASYNC_JUDGE=0`，会停/起最后一台实例验证
 探活摘除与自动恢复，结束后自动拉起）。
 
+判题机默认只监听 `127.0.0.1`（本机多实例场景足够）。跨机部署时，在 `ExecStart` 里加第二个参数
+`0.0.0.0`（或设置环境变量 `OJ_LISTEN_ADDR=0.0.0.0`），并只允许调度层主机访问该端口：
+
+```ini
+ExecStart=/home/lsir/my-oj/OnlineJudge/compile_server/compile_server 8081 0.0.0.0
+```
+
+### 安全加固（M1-5b）
+
+- **服务沙箱**：`oj_server.service` 带 `NoNewPrivileges`、`ProtectSystem=strict`、`ProtectHome=read-only`、
+  `PrivateTmp`、`PrivateDevices`、`RestrictAddressFamilies`，只把 `oj_server/questions/` 加进
+  `ReadWritePaths`（题目暂存/下线归档需要）；`compile_server*` 单元同样加固，只有 `compile_server/temp/` 可写。
+- **监听收敛**：判题机默认只监听 `127.0.0.1`；跨机部署才显式放开 `0.0.0.0`，并限制来源为调度层主机。
+  可用 `ss -ltnp | grep -E '8080|808[123]'` 核对。
+- **防火墙**：仓库不自动开启防火墙（避免锁死 SSH）。在主机上按需执行：
+
+  ```bash
+  sudo ufw default deny incoming
+  sudo ufw allow 22/tcp                 # 按实际 SSH 端口
+  sudo ufw allow 80,443/tcp             # 上 HTTPS 后对外只开这两个
+  # 未上 HTTPS 前，8080 只对可信网段开放（示例）：
+  sudo ufw allow from 192.168.0.0/16 to any port 8080 proto tcp
+  sudo ufw enable
+  sudo ufw status verbose
+  ```
+
+  云主机安全组同理：22/80/443 放行，8080 只开给可信网段，8081–8083 不对外。
+- **过渡期说明**：M1-1（HTTPS/Caddy）完成前，`oj_server` 仍监听 `0.0.0.0:8080`；上线 Caddy 后应把
+  调度层监听改回 `127.0.0.1`，只由 Caddy 对外提供 80/443。
+
 ### 运行指标
 
 - `/admin/metrics`：队列积压、近一小时判题耗时/内存、判题机在线状态；
