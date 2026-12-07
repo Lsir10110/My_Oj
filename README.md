@@ -483,19 +483,25 @@ systemctl list-timers my-oj-backup.timer
 所有脚本都在 `scripts/test/` 下，从仓库根目录执行，无需额外框架。数据库连接统一由 `scripts/test/db_env.sh`
 读取 `OJ_DB_*` 环境变量（默认本机开发账号）；以 root 执行时会自动加载 `/etc/my-oj/db.env`。
 
-一条命令全量回归（systemd 环境需要 root；脚本会自行切同步/异步、用 log 邮件后端，结束后恢复服务和 conf 原样）：
+**验证分级（约定，2026-12-08）**：日常小改只跑针对性回归（受影响单测/脚本、接口冒烟）；
+完成一个大的模块/单元修改、或改动跨服务/数据库/systemd 单元后，再跑下面的联合测试与全量回归。
+全量回归是里程碑/合并前的验证，不是每次提交的必选项。
+
+需要全量/联合回归时（systemd 环境需要 root；脚本会自行切同步/异步、用 log 邮件后端，结束后恢复服务和 conf 原样）：
 
 ```bash
 cd /path/to/my-oj
 sudo ./scripts/test/run_regression.sh                 # 单测 + 同步阶段 + 异步阶段，失败不中断、最后汇总
 sudo ./scripts/test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（判题机真下线）
 ./scripts/test/run_regression.sh --unit-only          # 只跑三个单测，不需要 root
+sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时账号（默认保留测试数据）
 ```
 
 日志默认写到 `/tmp/oj_regression_<时间戳>/`，每个脚本一份 `.log`；退出码 0 表示全部通过。
 邮件后端由 `OJ_MAIL_BACKEND=log` 环境变量切换（优先级高于 `conf/mail.conf`），不改动生产配置。
-runner 结束时会调用 `scripts/tools/cleanup_test_data.sh` 删除它自建的 `regress01`/`admin01` 及其测试数据，
-正式账号与其它数据不受影响。
+项目未上线，runner **默认保留**它创建的 `regress01`/`admin01` 及测试提交/帖子（下次回归可直接复用账号、
+少发验证码、少清理）；需要干净库时加 `--cleanup`，或手动执行 `scripts/tools/cleanup_test_data.sh`。
+正式账号与其它数据始终不受影响。
 
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |

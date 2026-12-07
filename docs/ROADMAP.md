@@ -10,12 +10,13 @@
 
 1. **慢速推进**：同一时间只做一项任务；一项任务的代码量预计超过 1000 行时，先在本文件里拆成多个 commit，再动手。
 2. **单 commit ≤ 1000 行 diff**（不含二进制、生成物、第三方源码、纯删文件）；超限必须再拆。
-3. **回归通过才提交**：每个 commit 前先跑基线，改完跑受影响脚本 + 全量回归（见 §5），结果写进 commit message；不通过不提交。
+3. **回归分级、通过才提交**：小改动只跑针对性回归（受影响单测/脚本/接口冒烟）；完成一个大的模块/单元修改，或改动跨服务、数据库、systemd 单元后，才做联合测试与全量回归（见 §5）。结果写进 commit message；不通过不提交。
 4. **每个 commit 独立可回滚**：数据库只加迁移（`db/migrations/016+`），不改已应用迁移；服务单元/配置变更保留旧文件。
 5. **边界先行**：任务卡里的"只做/不做/兼容性"是验收的一部分，越界需求单独立项。
 6. **安全默认**：新接口必须鉴权 + 输入校验 + 审计；secret 只进本地 conf/环境变量，不进版本库；错误信息不泄露内部细节。
 7. **文档同步**：涉及接口/配置/部署的 commit 必须同步 `README.md` / `docs/api.md` / `docs/architecture.md` 中至少一处。
 8. **Git**：commit message 格式 `Mx-y 简短标题`，正文写"改动/回归/风险"；提交后推送到远端（当前仅 Gitee `origin`，GitHub 待绑定）。
+9. **不重复清理与重复操作**：项目未上线阶段，回归创建的临时账号/提交/帖子默认保留（runner 默认不清理，`--cleanup` 才清）；增量编译优先，只有头文件布局/依赖变化才 `make clean`；备份恢复演练、全量检查、服务重启等按需执行，同一变更不重复做。
 
 ## 1. 目标与非目标
 
@@ -48,7 +49,7 @@
 ## 2. 现状基线（2026-12-07）
 
 - **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱已在线。
-- **回归**：10 个脚本约 586 项（judge 80、async 35、admin 162、offline 12、email 34、account 44、forum 154、queue 8、seccomp 3、markdown 54）。
+- **回归**：10 个脚本约 591 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、queue 8、seccomp 3、markdown 54）。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -342,8 +343,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | `markdown_test` | 编译 | Markdown 渲染/XSS | 题面/论坛渲染 |
 | `scale_check.sh` | 同步模式、root、conf 里 ≥2 台常驻实例 | 扩容分摊、探活摘除、自动恢复 | 调度/扩容 |
 
-- **全量回归** = 上表全部脚本 + 编译 + 冒烟（首页/登录/提交/管理/邮件队列）。
-- 回归产生的临时账号/提交/帖子必须由脚本清理；runner 结束时兜底检查。
+- **全量回归** = 上表全部脚本 + 编译 + 冒烟（首页/登录/提交/管理/邮件队列）；用于大模块/单元完成、跨层改动和发布前，日常小改只跑针对性脚本或单测。
+- 回归产生的临时账号/提交/帖子**默认保留**（未上线阶段换取更快的复跑）；需要干净库时用 runner `--cleanup` 或 `scripts/tools/cleanup_test_data.sh`。
 - 当前 `systemd` 将日志写入 journal，而 email/account 脚本需要 `/tmp/oj.log`：已由 M0-4 runner 统一解决，不手工改生产 conf。
 
 ## 6. 上线检查单
@@ -418,3 +419,5 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | S2b `compile_server` 迁移到 `apps/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；三台判题机 active 且以 ojr 运行 | 目录 `OnlineJudge/compile_server`→`apps/compile_server`；systemd 两单元重装；test/run/judge/fake/switch 脚本与 `.gitignore`/README/architecture 路径同步；`seccomp_test` include 修正 |
 | 2026-12-07 | S2a 公共库与 vendor 整理 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `comm/`→`libs/common`、`httplib.h`→`libs/vendor`；删除 `third_path`（55 文件/2.2M + 无 `.gitmodules` 的 gitlink）；27 文件 include 更新；README 目录树 |
 | 2026-12-07 | S1 结构盘点与重排方案 | 本次 | 文档改动；全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | 新增 `docs/STRUCTURE_PLAN.md`；D2 决策回填；删除重复 zip/测试产物；`OnlineJudge/` 重排方案待执行 |
+| 2026-12-07 | 导航栏「管理」标签闪跳修复 | e6dfe8d / 5551649 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/email 34/account 44） | 提示 Cookie + `navboot.js` 首屏同步渲染；`navbar.js` 降级兜底；6 个静态页与导航 partial 统一；顺带修 S2d 路径双前缀、回归验证码冷却 |
+| 2026-12-08 | 验证分级 + 测试数据保留约定 | 本次 | 文档/runner 改动；`--unit-only` 与 `--help` 验证 | 小改针对性回归，大模块后才全量；runner 默认不清理测试数据（`--cleanup` 显式）；增量编译优先 |

@@ -2,12 +2,16 @@
 # ============================================================
 # M0-4 一键全量回归
 #
+# 用于完成一个大模块/单元修改后的联合测试；日常针对单点改动请只跑对应脚本或单测，
+# 不必每次全量（约定见 docs/ROADMAP.md §0）。
+#
 # 把「同步/异步切换、log 邮件后端、日志落盘」固化成一条命令：
 #   sudo ./scripts/test/run_regression.sh                    # 全量（同步 judge + 异步 admin/forum/email/account）
 #   sudo ./scripts/test/run_regression.sh --with-offline     # 额外跑 judge --offline（判题机真下线）
 #   ./scripts/test/run_regression.sh --unit-only             # 只跑三个单测（不需要 root）
 #   ./scripts/test/run_regression.sh --no-restart --mode async
 #                                                    # 不碰服务，对已手工准备的环境回归
+#   sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时账号（默认保留测试数据）
 #
 # 设计要点：
 #   * 只有 managed 模式（默认）需要 root：它会停 systemd 的 oj_server，手工拉起
@@ -15,6 +19,8 @@
 #   * 邮件后端全程用环境变量 OJ_MAIL_BACKEND=log（脚本开头导出），不修改生产 conf/mail.conf；
 #     因此即使生产环境 conf/mail.conf 配的是 curl，回归也会走 log 后端，不会误发真实邮件。
 #   * 阶段失败不中断，全部跑完后汇总；任一阶段失败则退出码非 0。
+#   * 默认保留回归创建的临时账号/提交/帖子（项目未上线，保留数据可让下次回归更快；
+#     需要干净库时加 --cleanup 或在跑完后手工执行 scripts/tools/cleanup_test_data.sh）。
 #   * 日志目录默认 /tmp/oj_regression_<时间戳>/，每个脚本一份 .log。
 #
 # 依赖：curl、python3、mysql、g++（单测）、systemd（managed）、runuser（root）。
@@ -38,6 +44,7 @@ NO_RESTART=0
 WITH_OFFLINE=0
 UNIT_ONLY=0
 NO_UNIT=0
+CLEANUP=0
 MODE=""
 LOGDIR=""
 RESULTS=()
@@ -55,7 +62,7 @@ RESTORED=0
 SERVICE_MANAGED=0
 
 usage() {
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
     cat <<'EOF'
 选项：
   --with-offline    额外覆盖「判题机真下线」（judge_regression.sh --offline）
@@ -64,6 +71,7 @@ usage() {
   --unit-only       只编译并运行单测
   --no-unit         跳过单测
   --logdir DIR      自定义日志目录（默认 /tmp/oj_regression_<时间戳>）
+  --cleanup         跑完后清理回归临时账号及其数据（默认保留）
   -h, --help        显示本帮助
 EOF
 }
@@ -161,8 +169,10 @@ cleanup() {
         echo "==> 清理：恢复服务与配置"
         restore_managed_env || rc=1
     fi
-    echo
-    echo "日志目录：$LOGDIR"
+    if [ -n "$LOGDIR" ]; then
+        echo
+        echo "日志目录：$LOGDIR"
+    fi
     exit "$rc"
 }
 trap cleanup EXIT
@@ -174,6 +184,7 @@ while [ $# -gt 0 ]; do
         --no-restart)   NO_RESTART=1 ;;
         --mode)         MODE="${2:-}"; shift ;;
         --unit-only)    UNIT_ONLY=1 ;;
+        --cleanup)      CLEANUP=1 ;;
         --no-unit)      NO_UNIT=1 ;;
         --logdir)       LOGDIR="${2:-}"; shift ;;
         -h|--help)      usage; exit 0 ;;
@@ -473,9 +484,9 @@ echo "   配置文件校验：$(sha256sum "$OJ_DIR/conf/service_machine.conf" | 
 mysql_oj -e "DELETE FROM submission WHERE question_number='TESTQ'" >/dev/null 2>&1 || true
 
 # M1-4：本 runner 自建的临时账号（judge/async 的 regress01、admin/forum/scale 的 admin01）
-# 以及它们产生的提交/帖子/审计/令牌，跑完统一清理，避免测试数据污染正式库。
-# 只传明确的两个账号；verify01 等其它账号不属于 runner 创建，不在自动清理范围。
-if [ -x "$ROOT/scripts/tools/cleanup_test_data.sh" ]; then
+# 以及它们产生的提交/帖子/审计/令牌。项目未上线，默认保留这些数据：下次回归能直接复用
+# 账号，少发验证码、少清理，跑得更快。需要干净库（发布前/专项验证）时加 --cleanup。
+if [ "$CLEANUP" = 1 ] && [ -x "$ROOT/scripts/tools/cleanup_test_data.sh" ]; then
     # root 跑 runner 时降权到 lsir 执行：备份目录/文件保持由站点用户持有，后续手工维护不需要 sudo。
     if [ "$(id -u)" -eq 0 ]; then
         runuser -u lsir -- bash "$ROOT/scripts/tools/cleanup_test_data.sh" --apply --quiet \
@@ -486,8 +497,10 @@ if [ -x "$ROOT/scripts/tools/cleanup_test_data.sh" ]; then
             --user regress01 --user admin01 >"$LOGDIR/cleanup.log" 2>&1 \
             || echo "   [WARN] 回归临时账号清理失败，见 $LOGDIR/cleanup.log"
     fi
-else
+elif [ "$CLEANUP" = 1 ]; then
     echo "   [WARN] 缺少 scripts/tools/cleanup_test_data.sh，回归临时账号未清理"
+else
+    echo "   [INFO] 默认保留回归测试数据（--cleanup 可在跑完后清理）"
 fi
 
 # ---------- 汇总 ----------
