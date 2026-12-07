@@ -6,8 +6,8 @@
 #include <fstream>
 #include <mutex>
 #include <algorithm>
-#include "../../libs/common/Log.hpp"
-#include "../../libs/common/Util.hpp"
+#include "../../../libs/common/Log.hpp"
+#include "../../../libs/common/Util.hpp"
 #include "problem_model.hpp"
 #include "markdown.hpp"
 namespace ns_model

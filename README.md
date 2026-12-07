@@ -76,25 +76,26 @@ my-oj/
 │   │   └── conf/judge_token     判题机共享口令
 │   ├── oj_server/               调度服务
 │   │   ├── oj_server.cc         路由入口
-│   │   ├── oj_control.hpp       判题编排 / 负载均衡 / 异步 worker
-│   │   ├── oj_model.hpp         题库组装（Reload 时渲染 desc_html）
-│   │   ├── markdown.hpp         题面 Markdown 渲染（header-only）
-│   │   ├── oj_view.hpp          ctemplate 渲染
-│   │   ├── problem_model.hpp    题目元数据
-│   │   ├── submission_model.hpp 提交落库 / 队列 / 详情
-│   │   ├── user_model.hpp       用户与身份
-│   │   ├── user_control.hpp     注册 / 登录 / 改密 / 会话
-│   │   ├── email_model.hpp      邮箱验证码
+│   │   ├── model/               数据访问层
+│   │   │   ├── problem_model.hpp    题目元数据
+│   │   │   ├── oj_model.hpp         题库组装（Reload 时渲染 desc_html）
+│   │   │   ├── submission_model.hpp 提交落库 / 队列 / 详情
+│   │   │   ├── user_model.hpp       用户与身份
+│   │   │   ├── email_model.hpp      邮箱验证码
+│   │   │   ├── admin_model.hpp      题库一致性自检与用例管理
+│   │   │   ├── admin_log_model.hpp  审计日志
+│   │   │   └── forum_model.hpp      论坛数据访问（版块/帖子/回复/写入与计数）
 │   │   ├── infra/               配置与发信基础设施
 │   │   │   ├── db_conf.hpp      数据库连接配置（环境变量优先）
 │   │   │   ├── mail_sender.hpp  发信（log / curl）
 │   │   │   └── mail_queue.hpp   发信失败的后台重试队列
+│   │   ├── oj_control.hpp       判题编排 / 负载均衡 / 异步 worker
+│   │   ├── user_control.hpp     注册 / 登录 / 改密 / 会话
 │   │   ├── admin_control.hpp    管理端
-│   │   ├── admin_model.hpp      题库一致性自检与用例管理
-│   │   ├── admin_log_model.hpp  审计日志
-│   │   ├── forum_model.hpp      论坛数据访问（版块/帖子/回复/写入与计数）
 │   │   ├── forum_control.hpp    论坛编排：只读分页、写作校验、权限与频控
+│   │   ├── oj_view.hpp          ctemplate 渲染
 │   │   ├── forum_view.hpp       论坛页面、发帖表单与互动控件渲染
+│   │   ├── markdown.hpp         题面 Markdown 渲染（header-only）
 │   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
 │   │   ├── templatehtml/        服务端模板
 │   │   ├── wwwroot/             静态页面、样式与本地 ACE/jQuery

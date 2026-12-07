@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-#include "../../libs/common/Log.hpp"
+#include "../../../libs/common/Log.hpp"
 #include "db_conf.hpp"
 
 namespace ns_admin_log_model

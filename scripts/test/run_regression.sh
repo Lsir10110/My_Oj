@@ -194,7 +194,7 @@ run_units() {
     local name="unit" log="$LOGDIR/unit.log" rc=0 t
     info "▶ 单元测试（queue_model / seccomp / markdown）"
     local build_ok=1
-    ( cd "$OJ_DIR" && g++ -std=c++11 -I. -Iinfra -I../../libs/common -o "$BUILD_DIR/queue_model_test" \
+    ( cd "$OJ_DIR" && g++ -std=c++11 -I. -Iinfra -Imodel -I../../libs/common -o "$BUILD_DIR/queue_model_test" \
           "$ROOT/scripts/test/queue_model_test.cc" -lmysqlclient -lpthread ) >>"$log" 2>&1 || build_ok=0
     ( cd "$OJ_DIR" && g++ -std=c++11 -I. -o "$BUILD_DIR/markdown_test" \
           "$ROOT/scripts/test/markdown_test.cc" ) >>"$log" 2>&1 || build_ok=0

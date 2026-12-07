@@ -6,7 +6,7 @@
 #include <vector>
 #include <mutex>
 #include <mysql/mysql.h>
-#include "../../libs/common/Log.hpp"
+#include "../../../libs/common/Log.hpp"
 #include "db_conf.hpp"
 
 namespace ns_submission_model

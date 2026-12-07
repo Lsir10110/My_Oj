@@ -6,7 +6,7 @@
 #include <vector>
 #include <mutex>
 #include <cstring>
-#include "../../libs/common/Log.hpp"
+#include "../../../libs/common/Log.hpp"
 #include "db_conf.hpp"
 
 using namespace ns_log;
