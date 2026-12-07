@@ -122,6 +122,8 @@
 ## 4. ctemplate 模板约定
 
 - 模板文件在 `../apps/oj_server/assets/templates/`，静态页在 `../apps/oj_server/assets/static/`。
+
+顶部导航在 21 个模板里原本逐页复制，S4b 起统一放在 `../apps/oj_server/assets/templates/partials/nav.html`：模板写 `{{NAV}}`，由 `../apps/oj_server/view/common_view.hpp` 在启动时读取并以字典变量注入。改导航只改这一处；页脚各页布局不同，暂不抽公共片段。
 - **ctemplate 不支持 `{{^section}}`**（反向 section 会报 `Illegal name in template`，
   并且 `GetTemplate` 返回 `nullptr` 后若直接 `Expand` 会让整个进程段错误）。
   空状态一律在 C++ 侧挂正向 section：`root.AddSectionDictionary("no_rows")`。

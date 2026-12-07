@@ -108,6 +108,7 @@ my-oj/
 │   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
 │   │   ├── assets/
 │   │   │   ├── templates/       服务端模板
+│   │   │   │   └── partials/nav.html  公共导航（S4b 统一注入）
 │   │   │   └── static/          静态页面、样式与本地 ACE/jQuery
 │   │   └── conf/                判题机列表、口令、发信配置
 ├── db/migrations/               数据库脚本（建库与增量升级 001–015）
