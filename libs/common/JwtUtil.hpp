@@ -8,7 +8,7 @@
 #include <openssl/hmac.h>
 #include <openssl/evp.h>
 #include <openssl/crypto.h>
-#include "../comm/Log.hpp"
+#include "Log.hpp"
 
 namespace ns_jwt
 {

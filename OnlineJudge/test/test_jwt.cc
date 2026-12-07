@@ -1,5 +1,5 @@
 // test/test_jwt.cc
-#include "../comm/JwtUtil.hpp"
+#include "../../libs/common/JwtUtil.hpp"
 #include <iostream>
 int main()
 {

@@ -8,7 +8,7 @@
 
 - **调度层**：`oj_server/` —— 题库、用户、提交、管理端、负载均衡、异步队列
 - **执行层**：`compile_server/` —— 编译用户代码、在受限子进程中运行、回传结果
-- **公共层**：`comm/` —— 日志、工具、PBKDF2、JWT、判题机口令、header-only HTTP 库
+- **公共层**：`libs/common/` —— 日志、工具、PBKDF2、JWT、判题机口令；`libs/vendor/httplib.h` —— header-only HTTP 库
 
 ## 功能概览
 
@@ -62,8 +62,10 @@ MyOnlineJudge/
 │   ├── architecture.md          架构、判题链路、沙箱、数据模型
 │   ├── api.md                   HTTP 接口与错误码
 │   └── forum-design.md          论坛设计：边界、数据模型、分阶段计划
+├── libs/
+│   ├── common/                  公共模块（Log / Util / Crypto / Jwt / JudgeToken）
+│   └── vendor/httplib.h         header-only HTTP 库
 ├── OnlineJudge/
-│   ├── comm/                    公共模块（Log / Util / Crypto / Jwt / JudgeToken / httplib）
 │   ├── compile_server/          编译运行服务
 │   │   ├── compile_server.cc    HTTP 入口
 │   │   ├── compile.hpp          编译

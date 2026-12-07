@@ -3,8 +3,8 @@
 #include <sys/stat.h>
 #include <jsoncpp/json/json.h>
 #include <signal.h>
-#include "../comm/Util.hpp"
-#include "../comm/Log.hpp"
+#include "../../libs/common/Util.hpp"
+#include "../../libs/common/Log.hpp"
 #include "compile.hpp"
 #include "run.hpp"
 

@@ -18,7 +18,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
-#include "../comm/Log.hpp"
+#include "../../libs/common/Log.hpp"
 
 namespace ns_mail
 {

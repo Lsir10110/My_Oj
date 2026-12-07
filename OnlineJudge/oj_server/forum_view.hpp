@@ -7,7 +7,7 @@
 #include "forum_model.hpp"
 #include "oj_view.hpp"
 #include "markdown.hpp"
-#include "../comm/Log.hpp"
+#include "../../libs/common/Log.hpp"
 
 using namespace ns_log;
 

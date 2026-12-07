@@ -24,8 +24,8 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
-#include "../comm/Log.hpp"
-#include "../comm/Util.hpp"
+#include "../../libs/common/Log.hpp"
+#include "../../libs/common/Util.hpp"
 #include "problem_model.hpp"
 
 namespace ns_admin_model

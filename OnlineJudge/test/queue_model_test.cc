@@ -1,7 +1,7 @@
 // S11a 数据层单元测试：直接测 SubmissionModel 的队列方法，不经过 HTTP。
 //
 // 编译（在 oj_server/ 目录下）：
-//   g++ -std=c++11 -I. -I../comm -o ../test/queue_model_test ../test/queue_model_test.cc \
+//   g++ -std=c++11 -I. -I../../libs/common -o ../test/queue_model_test ../test/queue_model_test.cc \
 //       -lmysqlclient -lpthread
 // 运行：
 //   ./test/queue_model_test

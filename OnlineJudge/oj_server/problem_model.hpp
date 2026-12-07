@@ -12,8 +12,8 @@
 #include <mutex>
 #include <mysql/mysql.h>
 #include <algorithm>
-#include "../comm/Log.hpp"
-#include "../comm/Util.hpp"
+#include "../../libs/common/Log.hpp"
+#include "../../libs/common/Util.hpp"
 #include "db_conf.hpp"
 
 namespace ns_problem_model

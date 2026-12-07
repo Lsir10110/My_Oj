@@ -16,7 +16,7 @@
 #include <cstdlib>
 #include <cerrno>
 #include <jsoncpp/json/json.h>
-#include "../comm/Log.hpp"
+#include "../../libs/common/Log.hpp"
 #include "user_control.hpp"
 #include "oj_view.hpp"
 #include "oj_model.hpp"

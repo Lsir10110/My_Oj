@@ -11,7 +11,7 @@
 #include <mutex>
 #include <vector>
 #include <mysql/mysql.h>
-#include "../comm/Log.hpp"
+#include "../../libs/common/Log.hpp"
 #include "db_conf.hpp"
 
 namespace ns_user_model

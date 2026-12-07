@@ -3,7 +3,7 @@
 #include <ctemplate/template.h>
 #include <vector>
 #include <map>
-#include "../comm/Log.hpp"
+#include "../../libs/common/Log.hpp"
 #include "oj_model.hpp"
 #include "submission_model.hpp"
 #include "admin_model.hpp"

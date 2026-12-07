@@ -109,7 +109,7 @@ grep -rn "OnlineJudge/" --exclude-dir=.git --exclude-dir=third_path . # 应为 0
 | 切片 | 内容 | 上限 | 回归 |
 | --- | --- | --- | --- |
 | **S1**（已完成） | 盘点 + 本方案 + ROADMAP/README 更新；删除重复 zip、测试产物、空目录 | 文档/清理 | 全量回归基线 |
-| **S2a** | 建 `libs/`，`comm/`→`libs/common`，`httplib.h`→`libs/vendor`；删除 `third_path`；两个 Makefile 改 include；构建 | ≤300 行 | 全量 |
+| **S2a**（已完成 2026-12-07） | 建 `libs/`，`comm/`→`libs/common`，`httplib.h`→`libs/vendor`；删除 `third_path`；改源码 include（两 Makefile 本无 `-I`）；构建 | ≤300 行 | 全量 |
 | **S2b** | `compile_server/`→`apps/compile_server/`；deploy 两单元路径同步并重装；`test/fake_compile_server.py`、`offline_regression.sh`、README 同步 | ≤350 行 | 全量 + 三台判题机 active |
 | **S2c** | `oj_server/`→`apps/oj_server/`；deploy `oj_server.service` 路径同步并重装；runner/备份/清理脚本/文档全量同步；二进制重编译 | ≤500 行 | 全量 |
 | **S2d** | `dp/`→`db/migrations/`；`test/`→`scripts/test/`；`tools/`→`scripts/tools/`；`FRONTEND_STYLE.md`→`docs/`；根目录清理；`.gitignore` 更新 | ≤400 行 | 全量 |
