@@ -1,6 +1,6 @@
 # 题库批量扩充：批次文件规范
 
-每个批次文件是一个 Python 模块，路径形如 `tools/gen_bank/batch_01.py`，
+每个批次文件是一个 Python 模块，路径形如 `scripts/tools/gen_bank/batch_01.py`，
 里面只定义一个大写的 `PROBLEMS` 列表。**不要写 import、不要写生成逻辑、不要写 `if __name__`**，
 就是纯数据。校验脚本会 `exec` 这个文件，只读 `PROBLEMS`。
 
@@ -111,8 +111,8 @@ PROBLEMS = [
 写完后运行（脚本会编译 `ref`、跑 `sample_in` 并和 `sample_out` 比对、再把所有 `cases` 各跑一遍）：
 
 ```bash
-cd /home/lsir/MyOnlineJudge/OnlineJudge
-python3 tools/gen_bank/check_batch.py tools/gen_bank/batch_01.py
+cd /home/lsir/my-oj
+python3 scripts/tools/gen_bank/check_batch.py scripts/tools/gen_bank/batch_01.py
 ```
 
 输出里每道题一行 `[OK]`，出现 `[FAIL]` 就按提示改到全绿为止。

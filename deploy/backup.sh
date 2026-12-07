@@ -31,7 +31,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OJ_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
-REPO_ROOT=$(cd "$OJ_ROOT/.." && pwd)
+REPO_ROOT="$OJ_ROOT"
 
 OJ_DB_HOST=${OJ_DB_HOST:-127.0.0.1}
 OJ_DB_PORT=${OJ_DB_PORT:-3306}
@@ -42,8 +42,8 @@ OJ_BACKUP_DIR=${OJ_BACKUP_DIR:-$HOME/backups/my-oj}
 KEEP_DAYS=${OJ_BACKUP_KEEP_DAYS:-7}
 KEEP_WEEKS=${OJ_BACKUP_KEEP_WEEKS:-4}
 
-QUESTIONS_DIR="$OJ_ROOT/../apps/oj_server/questions"
-CONF_DIR="$OJ_ROOT/../apps/oj_server/conf"
+QUESTIONS_DIR="$OJ_ROOT/apps/oj_server/questions"
+CONF_DIR="$OJ_ROOT/apps/oj_server/conf"
 ARCHIVE_PREFIX="my-oj"
 LOCK_FILE="$OJ_BACKUP_DIR/.backup.lock"
 

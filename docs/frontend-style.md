@@ -185,4 +185,4 @@
 3. 有加载态/空态/错误态；
 4. 用户可控内容在 C++ 侧转义；
 5. 管理页面路由第一行就做 `CheckAdmin()` 守卫，401/403 分开返回；
-6. 更新 `DEVLOG.md`，跑 `test/admin_regression.sh` 与 `test/async_regression.sh`。
+6. 更新 `DEVLOG.md`，跑 `scripts/test/admin_regression.sh` 与 `scripts/test/async_regression.sh`。

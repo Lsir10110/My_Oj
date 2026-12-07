@@ -5,7 +5,7 @@
 --       sheets/users/tokens 等一套完整表，与本项目自己的 user 表混在一起，
 --       两边一旦各自加表，很容易撞名、撞 id。
 --
--- 用法（在 OnlineJudge/ 目录下执行一次即可）：
+-- 用法（在仓库根目录执行一次即可）：
 --   sudo mysql < dp/001_create_l_oj.sql
 --
 -- 脚本可重复执行：建库建表都是 IF NOT EXISTS，账号是 INSERT IGNORE。

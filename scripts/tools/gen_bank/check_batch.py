@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """校验一个题库批次文件：字段完整性、参考答案可编译、样例与用例都能跑通。
 
-用法：python3 tools/gen_bank/check_batch.py tools/gen_bank/batch_01.py
+用法：python3 scripts/tools/gen_bank/check_batch.py scripts/tools/gen_bank/batch_01.py
 """
 import os
 import re
@@ -140,7 +140,7 @@ def check_one(i, prob):
 
 def main():
     if len(sys.argv) != 2:
-        print("用法: python3 tools/gen_bank/check_batch.py <batch_xx.py>")
+        print("用法: python3 scripts/tools/gen_bank/check_batch.py <batch_xx.py>")
         return 2
     path = sys.argv[1]
     ns = {}

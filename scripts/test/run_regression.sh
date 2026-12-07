@@ -3,10 +3,10 @@
 # M0-4 一键全量回归
 #
 # 把「同步/异步切换、log 邮件后端、日志落盘」固化成一条命令：
-#   sudo ./test/run_regression.sh                    # 全量（同步 judge + 异步 admin/forum/email/account）
-#   sudo ./test/run_regression.sh --with-offline     # 额外跑 judge --offline（判题机真下线）
-#   ./test/run_regression.sh --unit-only             # 只跑三个单测（不需要 root）
-#   ./test/run_regression.sh --no-restart --mode async
+#   sudo ./scripts/test/run_regression.sh                    # 全量（同步 judge + 异步 admin/forum/email/account）
+#   sudo ./scripts/test/run_regression.sh --with-offline     # 额外跑 judge --offline（判题机真下线）
+#   ./scripts/test/run_regression.sh --unit-only             # 只跑三个单测（不需要 root）
+#   ./scripts/test/run_regression.sh --no-restart --mode async
 #                                                    # 不碰服务，对已手工准备的环境回归
 #
 # 设计要点：
@@ -21,12 +21,12 @@
 # ============================================================
 set -u -o pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OJ_DIR="$(cd "$ROOT/.." && pwd)/apps/oj_server"
-CS_DIR="$(cd "$ROOT/.." && pwd)/apps/compile_server"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OJ_DIR="$ROOT/apps/oj_server"
+CS_DIR="$ROOT/apps/compile_server"
 BASE="http://127.0.0.1:8080"
 # 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
-. "$ROOT/test/db_env.sh"
+. "$ROOT/scripts/test/db_env.sh"
 # 全量回归与所有阶段脚本强制 log 发信后端：环境变量优先级高于 conf/mail.conf，
 # 保证生产 SMTP 配置下跑回归不会真的发信。
 export OJ_MAIL_BACKEND=log
@@ -195,11 +195,11 @@ run_units() {
     info "▶ 单元测试（queue_model / seccomp / markdown）"
     local build_ok=1
     ( cd "$OJ_DIR" && g++ -std=c++11 -I. -I../../libs/common -o "$BUILD_DIR/queue_model_test" \
-          "$ROOT/test/queue_model_test.cc" -lmysqlclient -lpthread ) >>"$log" 2>&1 || build_ok=0
+          "$ROOT/scripts/test/queue_model_test.cc" -lmysqlclient -lpthread ) >>"$log" 2>&1 || build_ok=0
     ( cd "$OJ_DIR" && g++ -std=c++11 -I. -o "$BUILD_DIR/markdown_test" \
-          "$ROOT/test/markdown_test.cc" ) >>"$log" 2>&1 || build_ok=0
+          "$ROOT/scripts/test/markdown_test.cc" ) >>"$log" 2>&1 || build_ok=0
     ( cd "$ROOT" && g++ -std=c++11 -o "$BUILD_DIR/seccomp_test" \
-          "$ROOT/test/seccomp_test.cc" ) >>"$log" 2>&1 || build_ok=0
+          "$ROOT/scripts/test/seccomp_test.cc" ) >>"$log" 2>&1 || build_ok=0
     if [ "$build_ok" = 0 ]; then
         echo "   [FAIL] 单测编译失败，见 $log"
         tail -n 12 "$log" | sed 's/^/   /'
@@ -304,19 +304,19 @@ if [ "$NO_RESTART" = 1 ]; then
     LOG_BACKEND=$(grep -E '^[[:space:]]*backend[[:space:]]*=' "$OJ_DIR/conf/mail.conf" 2>/dev/null | head -1 | sed 's/.*=//' | tr -d ' \r')
     [ -f "$SERVER_LOG" ] && [ -s "$SERVER_LOG" ] || echo "   [WARN] $SERVER_LOG 为空，email/account 可能拿不到验证码"
     if [ "$MODE" = "sync" ]; then
-        run_phase judge lsir bash "$ROOT/test/judge_regression.sh"
+        run_phase judge lsir bash "$ROOT/scripts/test/judge_regression.sh"
         if [ "$(id -u)" -eq 0 ]; then
-            run_phase scale root bash "$ROOT/test/scale_check.sh"
+            run_phase scale root bash "$ROOT/scripts/test/scale_check.sh"
         else
             record_skip scale "scale_check 需要 root（systemctl 控制判题机实例）"
         fi
     else
-        run_phase async lsir bash "$ROOT/test/async_regression.sh"
-        run_phase admin lsir bash "$ROOT/test/admin_regression.sh"
-        run_phase forum lsir bash "$ROOT/test/forum_regression.sh"
+        run_phase async lsir bash "$ROOT/scripts/test/async_regression.sh"
+        run_phase admin lsir bash "$ROOT/scripts/test/admin_regression.sh"
+        run_phase forum lsir bash "$ROOT/scripts/test/forum_regression.sh"
         if [ "$LOG_BACKEND" = "log" ] || [ "${OJ_MAIL_BACKEND:-}" = "log" ]; then
-            run_phase email lsir bash "$ROOT/test/email_regression.sh"
-            run_phase account lsir bash "$ROOT/test/account_regression.sh"
+            run_phase email lsir bash "$ROOT/scripts/test/email_regression.sh"
+            run_phase account lsir bash "$ROOT/scripts/test/account_regression.sh"
         else
             record_skip email "conf 后端=$LOG_BACKEND 且未设 OJ_MAIL_BACKEND=log"
             record_skip account "conf 后端=$LOG_BACKEND 且未设 OJ_MAIL_BACKEND=log"
@@ -375,14 +375,14 @@ fi
 # 再轮询 DB），同步模式下 /judge 不返回 submission_id，会假失败；所以 admin 放到异步相位。
 info "阶段 A：同步模式（judge）"
 start_oj 0
-run_phase judge lsir bash "$ROOT/test/judge_regression.sh"
+run_phase judge lsir bash "$ROOT/scripts/test/judge_regression.sh"
 stop_manual_oj
 
 # ---------- 扩容自检：使用 conf 里已配置的 N 台常驻实例 ----------
 info "阶段 B：扩容自检（${#MACHINE_ADDRS[@]} 台判题机）"
 if [ "${#MACHINE_ADDRS[@]}" -ge 2 ]; then
     start_oj 0
-    run_phase scale root bash "$ROOT/test/scale_check.sh"
+    run_phase scale root bash "$ROOT/scripts/test/scale_check.sh"
     stop_manual_oj
 else
     record_skip scale "conf 里只有 1 台判题机，无法测横向扩容"
@@ -417,7 +417,7 @@ if [ "$WITH_OFFLINE" = 1 ]; then
         CONF_TOUCHED=1
         start_oj 0
         run_phase judge_offline root env OJ_START_CMD="systemctl start compile_server" \
-            bash "$ROOT/test/judge_regression.sh" --offline
+            bash "$ROOT/scripts/test/judge_regression.sh" --offline
         stop_manual_oj
         rm -rf /tmp/oj_regress_payload
         systemctl stop oj-regression-cs 2>/dev/null || true
@@ -434,7 +434,7 @@ fi
 # ---------- 离线假判题机（无需 g++/root/真实判题机） ----------
 info "阶段 D：离线假判题机（offline_regression.sh）"
 stop_manual_oj
-run_phase offline lsir bash "$ROOT/test/offline_regression.sh"
+run_phase offline lsir bash "$ROOT/scripts/test/offline_regression.sh"
 stop_manual_oj
 pkill -f "fake_compile_server.py" 2>/dev/null || true
 restore_service_machine_conf
@@ -442,11 +442,11 @@ restore_service_machine_conf
 # ---------- 异步相位：async + forum + email + account ----------
 info "阶段 E：异步模式（async / admin / forum / email / account）"
 start_oj 1
-run_phase async lsir bash "$ROOT/test/async_regression.sh"
-run_phase admin lsir bash "$ROOT/test/admin_regression.sh"
-run_phase forum lsir bash "$ROOT/test/forum_regression.sh"
-run_phase email lsir bash "$ROOT/test/email_regression.sh"
-run_phase account lsir bash "$ROOT/test/account_regression.sh"
+run_phase async lsir bash "$ROOT/scripts/test/async_regression.sh"
+run_phase admin lsir bash "$ROOT/scripts/test/admin_regression.sh"
+run_phase forum lsir bash "$ROOT/scripts/test/forum_regression.sh"
+run_phase email lsir bash "$ROOT/scripts/test/email_regression.sh"
+run_phase account lsir bash "$ROOT/scripts/test/account_regression.sh"
 stop_manual_oj
 
 # ---------- 恢复与兜底清理 ----------
@@ -470,19 +470,19 @@ mysql_oj -e "DELETE FROM submission WHERE question_number='TESTQ'" >/dev/null 2>
 # M1-4：本 runner 自建的临时账号（judge/async 的 regress01、admin/forum/scale 的 admin01）
 # 以及它们产生的提交/帖子/审计/令牌，跑完统一清理，避免测试数据污染正式库。
 # 只传明确的两个账号；verify01 等其它账号不属于 runner 创建，不在自动清理范围。
-if [ -x "$ROOT/tools/cleanup_test_data.sh" ]; then
+if [ -x "$ROOT/scripts/tools/cleanup_test_data.sh" ]; then
     # root 跑 runner 时降权到 lsir 执行：备份目录/文件保持由站点用户持有，后续手工维护不需要 sudo。
     if [ "$(id -u)" -eq 0 ]; then
-        runuser -u lsir -- bash "$ROOT/tools/cleanup_test_data.sh" --apply --quiet \
+        runuser -u lsir -- bash "$ROOT/scripts/tools/cleanup_test_data.sh" --apply --quiet \
             --user regress01 --user admin01 >"$LOGDIR/cleanup.log" 2>&1 \
             || echo "   [WARN] 回归临时账号清理失败，见 $LOGDIR/cleanup.log"
     else
-        bash "$ROOT/tools/cleanup_test_data.sh" --apply --quiet \
+        bash "$ROOT/scripts/tools/cleanup_test_data.sh" --apply --quiet \
             --user regress01 --user admin01 >"$LOGDIR/cleanup.log" 2>&1 \
             || echo "   [WARN] 回归临时账号清理失败，见 $LOGDIR/cleanup.log"
     fi
 else
-    echo "   [WARN] 缺少 tools/cleanup_test_data.sh，回归临时账号未清理"
+    echo "   [WARN] 缺少 scripts/tools/cleanup_test_data.sh，回归临时账号未清理"
 fi
 
 # ---------- 汇总 ----------

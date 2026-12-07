@@ -2,12 +2,12 @@
 # 离线判题回归：用假判题机跑通 oj_server 的判题链路，不需要 g++/root/真实判题机。
 # 会临时改写 conf/service_machine.conf 并重启 oj_server，退出时自动还原（trap 保证）。
 #
-#   ./test/offline_regression.sh            # 跑全部断言
-#   OJ_KEEP=1 ./test/offline_regression.sh  # 保留现场（调试用）
+#   ./scripts/test/offline_regression.sh            # 跑全部断言
+#   OJ_KEEP=1 ./scripts/test/offline_regression.sh  # 保留现场（调试用）
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OJ="$(cd "$ROOT/.." && pwd)/apps/oj_server"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OJ="$ROOT/apps/oj_server"
 CONF="$OJ/conf/service_machine.conf"
 CONF_BAK="$(mktemp /tmp/oj_conf.XXXXXX)"
 FAKE_PORT="${FAKE_PORT:-8099}"
@@ -59,7 +59,7 @@ echo "== 0) 准备：假判题机 + 指向它的 oj_server"
 cp "$CONF" "$CONF_BAK"
 printf '%s: %s\n' "$FAKE_HOST" "$FAKE_PORT" > "$CONF"
 pkill -f "fake_compile_server.py" 2>/dev/null; sleep 0.3
-( cd "$ROOT" && setsid --fork python3 test/fake_compile_server.py "$FAKE_PORT" </dev/null >/tmp/fake_judge.log 2>&1 & )
+( cd "$ROOT" && setsid --fork python3 "$ROOT/scripts/test/fake_compile_server.py" "$FAKE_PORT" </dev/null >/tmp/fake_judge.log 2>&1 & )
 READY=0
 for _ in $(seq 1 20); do
     if curl -s -m 2 "http://127.0.0.1:$FAKE_PORT/hello" >/dev/null 2>&1; then READY=1; break; fi

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""把 tools/gen_bank/batch_*.py 里的题目落成题库文件与 problem 表记录。
+"""把 scripts/tools/gen_bank/batch_*.py 里的题目落成题库文件与 problem 表记录。
 
 用法：
-  python3 tools/gen_bank/build_bank.py                 # 只校验与预览，不写文件
-  python3 tools/gen_bank/build_bank.py --write         # 写 questions/N/ 下的 desc.txt 与 cases/
-  python3 tools/gen_bank/build_bank.py --write --sql   # 另外生成 tools/gen_bank/problems.sql
-  python3 tools/gen_bank/build_bank.py --write --sql --insert   # 直接灌库
+  python3 scripts/tools/gen_bank/build_bank.py                 # 只校验与预览，不写文件
+  python3 scripts/tools/gen_bank/build_bank.py --write         # 写 questions/N/ 下的 desc.txt 与 cases/
+  python3 scripts/tools/gen_bank/build_bank.py --write --sql   # 另外生成 scripts/tools/gen_bank/problems.sql
+  python3 scripts/tools/gen_bank/build_bank.py --write --sql --insert   # 直接灌库
 
 编号从题库现有最大值 +1 开始，按批次文件、文件内顺序依次分配。
 """
@@ -16,8 +16,8 @@ import sys
 import tempfile
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(BASE))
-QUESTIONS = os.path.join(ROOT, "oj_server", "questions")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(BASE)))
+QUESTIONS = os.path.join(ROOT, "apps", "oj_server", "questions")
 # 数据库连接参数：优先读 OJ_DB_* 环境变量（生产见 /etc/my-oj/db.env），
 # 未设置时回退本机开发默认值。
 DB_ARGS = [
@@ -144,13 +144,13 @@ def main():
     manifest = {str(number): {"title": p["title"], "ref": p["ref"]} for number, p, _ in rows}
     with open(os.path.join(BASE, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
-    print("\n清单已写到 tools/gen_bank/manifest.json（供端到端判题校验用）")
+    print("\n清单已写到 scripts/tools/gen_bank/manifest.json（供端到端判题校验用）")
 
     if not do_sql:
         print("已写题库文件（加 --sql 生成 SQL）")
         return 0
 
-    lines = ["-- 由 tools/gen_bank/build_bank.py 生成，可重复执行",
+    lines = ["-- 由 scripts/tools/gen_bank/build_bank.py 生成，可重复执行",
              "INSERT INTO problem(number,title,star,cpu_limit,mem_limit,mode,status,tags) VALUES"]
     values = []
     for number, p, _ in rows:

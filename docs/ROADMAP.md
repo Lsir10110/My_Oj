@@ -11,7 +11,7 @@
 1. **慢速推进**：同一时间只做一项任务；一项任务的代码量预计超过 1000 行时，先在本文件里拆成多个 commit，再动手。
 2. **单 commit ≤ 1000 行 diff**（不含二进制、生成物、第三方源码、纯删文件）；超限必须再拆。
 3. **回归通过才提交**：每个 commit 前先跑基线，改完跑受影响脚本 + 全量回归（见 §5），结果写进 commit message；不通过不提交。
-4. **每个 commit 独立可回滚**：数据库只加迁移（`dp/016+`），不改已应用迁移；服务单元/配置变更保留旧文件。
+4. **每个 commit 独立可回滚**：数据库只加迁移（`db/migrations/016+`），不改已应用迁移；服务单元/配置变更保留旧文件。
 5. **边界先行**：任务卡里的"只做/不做/兼容性"是验收的一部分，越界需求单独立项。
 6. **安全默认**：新接口必须鉴权 + 输入校验 + 审计；secret 只进本地 conf/环境变量，不进版本库；错误信息不泄露内部细节。
 7. **文档同步**：涉及接口/配置/部署的 commit 必须同步 `README.md` / `docs/api.md` / `docs/architecture.md` 中至少一处。
@@ -83,14 +83,14 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | M0-1 | 本文件 + README 文档索引 | 本次提交 |
 | M0-2 | 仓库瘦身：停止跟踪两个编译产物与 `cpp-httplib-v0.7.15.zip`，补充 `.gitignore` | 本次提交 |
 | M0-3 | SMTP 生产化：QQ SMTP 配置与实测发信（配置不入库） | 已完成（环境） |
-| M0-4 | 一键回归脚本 `test/run_regression.sh` | 已完成（本次提交） |
+| M0-4 | 一键回归脚本 `scripts/test/run_regression.sh` | 已完成（本次提交） |
 | M0-5 | 基线冒烟与现状记录：确认服务、判题、页面、审计、邮件队列 | 本次记录 |
 | M0-6 | 判题机扩容：8081/8082/8083 三台常驻实例 + conf 写入 + 多实例临时文件隔离 | 已完成（本次提交） |
 
 #### M0-4 一键回归脚本
 
 - **目标**：把"同步/异步切换、log 邮件后端、日志落盘、临时账号清理"固化成一个命令，避免每次手工改 conf。
-- **交付物**：`OnlineJudge/test/run_regression.sh`；README「测试」一节更新；`email/account` 脚本支持 `OJ_MAIL_BACKEND` 环境变量（当前只读 conf 文件）。
+- **交付物**：`scripts/scripts/test/run_regression.sh`；README「测试」一节更新；`email/account` 脚本支持 `OJ_MAIL_BACKEND` 环境变量（当前只读 conf 文件）。
 - **实现（2026-12-07）**：
   - `run_regression.sh`（443 行）单文件编排：前置检查（systemd 服务/端口/MySQL/二进制）、运行前快照、10 个相位、统一汇总与退出码、日志落 `/tmp/oj_regression_<ts>/`。
   - 相位顺序：`unit` → `judge`（同步）→ `scale`（8082 双判题机）→ `judge --offline` → `offline`（假判题机）→ `async`/`admin`/`forum`/`email`/`account`（异步）。支持 `--no-restart`、`--with-offline`、`--unit-only`。
@@ -132,7 +132,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **方案**：Caddy 反代（2026-12-07 已定，D1）；`oj_server` 继续监听 `127.0.0.1:8080`。
 - **前置（D2）**：暂无可用域名，本任务暂不启动。候选方案：免费/低价二级域名、Cloudflare Tunnel、内网内部 CA + 自签（仅内网）。域名确定后优先完成本任务；在此之前站点只在内网/本机使用，不直接公网暴露。
 - **改动**：
-  - 反代配置与部署文档（`OnlineJudge/deploy/` + README）；
+  - 反代配置与部署文档（`deploy/` + README）；
   - Cookie 增加 `Secure`，保留 `HttpOnly; SameSite=Lax`；开发环境用 `OJ_INSECURE_COOKIE=1` 显式降级；
   - 安全响应头：`X-Content-Type-Options`、`X-Frame-Options(DENY)`、`Referrer-Policy`、基础 CSP（先 `report`/宽松白名单，避免打坏现有页面）；
   - CSRF：双提交 Cookie + 表单隐藏字段/JSON 头（`X-CSRF-Token`），只保护写操作；`/judge`、登录、注册、管理端全部覆盖；GET 不改状态。
@@ -154,7 +154,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 #### M1-3 备份与恢复
 
 - **目标**：每日自动备份，且恢复步骤经过演练。
-- **改动**：`OnlineJudge/deploy/backup.sh`（`mysqldump --single-transaction` + 题目目录 + 脱敏 conf，权限 600，保留 7 日/4 周）；`restore.sh`（恢复到临时库验证）；systemd timer 或 cron 安装步骤；README 运维章节。
+- **改动**：`deploy/backup.sh`（`mysqldump --single-transaction` + 题目目录 + 脱敏 conf，权限 600，保留 7 日/4 周）；`restore.sh`（恢复到临时库验证）；systemd timer 或 cron 安装步骤；README 运维章节。
 - **边界**：不备份编译产物与日志；不做异地容灾（后续）；备份目录与运行目录分离；备份文件不包含明文 SMTP 口令，或整体加密并文档说明。
 - **提交拆分**：M1-3a 备份脚本 + systemd 单元（约 224 行）；M1-3b 恢复演练脚本 + README/ROADMAP 文档（约 210 行）。
 - **回归**：备份产物可解压/可导入；恢复演练到临时库后抽查表行数与题目文件；定时器触发一次并留记录。
@@ -170,12 +170,12 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 #### M1-4 测试数据清理与管理员交接
 
 - **目标**：清除测试账号/测试提交/测试帖，正式管理员可登录，`user_identity` 回填完成。
-- **改动**：`OnlineJudge/tools/cleanup_test_data.sh`（默认 dry-run，列出将删除的行；确认后才执行；执行前自动备份）；删除/禁用 `verify01` 等测试账号；创建正式管理员（走正常注册 + 邮箱验证 + 提权流程）；`docs/forum-design.md` §17 的存量账号回填要求在正式数据上复核。
+- **改动**：`scripts/tools/cleanup_test_data.sh`（默认 dry-run，列出将删除的行；确认后才执行；执行前自动备份）；删除/禁用 `verify01` 等测试账号；创建正式管理员（走正常注册 + 邮箱验证 + 提权流程）；`docs/forum-design.md` §17 的存量账号回填要求在正式数据上复核。
 - **边界**：只清理明确列出的测试标识；不删任何真实用户；脚本可重复执行；`admin_regression`/回归临时账号由测试脚本自建自清，不依赖线上账号。
 - **提交拆分**：M1-4 单 commit（清理脚本约 150 行 + runner 兜底 + 回归脚本适配 + README/ROADMAP）。
 - **实现（2026-12-07）**：
-  - `OnlineJudge/tools/cleanup_test_data.sh`：默认 dry-run；`--apply` 前 `mysqldump --single-transaction`
-    整库备份到 `tools/cleanup_backups/`（600、已 gitignore）；单事务删除目标账号的提交/主题/回复/点赞/举报/
+  - `scripts/tools/cleanup_test_data.sh`：默认 dry-run；`--apply` 前 `mysqldump --single-transaction`
+    整库备份到 `scripts/tools/cleanup_backups/`（600、已 gitignore）；单事务删除目标账号的提交/主题/回复/点赞/举报/
     邮件令牌/审计日志与身份，再删账号；结束校验残留为 0；可重复执行。
   - 实际清理：`verify01/regress01/admin01` 3 个账号、331 条提交、4 个主题、1 个点赞、189 条审计、4 条邮件令牌；
     备份 `l_oj_cleanup_20261207-150906.sql`（860K）；清理后题目 140、板块 3 保持不变。
@@ -193,7 +193,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
       `__fixture_forum` 供 `cleanup` 精确删除，测试临时帖作者同步动态化；
     - `scale_check.sh` 并发提交非 AC 时只计数、没有诊断信息；失败时打印该提交的
       `id/verdict/status/reason/stdout`，便于区分真判错与环境抖动。
-  - 修复后全量回归（`sudo ./test/run_regression.sh --with-offline`，日志
+  - 修复后全量回归（`sudo ./scripts/test/run_regression.sh --with-offline`，日志
     `/tmp/oj_regression_20261207-153952/`）：**judge 79、scale 12、judge_offline 80、offline 12、
     async 22、admin 158、forum 154、email 34、account 44，失败 0、跳过 0、退出码 0**；结束后三台
     判题机 active、conf 恢复三行、库中仅正式 `admin`（1 条历史验证码令牌），无回归残留。
@@ -215,7 +215,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **M1-5a 实现（2026-12-07）**：
   - `oj_server/db_conf.hpp`：连接参数改为 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` 环境变量优先，未设置时回退开发默认值（源码不再需要改代码换库）。
   - 新增 `deploy/oj_server.service`（调度层 systemd 单元，`EnvironmentFile=-/etc/my-oj/db.env`）与 `deploy/db.env.example`；本机已安装 `/etc/my-oj/db.env`（root:root 600），`oj_server` 进程环境可见 `OJ_DB_*`，首页 200。
-  - 新增 `test/db_env.sh`：统一 `mysql_oj` 连接函数，优先级为调用方变量 > `/etc/my-oj/db.env`（root 可读时）> 开发默认值；9 个回归脚本与 `run_regression.sh` 全部改用；`queue_model_test.cc`、`tools/gen_bank/build_bank.py` 同步读 `OJ_DB_*`（默认值仍可直接跑）。
+  - 新增 `scripts/test/db_env.sh`：统一 `mysql_oj` 连接函数，优先级为调用方变量 > `/etc/my-oj/db.env`（root 可读时）> 开发默认值；9 个回归脚本与 `run_regression.sh` 全部改用；`queue_model_test.cc`、`scripts/tools/gen_bank/build_bank.py` 同步读 `OJ_DB_*`（默认值仍可直接跑）。
   - README「快速开始 / 配置 / 部署 / 测试」补充 db.env 的创建、权限、轮换与 systemd 安装步骤。
   - 验证：`OJ_DB_PASS=错口令` 时 `queue_model_test` 明确报连接失败并退出 1，`OJ_DB_NAME=不存在` 时 `build_bank.py` 失败退出；unit 8/0；全量 `--with-offline` **EXIT=0、0 失败**（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）。
 - **M1-5b 实现（2026-12-07）**：
@@ -230,7 +230,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **目标**：生产用 SMTP、测试用 log，互不干扰；发信故障可见。
 - **实现（2026-12-07）**：
   - `mail.conf.example` 重写：QQ 邮箱（smtps 465 + 授权码 + from 与 user 一致）、网易 163、企业自建 SMTP 三组示例，默认 `backend = log`，注明不要提交真实口令。
-  - `test/run_regression.sh` 开头 `export OJ_MAIL_BACKEND=log`：环境变量优先级高于 `conf/mail.conf`，即使生产配的 curl，回归也绝不会真发信；email/account 阶段不再因生产配置而跳过。
+  - `scripts/test/run_regression.sh` 开头 `export OJ_MAIL_BACKEND=log`：环境变量优先级高于 `conf/mail.conf`，即使生产配的 curl，回归也绝不会真发信；email/account 阶段不再因生产配置而跳过。
   - `MailQueue` 记录最近一次「放弃发送」的收件人/时间/原因（`last_error` 等），经 `MailQueueStats`/`MailStatus` 透传；`/admin/mail` 新增「最近一次放弃发送」区块（无失败不显示），队列积压继续由「待发送」展示。
   - README 补全「注册收不到验证码」排查（邮件自检、授权码、from 一致、465 出网、base_url、log 后端）。
 - **手工验证**：生产 SMTP 真实发测试邮件成功；手工用错误 SMTP 地址起实例，注册发码返回 502「已加入重试」，约 30 秒后 `/admin/mail` 显示 `curl 发送失败（退出码 7）` + 收件人 + 时间；drill 数据已清理、systemd 已恢复。
@@ -242,8 +242,9 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 > 目标结构、文件映射、路径同步清单、分片与验收标准见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 
 - **背景**：用户决定做大重排（顶层 `apps/` + `libs/`）。当前 `oj_server/` 24 个头文件与 Makefile/conf/questions/templatehtml/wwwroot 平铺，路由/控制/模型/视图没有目录边界；`third_path/` 跟踪 55 个冗余第三方文件（仅需 1 个 `httplib.h`）。
-- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位 → S3 路由与分层拆分 → S4 前端资产收拢 → S5 死代码清理与架构文档。
+- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位（已完成）→ S3 路由与分层拆分 → S4 前端资产收拢 → S5 死代码清理与架构文档。
 - **约束**：纯移动切片不改行为；每片 1 个 commit（≤300–500 行 diff）；每片全量回归 EXIT=0 才提交推送；systemd 单元每次同步重装并验证；备份在 S2c 前手动跑一次。
+- **S2d（已完成 2026-12-07）**：`dp/`→`db/migrations/`、`test/`→`scripts/test/`、`tools/`→`scripts/tools/`、`FRONTEND_STYLE.md`→`docs/frontend-style.md`，`deploy/` 与 `.vscode/` 提升到仓库根，删除 `OnlineJudge/` 空壳与子 `.gitignore`；脚本 `ROOT` 统一指向仓库根、相对路径改 `apps/...`；`my-oj-backup.service` 的 `ExecStart` 改根路径并重装；README/ROADMAP/architecture/forum-design/frontend-style 全量同步；全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）；备份/恢复演练通过（784K 归档，13 表行数、题库文件数与哈希一致）。
 - **验收**：`OnlineJudge/`、`third_path/`、根目录 zip 消失；`apps/libs/db/deploy/scripts/docs` 就位；`grep OnlineJudge/`/`/home/lsir`（排除本地文件）为 0；两个应用从新路径构建；全量回归 569 项全绿 + 备份恢复演练通过。
 
 ### M2 可观测与发布流程
@@ -251,7 +252,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 #### M2-1 指标采样落库 + 最小告警
 
 - **目标**：有历史曲线，异常能主动发现（至少邮件/日志告警）。
-- **改动**：`dp/016_create_metrics.sql`（如 `metric_sample`）；后台定时采样（如 60s）：队列长度、判题机在线数、近 1 小时平均/最大耗时、提交失败率；`/admin/metrics` 增加趋势（表格或内联 SVG 即可）；阈值配置化，触发写审计/发邮件（复用 mail queue）。
+- **改动**：`db/migrations/016_create_metrics.sql`（如 `metric_sample`）；后台定时采样（如 60s）：队列长度、判题机在线数、近 1 小时平均/最大耗时、提交失败率；`/admin/metrics` 增加趋势（表格或内联 SVG 即可）；阈值配置化，触发写审计/发邮件（复用 mail queue）。
 - **边界**：不引入 Prometheus/Grafana；采样表按天/周清理；采样失败不影响主流程。
 - **提交拆分**：M2-1a 表+采样+清理（≤400 行）；M2-1b 页面趋势+告警（≤400 行）。
 - **回归**：metrics 回归更新；模拟判题机离线/队列堆积触发告警；采样任务不阻塞请求。
@@ -332,7 +333,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 1. **构建**：源码构建成功；`oj_server`/`compile_server` 版本与预期提交一致。
 2. **回归**：全量回归全绿；判题机故障演练、扩容演练通过。
 3. **安全**：HTTPS/HSTS；Cookie `Secure`；CSRF；登录锁定（现有）；默认/测试口令已清；8081/3306 不对外；防火墙只开 80/443/22。提交频控按 D4 暂缓，上线后观察队列。
-4. **数据**：备份成功且恢复演练通过；迁移到最新 `dp/016+`；测试数据为 0。
+4. **数据**：备份成功且恢复演练通过；迁移到最新 `db/migrations/016+`；测试数据为 0。
 5. **邮件**：真实发信成功；`base_url` 与域名一致；退信/重试队列可见。
 6. **服务**：`systemctl enable` 开机自启；重启后自动恢复；磁盘余量 > 20%；日志轮转生效。
 7. **监控**：判题机离线、队列积压、备份失败至少各有一个告警出口。
@@ -381,6 +382,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M1-5a 数据库凭据外置 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；错误口令/库名负向验证通过 | `OJ_DB_*` 环境变量 + `/etc/my-oj/db.env` + systemd EnvironmentFile；测试脚本统一 `db_env.sh` |
 | 2026-12-07 | M1-5b 服务加固与暴露面收敛 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；沙箱/监听手工验证通过 | 判题机默认回环；`ProtectHome=read-only`；README 安全加固与防火墙步骤 |
 | 2026-12-07 | M1-6 邮件生产化与测试隔离 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；真实发信与失败诊断手工验证通过 | runner 强制 log；`/admin/mail` 最近失败原因；mail.conf.example QQ/163 示例；README 验证码排查 |
+| 2026-12-07 | S2d `dp`/`test`/`tools`/文档归位 | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；备份/恢复演练通过 | `dp`→`db/migrations`、`test`→`scripts/test`、`tools`→`scripts/tools`、`deploy`/`.vscode` 提根；删 `OnlineJudge/` 空壳；脚本 ROOT/相对路径与文档全量同步；`my-oj-backup.service` ExecStart 更新并重装 |
 | 2026-12-07 | S2c `oj_server` 迁移到 `apps/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；三台判题机 active | 目录 `OnlineJudge/oj_server`→`apps/oj_server`（含题库/模板/静态资源/conf）；`oj_server.service` 重装并重启；runner/judge/scale/admin/offline/account/email/backup/switch/gitignore 路径同步；README/architecture/FRONTEND_STYLE 同步；修复 offline 目录假设与 async 慢提交用例 |
 | 2026-12-07 | S2b `compile_server` 迁移到 `apps/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；三台判题机 active 且以 ojr 运行 | 目录 `OnlineJudge/compile_server`→`apps/compile_server`；systemd 两单元重装；test/run/judge/fake/switch 脚本与 `.gitignore`/README/architecture 路径同步；`seccomp_test` include 修正 |
 | 2026-12-07 | S2a 公共库与 vendor 整理 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `comm/`→`libs/common`、`httplib.h`→`libs/vendor`；删除 `third_path`（55 文件/2.2M + 无 `.gitmodules` 的 gitlink）；27 文件 include 更新；README 目录树 |

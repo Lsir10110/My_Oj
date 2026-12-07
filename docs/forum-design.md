@@ -152,7 +152,7 @@ oj_server (8080)
 
 ## 7. 数据模型
 
-迁移文件：`OnlineJudge/dp/013_create_forum.sql`，可重复执行；同时把同样定义并入 `dp/init.sql`（全新安装）。
+迁移文件：`db/migrations/013_create_forum.sql`，可重复执行；同时把同样定义并入 `db/migrations/init.sql`（全新安装）。
 全部 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`，不使用外键（与现有表一致），由应用保证一致性。
 
 ### 7.1 `forum_board`
@@ -472,7 +472,7 @@ UPDATE forum_post SET accepted_reply_id=? WHERE id=? AND author_id=?
 
 ### F1 只读地基（数据 + 浏览）
 
-- `dp/013_create_forum.sql`、`dp/init.sql` 同步；种子版块。
+- `db/migrations/013_create_forum.sql`、`db/migrations/init.sql` 同步；种子版块。
 - `forum_model.hpp`：版块列表、帖子列表（版块/题目/最新/热门）、帖子详情、回复列表。
 - `forum_control.hpp`：只读编排 + 可见性规则。
 - `forum_view.hpp` + `forum_index.html`、`forum_board.html`、`forum_post.html`（先只读）。
@@ -505,7 +505,7 @@ UPDATE forum_post SET accepted_reply_id=? WHERE id=? AND author_id=?
 
 ## 14. 测试计划
 
-新增 `OnlineJudge/test/forum_regression.sh`，约 60–70 条断言，覆盖：
+新增 `scripts/test/forum_regression.sh`，约 60–70 条断言，覆盖：
 
 1. **读写闭环**：发帖、回复、编辑、删除、采纳、点赞、举报。
 2. **权限矩阵**：游客/普通用户/作者/管理员/被封禁用户逐项断言。

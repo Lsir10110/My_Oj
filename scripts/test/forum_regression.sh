@@ -9,13 +9,13 @@
 #   4. 转义：标题与正文里的 <script> 必须变成实体
 #   5. 导航：公开页面都有"论坛"入口，题目页有"讨论区"
 #
-# 用法：./test/forum_regression.sh
+# 用法：./scripts/test/forum_regression.sh
 # 前置：oj_server 监听 8080；mysql 可用；库中至少有一个账号（
 #       优先用 judge 回归建的 regress01，干净库先跑 judge_regression.sh）
 # ============================================================
 set -u
 
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 
 OJ="http://127.0.0.1:8080"
 PASS=0

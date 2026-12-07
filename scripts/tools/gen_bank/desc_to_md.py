@@ -27,9 +27,9 @@
     ## 提示
 
 用法：
-    ./tools/gen_bank/desc_to_md.py                # 干跑：逐题转换并校验文本等价
-    ./tools/gen_bank/desc_to_md.py --write        # 真正写回 desc.txt
-    ./tools/gen_bank/desc_to_md.py --show 13      # 只看第 13 题的转换结果
+    ./scripts/tools/gen_bank/desc_to_md.py                # 干跑：逐题转换并校验文本等价
+    ./scripts/tools/gen_bank/desc_to_md.py --write        # 真正写回 desc.txt
+    ./scripts/tools/gen_bank/desc_to_md.py --show 13      # 只看第 13 题的转换结果
 """
 import argparse
 import glob
@@ -37,8 +37,8 @@ import os
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-QDIR = os.path.join(ROOT, "oj_server", "questions")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+QDIR = os.path.join(ROOT, "apps", "oj_server", "questions")
 
 # 行首标签（可带编号），全角/半角冒号都认
 LABEL_RE = re.compile(

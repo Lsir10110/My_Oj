@@ -15,5 +15,5 @@ IOSchedulingPriority=7
 PrivateTmp=true
 ProtectSystem=full
 # 备份脚本与题库目录只读，写入仅发生在 $HOME/backups/my-oj
-ExecStart=/home/lsir/my-oj/OnlineJudge/deploy/backup.sh
+ExecStart=/home/lsir/my-oj/deploy/backup.sh
 TimeoutStartSec=10min

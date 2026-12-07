@@ -1,6 +1,6 @@
 # 结构重排方案（S 阶段）
 
-> 状态：S1 已执行（2026-12-07）；S2 起待执行。
+> 状态：S1–S2d 已执行（2026-12-07）；S3 起待执行。
 > 决策依据：用户 2026-12-07 决定「做大重排（顶层 `apps/` + `libs/`），同步所有文件中的路径，
 > 每片重排后跑全量回归，无用脚本可删除」。
 > 基线：`c521951`，全量回归 569 项全绿（judge 79 / scale 12 / judge_offline 80 / offline 12 /
@@ -94,7 +94,7 @@ my-oj/
 | `scripts/test/*.sh`、`run_regression.sh`、`db_env.sh` | `ROOT`/`OJ_DIR`/`CS_DIR`/二进制/conf/日志路径；systemd 单元名不变 |
 | `scripts/tools/cleanup_test_data.sh`、`gen_bank/*.py` | 题目目录、DB 参数、SPEC 引用 |
 | `README.md`、`docs/*.md`、`LOCAL_SETUP.md`（本地） | 所有目录树、命令、链接 |
-| `.gitignore` | `apps/oj_server/oj_server`、`apps/compile_server/compile_server`、`apps/*/temp/`、`*/questions/_deleted`、`*/questions/.staging`、`**/test/queue_model_test` 等 |
+| `.gitignore` | `apps/oj_server/oj_server`、`apps/compile_server/compile_server`、`apps/*/temp/`、`*/questions/_deleted`、`*/questions/.staging`、`**/queue_model_test`、`**/markdown_test`、`**/seccomp_test` 等 |
 | `db/migrations/*.sql` 注释、ROADMAP 引用 | 路径更新 |
 | `.vscode/launch.json`（本地未跟踪） | 可选更新 |
 
@@ -112,7 +112,7 @@ grep -rn "OnlineJudge/" --exclude-dir=.git --exclude-dir=third_path . # 应为 0
 | **S2a**（已完成 2026-12-07） | 建 `libs/`，`comm/`→`libs/common`，`httplib.h`→`libs/vendor`；删除 `third_path`；改源码 include（两 Makefile 本无 `-I`）；构建 | ≤300 行 | 全量 |
 | **S2b**（已完成 2026-12-07） | `compile_server/`→`apps/compile_server/`；deploy 两单元路径同步并重装；`test/fake_compile_server.py`、`offline_regression.sh`、README 同步 | ≤350 行 | 全量 + 三台判题机 active |
 | **S2c**（已完成 2026-12-07） | `oj_server/`→`apps/oj_server/`；deploy `oj_server.service` 路径同步并重装；runner/备份/清理脚本/文档全量同步；二进制重编译 | ≤500 行 | 全量 |
-| **S2d** | `dp/`→`db/migrations/`；`test/`→`scripts/test/`；`tools/`→`scripts/tools/`；`FRONTEND_STYLE.md`→`docs/`；根目录清理；`.gitignore` 更新 | ≤400 行 | 全量 |
+| **S2d**（已完成 2026-12-07） | `dp/`→`db/migrations/`；`test/`→`scripts/test/`；`tools/`→`scripts/tools/`；`FRONTEND_STYLE.md`→`docs/frontend-style.md`；`deploy/` 提升到根；`.vscode` 提根；删除 `OnlineJudge/` 空壳与子 `.gitignore`；`.gitignore` 更新 | ≤400 行 | 全量 |
 | **S3** | `oj_server.cc` 拆 `app/`+`routes/`；control/model/view/infra 分目录（纯移动） | 每 commit ≤300 行 | 每个域 commit 后全量 |
 | **S4** | `templatehtml/`+`wwwroot/`→`assets/`；抽公共导航/页脚 partial；C++ 常量同步 | ≤400 行 | 全量 |
 | **S5** | 死代码/无用脚本清理；`docs/architecture.md` 依赖规则；结构验收 | ≤250 行 | 全量 |

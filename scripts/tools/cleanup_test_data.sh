@@ -8,17 +8,17 @@
 #   * 可重复执行；清理完自动校验，不留给孤儿外键引用。
 #
 # 用法：
-#   tools/cleanup_test_data.sh                       # dry-run，列出将删除的行
-#   tools/cleanup_test_data.sh --apply               # 备份后执行
-#   tools/cleanup_test_data.sh --apply --user demo1  # 追加/替换目标账号（可多次 --user）
-#   tools/cleanup_test_data.sh --apply --quiet       # 只输出结论（回归 runner 用）
+#   scripts/tools/cleanup_test_data.sh                       # dry-run，列出将删除的行
+#   scripts/tools/cleanup_test_data.sh --apply               # 备份后执行
+#   scripts/tools/cleanup_test_data.sh --apply --user demo1  # 追加/替换目标账号（可多次 --user）
+#   scripts/tools/cleanup_test_data.sh --apply --quiet       # 只输出结论（回归 runner 用）
 set -euo pipefail
-cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."   # 切到 OnlineJudge/
+cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.."   # 切到仓库根
 
 DB_NAME="${OJ_DB_NAME:-l_oj}"
 DB_USER="${OJ_DB_USER:-oj}"
 DB_PASS="${OJ_DB_PASS:-oj123456}"
-BACKUP_DIR="${OJ_CLEANUP_BACKUP_DIR:-$PWD/tools/cleanup_backups}"
+BACKUP_DIR="${OJ_CLEANUP_BACKUP_DIR:-$PWD/scripts/tools/cleanup_backups}"
 APPLY=0
 QUIET=0
 TARGET_USERS=()

@@ -56,12 +56,13 @@
 ## 目录结构
 
 ```
-MyOnlineJudge/
+my-oj/
 ├── README.md                    本文件
 ├── docs/
 │   ├── architecture.md          架构、判题链路、沙箱、数据模型
 │   ├── api.md                   HTTP 接口与错误码
-│   └── forum-design.md          论坛设计：边界、数据模型、分阶段计划
+│   ├── forum-design.md          论坛设计：边界、数据模型、分阶段计划
+│   └── frontend-style.md        前端设计约定
 ├── libs/
 │   ├── common/                  公共模块（Log / Util / Crypto / Jwt / JudgeToken）
 │   └── vendor/httplib.h         header-only HTTP 库
@@ -96,12 +97,11 @@ MyOnlineJudge/
 │   │   ├── templatehtml/        服务端模板
 │   │   ├── wwwroot/             静态页面、样式与本地 ACE/jQuery
 │   │   └── conf/                判题机列表、口令、发信配置
-├── OnlineJudge/
-│   ├── dp/                      数据库脚本（建库与增量升级）
-│   ├── deploy/                  systemd 单元与部署脚本
+├── db/migrations/               数据库脚本（建库与增量升级 001–015）
+├── deploy/                      systemd 单元、备份/恢复与部署脚本
+├── scripts/
 │   ├── test/                    回归脚本与数据层单测
-│   ├── tools/gen_bank/          题库生成与校验工具
-│   └── FRONTEND_STYLE.md        前端设计约定
+│   └── tools/                   测试数据清理与题库生成/校验工具
 ```
 
 ## 依赖
@@ -130,18 +130,18 @@ sudo apt install -y build-essential default-libmysqlclient-dev \
 ### 1. 初始化数据库
 
 ```bash
-cd OnlineJudge
+cd /path/to/my-oj
 
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
-sudo mysql < dp/001_create_l_oj.sql
+sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–014）
-for f in dp/00[2-9]_*.sql dp/01[0-5]_*.sql; do
+# 其余升级脚本按编号顺序执行（002–015），全新库可整目录顺序执行
+for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-5]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
 ```
 
-> `dp/007` 是历史时区数据的修正脚本、`dp/008` 是初始标签种子，全新库执行不影响结果。
+> `db/migrations/007` 是历史时区数据的修正脚本、`008` 是初始标签种子，全新库执行不影响结果。
 > 连接参数由环境变量 `OJ_DB_*` 提供（默认 `127.0.0.1 / oj / oj123456 / l_oj`），生产写入
 > `/etc/my-oj/db.env`，见「配置 / 4. 数据库凭据」。
 
@@ -200,7 +200,7 @@ cd ../oj_server && make
 
    ```bash
    sudo install -d -m 700 /etc/my-oj
-   sudo install -m 600 OnlineJudge/deploy/db.env.example /etc/my-oj/db.env
+   sudo install -m 600 deploy/db.env.example /etc/my-oj/db.env
    sudoedit /etc/my-oj/db.env    # 改 OJ_DB_USER / OJ_DB_PASS
    ```
 
@@ -252,17 +252,17 @@ mysql -uoj -poj123456 -D l_oj -e "UPDATE user SET role=1 WHERE username='你的�
 测试与回归会在库里留下 `verify01`、`regress01`、`admin01` 及其提交/帖子/审计日志。上线前执行：
 
 ```bash
-cd OnlineJudge
-tools/cleanup_test_data.sh            # 默认 dry-run：只列清单，不动库
-tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再在单事务里删除
+cd /path/to/my-oj
+scripts/tools/cleanup_test_data.sh            # 默认 dry-run：只列清单，不动库
+scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再在单事务里删除
 ```
 
 - 默认目标账号：`verify01 regress01 admin01`；清理其他测试账号用 `--user 用户名`（可重复）。
 - 只按"明确列出的用户名"删除，不按角色/邮箱后缀猜；不碰题目、板块、站点配置与真实用户。
-- 备份位置 `tools/cleanup_backups/`（权限 600、已 gitignore）；回滚：
+- 备份位置 `scripts/tools/cleanup_backups/`（权限 600、已 gitignore）；回滚：
 
   ```bash
-  mysql -uoj -poj123456 -D l_oj < tools/cleanup_backups/l_oj_cleanup_<时间>.sql
+  mysql -uoj -poj123456 -D l_oj < scripts/tools/cleanup_backups/l_oj_cleanup_<时间>.sql
   ```
 
 - 脚本可重复执行，结束时自动校验目标数据为 0。回归 runner 结束时会用本工具清理它自建的
@@ -324,7 +324,7 @@ tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再在单�
 ### systemd（推荐）
 
 ```bash
-sudo OnlineJudge/deploy/switch_to_ojrun.sh
+sudo deploy/switch_to_ojrun.sh
 ```
 
 脚本会创建/确认 `ojrun` 用户与目录权限，安装 `compile_server.service` 并启动，最后做一次健康检查。
@@ -335,10 +335,10 @@ sudo OnlineJudge/deploy/switch_to_ojrun.sh
 ```bash
 # 首次部署：数据库凭据文件（可先用模板默认值，生产务必改强口令）
 sudo install -d -m 700 /etc/my-oj
-sudo install -m 600 OnlineJudge/deploy/db.env.example /etc/my-oj/db.env
+sudo install -m 600 deploy/db.env.example /etc/my-oj/db.env
 sudoedit /etc/my-oj/db.env
 
-sudo cp OnlineJudge/deploy/oj_server.service /etc/systemd/system/
+sudo cp deploy/oj_server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now oj_server
 systemctl status oj_server --no-pager
@@ -353,7 +353,7 @@ sudo systemctl restart oj_server
 
 ```bash
 # 1) 安装多实例模板（首次）
-sudo cp OnlineJudge/deploy/compile_server@.service /etc/systemd/system/
+sudo cp deploy/compile_server@.service /etc/systemd/system/
 sudo systemctl daemon-reload
 
 # 2) 启动 8082/8083，并设为开机自启；实例名就是端口号
@@ -372,14 +372,14 @@ curl -s -b admin.cookie http://127.0.0.1:8080/admin/machines
 摘除，恢复后由 5 秒一次的探活自动放回调度池。在线状态与队列积压可在 `/admin/machines`、
 `/admin/metrics` 查看。
 
-扩容自检：`sudo ./test/scale_check.sh`（要求同步模式 `OJ_ASYNC_JUDGE=0`，会停/起最后一台实例验证
+扩容自检：`sudo ./scripts/test/scale_check.sh`（要求同步模式 `OJ_ASYNC_JUDGE=0`，会停/起最后一台实例验证
 探活摘除与自动恢复，结束后自动拉起）。
 
 判题机默认只监听 `127.0.0.1`（本机多实例场景足够）。跨机部署时，在 `ExecStart` 里加第二个参数
 `0.0.0.0`（或设置环境变量 `OJ_LISTEN_ADDR=0.0.0.0`），并只允许调度层主机访问该端口：
 
 ```ini
-ExecStart=/home/lsir/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
+ExecStart=/path/to/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 ```
 
 ### 安全加固（M1-5b）
@@ -418,13 +418,13 @@ ExecStart=/home/lsir/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 
 ```bash
 # 手动备份（默认连本机 l_oj，可用 OJ_DB_* 覆盖）
-OnlineJudge/deploy/backup.sh
+deploy/backup.sh
 
 # 只清理过期备份
-OnlineJudge/deploy/backup.sh --prune-only
+deploy/backup.sh --prune-only
 
 # 自定义保留策略/目录
-OJ_BACKUP_DIR=/data/backups OJ_BACKUP_KEEP_DAYS=14 OnlineJudge/deploy/backup.sh
+OJ_BACKUP_DIR=/data/backups OJ_BACKUP_KEEP_DAYS=14 deploy/backup.sh
 ```
 
 归档内容：`db/l_oj.sql`、`questions/`、`conf/service_machine.conf`、`MANIFEST`（表行数、文件哈希、
@@ -434,7 +434,7 @@ git commit，用于恢复校验）。**不包含** `mail.conf`、`jwt.conf`、�
 恢复演练（还原到临时库逐表核对，不影响 `l_oj`）：
 
 ```bash
-sudo OnlineJudge/deploy/restore.sh ~/backups/my-oj/my-oj-*.tar.gz \
+sudo deploy/restore.sh ~/backups/my-oj/my-oj-*.tar.gz \
      --admin-cnf /etc/mysql/debian.cnf
 ```
 
@@ -455,7 +455,7 @@ sudo OnlineJudge/deploy/restore.sh ~/backups/my-oj/my-oj-*.tar.gz \
 错过会开机补跑：
 
 ```bash
-sudo cp OnlineJudge/deploy/my-oj-backup.{service,timer} /etc/systemd/system/
+sudo cp deploy/my-oj-backup.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now my-oj-backup.timer
 systemctl list-timers my-oj-backup.timer
@@ -466,21 +466,21 @@ systemctl list-timers my-oj-backup.timer
 
 ## 测试
 
-所有脚本都在 `OnlineJudge/test/` 下，直接执行，无需额外框架。数据库连接统一由 `test/db_env.sh`
+所有脚本都在 `scripts/test/` 下，从仓库根目录执行，无需额外框架。数据库连接统一由 `scripts/scripts/test/db_env.sh`
 读取 `OJ_DB_*` 环境变量（默认本机开发账号）；以 root 执行时会自动加载 `/etc/my-oj/db.env`。
 
 一条命令全量回归（systemd 环境需要 root；脚本会自行切同步/异步、用 log 邮件后端，结束后恢复服务和 conf 原样）：
 
 ```bash
-cd OnlineJudge
-sudo ./test/run_regression.sh                 # 单测 + 同步阶段 + 异步阶段，失败不中断、最后汇总
-sudo ./test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（判题机真下线）
-./test/run_regression.sh --unit-only          # 只跑三个单测，不需要 root
+cd /path/to/my-oj
+sudo ./scripts/scripts/test/run_regression.sh                 # 单测 + 同步阶段 + 异步阶段，失败不中断、最后汇总
+sudo ./scripts/scripts/test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（判题机真下线）
+./scripts/scripts/test/run_regression.sh --unit-only          # 只跑三个单测，不需要 root
 ```
 
 日志默认写到 `/tmp/oj_regression_<时间戳>/`，每个脚本一份 `.log`；退出码 0 表示全部通过。
 邮件后端由 `OJ_MAIL_BACKEND=log` 环境变量切换（优先级高于 `conf/mail.conf`），不改动生产配置。
-runner 结束时会调用 `tools/cleanup_test_data.sh` 删除它自建的 `regress01`/`admin01` 及其测试数据，
+runner 结束时会调用 `scripts/tools/cleanup_test_data.sh` 删除它自建的 `regress01`/`admin01` 及其测试数据，
 正式账号与其它数据不受影响。
 
 | 脚本 | 项数 | 说明 |
@@ -500,26 +500,26 @@ runner 结束时会调用 `tools/cleanup_test_data.sh` 删除它自建的 `regre
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
 
 ```bash
-cd OnlineJudge
-./test/async_regression.sh
-./test/admin_regression.sh
-./test/offline_regression.sh
+cd /path/to/my-oj
+./scripts/scripts/test/async_regression.sh
+./scripts/scripts/test/admin_regression.sh
+./scripts/test/offline_regression.sh
 ```
 
 扩容自检（需同步模式与 root；使用 conf 里已配置的 ≥2 台常驻实例，会停/起最后一台验证探活摘除与自动恢复）：
 
 ```bash
 cd apps/oj_server && OJ_ASYNC_JUDGE=0 ./oj_server &
-cd ../../OnlineJudge && sudo ./test/scale_check.sh
+cd /path/to/my-oj && sudo ./scripts/test/scale_check.sh
 ```
 
 题库维护工具：
 
 ```bash
-python3 tools/gen_bank/check_batch.py tools/gen_bank/batch_XX.py   # 单批自检
-python3 tools/gen_bank/desc_to_md.py                              # 旧题面转 Markdown（干跑，加 --write 落盘）
-python3 tools/gen_bank/build_bank.py --write --sql --insert        # 生成并写入题库
-python3 tools/gen_bank/bank_verify.py                              # 提交参考答案，要求全部 AC
+python3 scripts/scripts/tools/gen_bank/check_batch.py scripts/scripts/tools/gen_bank/batch_XX.py   # 单批自检
+python3 scripts/scripts/tools/gen_bank/desc_to_md.py                              # 旧题面转 Markdown（干跑，加 --write 落盘）
+python3 scripts/scripts/tools/gen_bank/build_bank.py --write --sql --insert        # 生成并写入题库
+python3 scripts/tools/gen_bank/bank_verify.py                              # 提交参考答案，要求全部 AC
 ```
 
 ## 文档
@@ -531,7 +531,7 @@ python3 tools/gen_bank/bank_verify.py                              # 提交参�
 | [`docs/api.md`](docs/api.md) | 页面与接口清单、请求/响应格式、业务错误码 |
 | [`docs/forum-design.md`](docs/forum-design.md) | 论坛系统设计：目标与边界、数据模型、路由、权限、分阶段计划 |
 | [`docs/STRUCTURE_PLAN.md`](docs/STRUCTURE_PLAN.md) | 结构重排方案（S 阶段）：目标目录、路径同步清单、分片与回归标准 |
-| [`OnlineJudge/FRONTEND_STYLE.md`](OnlineJudge/FRONTEND_STYLE.md) | 前端设计系统：色板、组件、页面结构约定 |
+| [`docs/frontend-style.md`](docs/frontend-style.md) | 前端设计系统：色板、组件、页面结构约定 |
 
 ## 常见问题
 

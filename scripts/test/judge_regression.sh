@@ -11,16 +11,16 @@
 #   6. --offline：判题机全下线 -> verdict SE 且 5s 内返回（S1 修复：不再死循环）
 #
 # 用法：
-#   ./test/judge_regression.sh              # 常规回归（不动服务）
-#   ./test/judge_regression.sh --offline    # 额外测"判题机下线"，会重启 compile_server
+#   ./scripts/test/judge_regression.sh              # 常规回归（不动服务）
+#   ./scripts/test/judge_regression.sh --offline    # 额外测"判题机下线"，会重启 compile_server
 #
 # 前置：
 #   oj_server 监听 8080，compile_server 监听 8081，
-#   当前目录为 OnlineJudge/（脚本会自己 cd 到项目根目录）
+#   脚本会自己 cd 到项目根目录
 # ============================================================
 set -u
 
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 REPO_ABS="$(pwd)"
 
 OJ="http://127.0.0.1:8080"
@@ -195,7 +195,7 @@ if [ "$(printf '%s' "$probe" | pick verdict)" = "PENDING" ]; then
     echo "  [STOP] 当前 oj_server 运行在异步模式（现在是默认）。"
     echo "         本脚本测的是同步链路，请这样重启后再跑："
     echo "           OJ_ASYNC_JUDGE=0 ./oj_server"
-    echo "         异步模式请跑：./test/async_regression.sh"
+    echo "         异步模式请跑：./scripts/test/async_regression.sh"
     exit 1
 fi
 ok "当前是同步模式（verdict=$(printf '%s' "$probe" | pick verdict)）"
@@ -403,7 +403,7 @@ fi
 # /proc 与 /tmp 都是"权限上人人可读可写"、但不在白名单里的路径，所以能区分出
 # "是 Landlock 在拦"而不是"碰巧目录权限不让进"。
 echo "== 6.2 文件系统沙箱（N3） =="
-SECRET_PATH="$REPO_ABS/../apps/oj_server/user_model.hpp" python3 - "$TMPD" <<'PYEOF'
+SECRET_PATH="$REPO_ABS/apps/oj_server/user_model.hpp" python3 - "$TMPD" <<'PYEOF'
 import json, os, sys
 out = sys.argv[1]
 secret = os.environ.get("SECRET_PATH", "/tmp/secret")
@@ -463,7 +463,7 @@ if [ "${1:-}" = "--offline" ]; then
     if [ -n "$(pgrep -x compile_server)" ] && ! kill -0 "$(pgrep -x compile_server | head -1)" 2>/dev/null; then
         echo "  [SKIP] 当前用户 ($(id -un)) 无权停止 compile_server（归 $(ps -o user= -C compile_server | head -1 | tr -d ' ') 所有）。"
         echo "         想看本节，用 root 跑："
-        echo "         OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./test/judge_regression.sh --offline"
+        echo "         OJ_START_CMD='sudo systemctl restart compile_server' sudo -E ./scripts/test/judge_regression.sh --offline"
         OFFLINE_SKIPPED=1
     fi
     if [ -z "$OFFLINE_SKIPPED" ]; then
@@ -709,7 +709,7 @@ fi
 
 # ---------- 14. 运行沙箱（S10c） ----------
 echo "== 14. 运行沙箱 =="
-CS_DIR="$(cd "$REPO_ABS/.." && pwd)/apps/compile_server"
+CS_DIR="$REPO_ABS/apps/compile_server"
 TEMP_ABS="$CS_DIR/temp"
 sandbox_post() {
     curl -s -m 20 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' \

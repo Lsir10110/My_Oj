@@ -14,15 +14,15 @@
 #   * conf 里 >= 2 台；admin01 可登录（没有就用 regress01 的密码哈希兜底创建）
 #
 # 用法：
-#   sudo ./test/scale_check.sh
-#   OJ_ADMIN_USER=xxx OJ_ADMIN_PASS=yyy sudo -E ./test/scale_check.sh
+#   sudo ./scripts/test/scale_check.sh
+#   OJ_ADMIN_USER=xxx OJ_ADMIN_PASS=yyy sudo -E ./scripts/test/scale_check.sh
 # ============================================================
 set -u
 
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 
 OJ="http://127.0.0.1:8080"
-CONF="../apps/oj_server/conf/service_machine.conf"
+CONF="apps/oj_server/conf/service_machine.conf"
 ADMIN_USER="${OJ_ADMIN_USER:-admin01}"
 ADMIN_PASS="${OJ_ADMIN_PASS:-Test12345}"
 COOKIE="/tmp/oj_scale_cookie.txt"

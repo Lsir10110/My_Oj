@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """端到端校验新题库：把每道新题的参考答案提交给真实判题链路，要求全部 AC。
 
-前置：oj_server 在跑（默认异步），tools/gen_bank/manifest.json 已由 build_bank.py 生成。
+前置：oj_server 在跑（默认异步），scripts/tools/gen_bank/manifest.json 已由 build_bank.py 生成。
 
 用法：
-  python3 tools/gen_bank/bank_verify.py                # 校验 manifest 里的全部题
-  python3 tools/gen_bank/bank_verify.py 14 15 16      # 只校验指定题号
+  python3 scripts/tools/gen_bank/bank_verify.py                # 校验 manifest 里的全部题
+  python3 scripts/tools/gen_bank/bank_verify.py 14 15 16      # 只校验指定题号
 """
 import http.cookiejar
 import json
@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(BASE))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(BASE)))
 OJ = os.environ.get("OJ_BASE", "http://127.0.0.1:8080")
 USER = os.environ.get("OJ_USER", "regress01")
 PASS = os.environ.get("OJ_PASS", "Test12345")
@@ -90,7 +90,7 @@ def wait_done(opener, sid):
 def main():
     manifest_path = os.path.join(BASE, "manifest.json")
     if not os.path.exists(manifest_path):
-        raise SystemExit("缺少 tools/gen_bank/manifest.json，先跑 build_bank.py --write --sql --insert")
+        raise SystemExit("缺少 scripts/tools/gen_bank/manifest.json，先跑 build_bank.py --write --sql --insert")
     with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
 

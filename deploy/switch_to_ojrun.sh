@@ -12,7 +12,7 @@ set -euo pipefail
 
 RUN_USER="${OJ_RUN_USER:-ojrun}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-CS="$(cd "$REPO/.." && pwd)/apps/compile_server"
+CS="$REPO/apps/compile_server"
 
 if ! id "$RUN_USER" >/dev/null 2>&1; then
     echo "用户 $RUN_USER 不存在，先建：useradd -r -s /sbin/nologin $RUN_USER"
@@ -49,8 +49,8 @@ if [ -f "$CS/conf/judge_token" ]; then
 fi
 
 echo "== 3) 收紧不该给判题用户看的目录（oj_server 以自己的用户跑）"
-[ -d "$REPO/../apps/oj_server" ] && chmod 750 "$REPO/../apps/oj_server"
-[ -f "$REPO/../apps/oj_server/conf/judge_token" ] && chmod 640 "$REPO/../apps/oj_server/conf/judge_token"
+[ -d "$REPO/apps/oj_server" ] && chmod 750 "$REPO/apps/oj_server"
+[ -f "$REPO/apps/oj_server/conf/judge_token" ] && chmod 640 "$REPO/apps/oj_server/conf/judge_token"
 
 echo "== 4) 安装并启动 systemd 单元"
 if command -v systemctl >/dev/null 2>&1; then
@@ -82,4 +82,4 @@ echo "== 当前判题服务身份（应该是 $RUN_USER，不是 root）"
 ps -o uid,user,cmd -C compile_server || true
 echo
 echo "== 记得：以 systemd 方式运行时，回归脚本的 --offline 分支要用"
-echo "   OJ_START_CMD='sudo systemctl restart compile_server' ./test/judge_regression.sh --offline"
+echo "   OJ_START_CMD='sudo systemctl restart compile_server' ./scripts/test/judge_regression.sh --offline"

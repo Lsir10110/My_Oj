@@ -167,7 +167,7 @@ apps/oj_server/questions/
 | `forum_report` | `target_type`、`target_id`、`reporter_id`、`reason`、`status`、`handler_id` | 举报与处理记录 |
 | `revoked_token` | `jti`(主键)、`expire_at` | 登出/改密后的 token 黑名单；落库后重启与多实例仍生效 |
 
-升级脚本在 `dp/` 下按编号排列，`001` 建库建账号，`002–014` 为增量。
+升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–014` 为增量。
 
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、

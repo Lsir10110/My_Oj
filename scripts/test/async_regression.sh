@@ -8,7 +8,7 @@
 #
 # 用法：
 #   OJ_ASYNC_JUDGE=1 ./oj_server &        # 先用异步模式起服务
-#   ./test/async_regression.sh
+#   ./scripts/test/async_regression.sh
 #
 # 断言：
 #   1. /judge 立刻返回 PENDING + submission_id（响应里没有判题结果）
@@ -19,7 +19,7 @@
 # ============================================================
 set -u
 
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 
 OJ="http://127.0.0.1:8080"
 USER_NAME="regress01"

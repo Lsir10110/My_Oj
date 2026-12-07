@@ -9,11 +9,11 @@
 #       成功换发 cookie/旧 cookie 失效/新密码可登录）。
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BASE="${OJ_BASE:-http://127.0.0.1:8080}"
 LOG="${OJ_LOG:-/tmp/oj.log}"
 # 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
-. "$ROOT/test/db_env.sh"
+. "$ROOT/scripts/test/db_env.sh"
 
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); printf '[ OK ] %s\n' "$1"; }
@@ -23,7 +23,7 @@ check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1（期望 $3，实际 $2�
 if [ ! -f "$LOG" ]; then echo "[STOP] 找不到日志 $LOG"; exit 1; fi
 curl -s -m 3 -o /dev/null "$BASE/all_questions" || { echo "[STOP] $BASE 不可达"; exit 1; }
 
-CFG_BACKEND=$(grep -E '^[[:space:]]*backend[[:space:]]*=' "$ROOT/../apps/oj_server/conf/mail.conf" 2>/dev/null \
+CFG_BACKEND=$(grep -E '^[[:space:]]*backend[[:space:]]*=' "$ROOT/apps/oj_server/conf/mail.conf" 2>/dev/null \
     | head -1 | sed 's/.*=[[:space:]]*//' | tr -d '\r')
 if [ "$CFG_BACKEND" != "log" ] && [ "${OJ_MAIL_BACKEND:-}" != "log" ]; then
     echo "[STOP] 当前发信后端是 '${CFG_BACKEND:-未配置}'，本脚本需要 log 后端才能从日志抽验证码。"
