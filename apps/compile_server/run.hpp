@@ -118,7 +118,10 @@ namespace ns_runner
             if (realpath(temp_path.c_str(), temp_abs) == nullptr)
                 strncpy(temp_abs, ".", sizeof(temp_abs) - 1);
 
-            int pid = fork();
+            // 重定向文件必须在 fork 之前打开：
+            //   fork 之后父进程再以 O_TRUNC 打开 stdout/stderr，可能抢在子进程写完之后把文件清空，
+            //   表现为并发判题偶发"程序有输出，但回传的 stdout 为空"（真实竞态）。
+            //   先打开再 fork，子进程直接继承这三个 fd，父进程只负责 wait4。
             int _stdin_fd = open(_stdin.c_str(), O_CREAT | O_RDONLY, 0644);
             int _stdout_fd = open(_stdout.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
             int _stderr_fd = open(_stderr.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
@@ -127,6 +130,7 @@ namespace ns_runner
                 LOG(ERROR) << "内部打开文件时出错" << "\n";
                 return -1;
             }
+            int pid = fork();
             if (pid < 0)
             {
                 LOG(ERROR) << "内部创建子进程失败" << "\n";
