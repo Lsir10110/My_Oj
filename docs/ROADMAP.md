@@ -213,7 +213,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **回归**：全量；重启后服务正常、判题正常；外部访问 8081 超时/拒绝；环境变量覆盖生效。
 - **验收**：`systemctl restart` 后自启；`/admin/metrics` 正常；判题机离线恢复演练通过。
 - **M1-5a 实现（2026-12-07）**：
-  - `oj_server/db_conf.hpp`：连接参数改为 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` 环境变量优先，未设置时回退开发默认值（源码不再需要改代码换库）。
+  - `apps/oj_server/infra/db_conf.hpp`：连接参数改为 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` 环境变量优先，未设置时回退开发默认值（源码不再需要改代码换库）。
   - 新增 `deploy/oj_server.service`（调度层 systemd 单元，`EnvironmentFile=-/etc/my-oj/db.env`）与 `deploy/db.env.example`；本机已安装 `/etc/my-oj/db.env`（root:root 600），`oj_server` 进程环境可见 `OJ_DB_*`，首页 200。
   - 新增 `scripts/test/db_env.sh`：统一 `mysql_oj` 连接函数，优先级为调用方变量 > `/etc/my-oj/db.env`（root 可读时）> 开发默认值；9 个回归脚本与 `run_regression.sh` 全部改用；`queue_model_test.cc`、`scripts/tools/gen_bank/build_bank.py` 同步读 `OJ_DB_*`（默认值仍可直接跑）。
   - README「快速开始 / 配置 / 部署 / 测试」补充 db.env 的创建、权限、轮换与 systemd 安装步骤。
@@ -242,9 +242,11 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 > 目标结构、文件映射、路径同步清单、分片与验收标准见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 
 - **背景**：用户决定做大重排（顶层 `apps/` + `libs/`）。当前 `oj_server/` 24 个头文件与 Makefile/conf/questions/templatehtml/wwwroot 平铺，路由/控制/模型/视图没有目录边界；`third_path/` 跟踪 55 个冗余第三方文件（仅需 1 个 `httplib.h`）。
-- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位（已完成）→ S3 路由与分层拆分 → S4 前端资产收拢 → S5 死代码清理与架构文档。
+- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位（已完成）→ S3 路由与分层拆分（进行中：S3a infra 已完成）→ S4 前端资产收拢 → S5 死代码清理与架构文档。
 - **约束**：纯移动切片不改行为；每片 1 个 commit（≤300–500 行 diff）；每片全量回归 EXIT=0 才提交推送；systemd 单元每次同步重装并验证；备份在 S2c 前手动跑一次。
 - **S2d（已完成 2026-12-07）**：`dp/`→`db/migrations/`、`test/`→`scripts/test/`、`tools/`→`scripts/tools/`、`FRONTEND_STYLE.md`→`docs/frontend-style.md`，`deploy/` 与 `.vscode/` 提升到仓库根，删除 `OnlineJudge/` 空壳与子 `.gitignore`；脚本 `ROOT` 统一指向仓库根、相对路径改 `apps/...`；`my-oj-backup.service` 的 `ExecStart` 改根路径并重装；README/ROADMAP/architecture/forum-design/frontend-style 全量同步；全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）；备份/恢复演练通过（784K 归档，13 表行数、题库文件数与哈希一致）。
+- **S3a（已完成 2026-12-07）**：`db_conf.hpp`、`mail_sender.hpp`、`mail_queue.hpp` 移入 `apps/oj_server/infra/`；Makefile 加 `-Iinfra`，runner 单测编译同步；README/architecture/STRUCTURE_PLAN 目录同步；全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）。
+- **附带修复（2026-12-07）**：判题机在并发下父进程 `O_TRUNC` 重定向文件可能截断子进程输出，导致偶发空 stdout/WA；`run.hpp` 改为 `fork()` 前打开三个重定向 fd，重编译后 480 请求并发压测 0 失败。
 - **验收**：`OnlineJudge/`、`third_path/`、根目录 zip 消失；`apps/libs/db/deploy/scripts/docs` 就位；`grep OnlineJudge/`/`/home/lsir`（排除本地文件）为 0；两个应用从新路径构建；全量回归 569 项全绿 + 备份恢复演练通过。
 
 ### M2 可观测与发布流程
@@ -375,6 +377,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M0-5 基线冒烟 | — | 服务/登录/提交 AC/管理端/邮件自检通过 | 详见对话记录 |
 | 2026-12-07 | M0-4a 测试脚本适配 | 本次 | 两次全量 `--with-offline` EXIT=0、0 失败 | cookie 隔离/论坛种子/离线 IP/邮件后端/`Finish` 签名 |
 | 2026-12-07 | M0-4b 回归编排 + 文档 | 本次 | 同上 | `run_regression.sh` 443 行；README/ROADMAP 更新 |
+| 2026-12-07 | S3a oj_server 拆出 `infra/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `db_conf`/`mail_sender`/`mail_queue`→`apps/oj_server/infra/`；Makefile 与 runner 单测加 `-Iinfra`；README/architecture/STRUCTURE_PLAN 同步 |
+| 2026-12-07 | 判题机并发输出截断修复 | 本次 | 全量 `--with-offline` EXIT=0、0 失败；480 请求并发压测 0 失败 | `run.hpp` 重定向 fd 移到 `fork()` 前，避免父进程 `O_TRUNC` 截断子进程输出 |
 | 2026-12-07 | M0-6 判题机扩容（3 台） | 本次 | 全量 `--with-offline` EXIT=0、0 失败；scale 12/0 | 8082/8083 常驻；conf 3 行；temp 文件名加 pid |
 | 2026-12-07 | M1-4 测试数据清理 + 管理员交接 | 本次 | 清理后全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；修复 clean-DB 暴露的 3 处测试假设 | 测试数据 0；正式管理员 `admin`；备份可回滚 |
 | 2026-12-07 | M1-3a 每日备份 + systemd timer | 本次 | 备份/恢复演练/保留策略/失败路径专项验证通过 | 784K 归档；13 表行数与题库哈希一致；每日 03:30 触发 |

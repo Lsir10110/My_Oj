@@ -85,8 +85,10 @@ my-oj/
 │   │   ├── user_model.hpp       用户与身份
 │   │   ├── user_control.hpp     注册 / 登录 / 改密 / 会话
 │   │   ├── email_model.hpp      邮箱验证码
-│   │   ├── mail_sender.hpp      发信（log / curl）
-│   │   ├── mail_queue.hpp       发信失败的后台重试队列
+│   │   ├── infra/               配置与发信基础设施
+│   │   │   ├── db_conf.hpp      数据库连接配置（环境变量优先）
+│   │   │   ├── mail_sender.hpp  发信（log / curl）
+│   │   │   └── mail_queue.hpp   发信失败的后台重试队列
 │   │   ├── admin_control.hpp    管理端
 │   │   ├── admin_model.hpp      题库一致性自检与用例管理
 │   │   ├── admin_log_model.hpp  审计日志

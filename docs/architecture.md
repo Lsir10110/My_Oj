@@ -16,16 +16,17 @@
 
 ## 2. 调度层（oj_server）
 
-按职责拆成 model / control / view 三层，全部 header-only，由 `oj_server.cc` 组装路由：
+按职责拆成 model / control / view / infra 四层，全部 header-only，由 `oj_server.cc` 组装路由；目录拆分进行中（S3）：
 
 | 文件 | 职责 |
 | --- | --- |
+| `infra/db_conf.hpp` | 数据库连接参数（环境变量优先，默认值仅开发用） |
 | `problem_model.hpp` | `problem` 表读写、题号分配、上下线 |
 | `oj_model.hpp` | 题库组装：元数据查库 + 正文读文件；启动时 `Reload()`，支持热加载 |
 | `submission_model.hpp` | 提交落库、列表/详情查询、异步队列（`ClaimPending` / `ResetStale`） |
 | `user_model.hpp` / `user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
-| `email_model.hpp` / `mail_sender.hpp` | 验证码令牌与发信 |
-| `mail_queue.hpp` | 发信失败的后台重试队列 |
+| `email_model.hpp` / `infra/mail_sender.hpp` | 验证码令牌与发信 |
+| `infra/mail_queue.hpp` | 发信失败的后台重试队列 |
 | `admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |
 | `admin_log_model.hpp` / `admin_control.hpp` | 审计日志、管理端页面编排与权限判断 |
 | `oj_control.hpp` | 判题编排、判题机探活、负载均衡、异步 worker |
