@@ -1,6 +1,6 @@
 # 结构重排方案（S 阶段）
 
-> 状态：S1–S2d 已执行（2026-12-07）；S3 完成（S3a infra、S3b model、S3c view、S3d control、S3e app/routes、S3f compile_server，2026-12-07）；S4 完成（assets 收拢 + 导航 partial）；S5 起待执行。
+> 状态：S1–S2d 已执行（2026-12-07）；S3 完成（S3a infra、S3b model、S3c view、S3d control、S3e app/routes、S3f compile_server，2026-12-07）；S4 完成（assets 收拢 + 导航 partial）；S5 完成（死代码清理、依赖规则、结构验收，2026-12-07）。S 阶段结束。
 > 决策依据：用户 2026-12-07 决定「做大重排（顶层 `apps/` + `libs/`），同步所有文件中的路径，
 > 每片重排后跑全量回归，无用脚本可删除」。
 > 基线：`c521951`，全量回归 569 项全绿（judge 79 / scale 12 / judge_offline 80 / offline 12 /
@@ -115,7 +115,7 @@ grep -rn "OnlineJudge/" --exclude-dir=.git --exclude-dir=third_path . # 应为 0
 | **S2d**（已完成 2026-12-07） | `dp/`→`db/migrations/`；`test/`→`scripts/test/`；`tools/`→`scripts/tools/`；`FRONTEND_STYLE.md`→`docs/frontend-style.md`；`deploy/` 提升到根；`.vscode` 提根；删除 `OnlineJudge/` 空壳与子 `.gitignore`；`.gitignore` 更新 | ≤400 行 | 全量 |
 | **S3** | `oj_server.cc` 拆 `app/`+`routes/`；control/model/view/infra 分目录（纯移动）；**S3a infra、S3b model、S3c view、S3d control、S3e app/routes、S3f compile_server 已完成 2026-12-07** | 每 commit ≤300 行 | 每个域 commit 后全量 |
 | **S4** | `templatehtml/`+`wwwroot/`→`assets/{templates,static}/`；C++ 常量同步；导航 partial 抽取（S4b）；页脚各页不同，UI 阶段再统一 | ≤400 行 | 全量 |
-| **S5** | 死代码/无用脚本清理；`docs/architecture.md` 依赖规则；结构验收 | ≤250 行 | 全量 |
+| **S5**（已完成 2026-12-07） | 死代码/无用脚本清理；`docs/architecture.md` 依赖规则；结构验收 | ≤250 行 | 全量 |
 
 每个切片完成后固定检查：
 1. `make clean && make` 两个应用均成功；
@@ -132,12 +132,13 @@ grep -rn "OnlineJudge/" --exclude-dir=.git --exclude-dir=third_path . # 应为 0
 
 ## 8. 验收标准（S 阶段完成）
 
-- [ ] `OnlineJudge/`、`third_path/`、根目录 zip 均不存在；
-- [ ] 目标结构（apps/libs/db/deploy/scripts/docs）就位，README 目录树一致；
-- [ ] `grep "OnlineJudge/"`、`grep "/home/lsir"`（排除本地文件）为 0；
-- [ ] 两个应用从新路径构建成功，4 个 systemd 服务从新单元启动；
-- [ ] 全量回归 569 项全绿，备份/恢复演练通过；
-- [ ] `docs/architecture.md` 写明分层依赖规则，`docs/STRUCTURE_PLAN.md` 标记完成。
+- [x] `OnlineJudge/`、`third_path/`、根目录 zip 均不存在（`git ls-files` 已无这些路径）；
+- [x] 目标结构（apps/libs/db/deploy/scripts/docs）就位，README 目录树一致；
+- [x] 活跃代码/配置里 `OnlineJudge/` 与旧 `/home/lsir/MyOnlineJudge` 引用为 0；例外仅两类且有意保留：`deploy/*.service` 中 systemd 必须的绝对安装路径，以及 ROADMAP/STRUCTURE_PLAN 中描述历史迁移过程的记录文字；
+- [x] 两个应用从新路径构建成功，4 个 systemd 服务从新单元启动；
+- [x] 全量回归 569 项全绿，备份/恢复演练通过；
+- [x] `docs/architecture.md` 写明分层依赖规则，`docs/STRUCTURE_PLAN.md` 标记完成。
+- 遗留（不阻塞 S 阶段）：页脚 partial 不做——各页页脚布局不同，留到 UI/UX 阶段统一重做；`test_jwt.cc`/`testcryptoutil.cc` 保留为手动自检程序，未纳入 runner。
 
 ## 9. 风险
 

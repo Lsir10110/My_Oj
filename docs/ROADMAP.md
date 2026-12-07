@@ -1,6 +1,6 @@
 # 上线路线图（ROADMAP）
 
-> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1，待评审后执行
+> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段已完成（2026-12-07），待进入功能开发与 UI/UX
 >
 > 本文是执行计划，不是完成态文档。项目现状见 [`README.md`](../README.md)，
 > 架构与接口见 [`architecture.md`](architecture.md)、[`api.md`](api.md)。
@@ -30,12 +30,12 @@
 
 - [ ] HTTPS 可用，Cookie 带 `Secure`，有 CSRF 防护与基本安全响应头。
   > D2 决策（2026-12-07）：不买域名，采用公网 IP + 端口访问，暂不追求上线；M1-1（HTTPS/Cookie Secure/CSRF）暂缓，上线前再实施。
-- [ ] 登录暴力破解冷却确认（现有内存锁 5 次/10 分钟，重启清零可接受）。
+- [x] 登录暴力破解冷却确认（现有内存锁 5 次/10 分钟，重启清零可接受）。
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
-- [ ] 邮件真实可达；SMTP 失败有重试与可见的队列积压。
-- [ ] 每日备份执行成功，且**实际演练过一次恢复**。
-- [ ] 全量回归（约 569 项）+ 判题机故障演练通过。
-- [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令；数据库口令非默认值。
+- [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
+- [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
+- [x] 全量回归（约 569 项）+ 判题机故障演练通过（M0-4/M1 完成，每片均复跑）。
+- [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（已完成）；数据库口令非默认值（当前开发环境仍为默认口令，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
 
@@ -51,7 +51,7 @@
 - **回归**：10 个脚本约 569 项（judge 80、async 22、admin 158、offline 12、email 34、account 44、forum 154、queue 8、seccomp 3、markdown 54）。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `oj_server/conf/mail.conf`，该文件已 gitignore）。
-- **已知缺口**（本路线图的输入）：
+- **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
   - P0：无 HTTPS/TLS、Cookie 无 `Secure`、无 CSRF token；无数据库备份；邮件失败可见性弱（提交频控按 D4 暂缓）。
   - P1：无重判、单语言、指标不落库、无历史曲线/告警；异步队列单 worker。
   - 安全治理：`oj_server/db_conf.hpp` 数据库口令硬编码默认值；`oj_server.service` 无加固；`compile_server` 监听 `0.0.0.0`。
@@ -70,7 +70,7 @@
 | M3 | 判题增强 | 否 | 3–4 | M1 |
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
-顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。
+顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛。
 
@@ -242,7 +242,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 > 目标结构、文件映射、路径同步清单、分片与验收标准见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 
 - **背景**：用户决定做大重排（顶层 `apps/` + `libs/`）。当前 `oj_server/` 24 个头文件与 Makefile/conf/questions/templatehtml/wwwroot 平铺，路由/控制/模型/视图没有目录边界；`third_path/` 跟踪 55 个冗余第三方文件（仅需 1 个 `httplib.h`）。
-- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位（已完成）→ S3 路由与分层拆分（S3 全部完成：S3a infra → S3b model → S3c view → S3d control → S3e app/routes → S3f compile_server，2026-12-07）→ S4 前端资产收拢 → S5 死代码清理与架构文档。
+- **顺序**：S1 盘点与清理（已完成）→ S2a 共享库/vendor 整理（已完成）→ S2b `compile_server` 迁移（已完成）→ S2c `oj_server` 迁移（已完成）→ S2d `dp`/`test`/`tools`/文档归位（已完成）→ S3 路由与分层拆分（S3 全部完成：S3a infra → S3b model → S3c view → S3d control → S3e app/routes → S3f compile_server，2026-12-07）→ S4 前端资产收拢（S4a 完成、S4b 完成）→ S5 死代码清理与架构文档（已完成，2026-12-07）。
 - **约束**：纯移动切片不改行为；每片 1 个 commit（≤300–500 行 diff）；每片全量回归 EXIT=0 才提交推送；systemd 单元每次同步重装并验证；备份在 S2c 前手动跑一次。
 - **S2d（已完成 2026-12-07）**：`dp/`→`db/migrations/`、`test/`→`scripts/test/`、`tools/`→`scripts/tools/`、`FRONTEND_STYLE.md`→`docs/frontend-style.md`，`deploy/` 与 `.vscode/` 提升到仓库根，删除 `OnlineJudge/` 空壳与子 `.gitignore`；脚本 `ROOT` 统一指向仓库根、相对路径改 `apps/...`；`my-oj-backup.service` 的 `ExecStart` 改根路径并重装；README/ROADMAP/architecture/forum-design/frontend-style 全量同步；全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）；备份/恢复演练通过（784K 归档，13 表行数、题库文件数与哈希一致）。
 - **S3a（已完成 2026-12-07）**：`db_conf.hpp`、`mail_sender.hpp`、`mail_queue.hpp` 移入 `apps/oj_server/infra/`；Makefile 加 `-Iinfra`，runner 单测编译同步；README/architecture/STRUCTURE_PLAN 目录同步；全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）。
@@ -251,6 +251,9 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **S3d（已完成 2026-12-07）**：`oj_control.hpp`、`user_control.hpp`、`admin_control.hpp`、`forum_control.hpp` 移入 `apps/oj_server/control/`，相对 include 深度修正；Makefile 加 `-Icontrol`；全量回归 EXIT=0。
 - **S3e（已完成 2026-12-07）**：`oj_server.cc` 拆成 `app/main.cc`（入口装配）+ `routes/` 五个按域路由头（public/user/forum/admin/judge），69 条路由逐条对齐；Makefile 源文件改 `app/main.cc`；judge_regression 沙箱隔离用例改读 `app/main.cc`；全量回归 EXIT=0。
 - **S3f（已完成 2026-12-07）**：`compile_server.cc`→`app/compile_server.cc`，`compile.hpp`/`compile_run.hpp`/`run.hpp`/`sandbox.hpp`→`core/`，相对 include 深度修正；Makefile 改源文件并加 `-Icore`；`seccomp_test` 与文档路径同步；全量回归 EXIT=0。
+- **S4a（已完成 2026-12-07）**：`templatehtml/`→`assets/templates/`、`wwwroot/`→`assets/static/`；`oj_view.hpp` 模板根与 `main.cc` 静态根同步改 `assets/...`；README/frontend-style/forum-design/STRUCTURE_PLAN 路径同步；全量回归 EXIT=0。
+- **S4b（已完成 2026-12-07）**：21 个模板中完全相同的 570B 顶部导航抽成 `assets/templates/partials/nav.html`，模板改 `{{NAV}}`，由新 `view/common_view.hpp` 启动时读取并注入（14+7 处字典）；页脚各页不同，留 UI 阶段统一；全量回归 EXIT=0。
+- **S5（已完成 2026-12-07）**：删除空文件 `scripts/test/test.cc`；`.vscode/launch.json` 改 `${workspaceFolder}` 相对路径；`.gitignore` 去掉早期 Eclipse/Flash 模板残留；`docs/architecture.md` 新增"分层依赖规则"（含 2 条有意例外）；STRUCTURE_PLAN §8 验收清单逐项勾选并记录例外；全量回归 EXIT=0。
 - **附带修复（2026-12-07）**：判题机在并发下父进程 `O_TRUNC` 重定向文件可能截断子进程输出，导致偶发空 stdout/WA；`apps/compile_server/core/run.hpp` 改为 `fork()` 前打开三个重定向 fd，重编译后 480 请求并发压测 0 失败。
 - **验收**：`OnlineJudge/`、`third_path/`、根目录 zip 消失；`apps/libs/db/deploy/scripts/docs` 就位；`grep OnlineJudge/`/`/home/lsir`（排除本地文件）为 0；两个应用从新路径构建；全量回归 569 项全绿 + 备份恢复演练通过。
 
@@ -382,6 +385,9 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M0-5 基线冒烟 | — | 服务/登录/提交 AC/管理端/邮件自检通过 | 详见对话记录 |
 | 2026-12-07 | M0-4a 测试脚本适配 | 本次 | 两次全量 `--with-offline` EXIT=0、0 失败 | cookie 隔离/论坛种子/离线 IP/邮件后端/`Finish` 签名 |
 | 2026-12-07 | M0-4b 回归编排 + 文档 | 本次 | 同上 | `run_regression.sh` 443 行；README/ROADMAP 更新 |
+| 2026-12-07 | S5 死代码清理 + 依赖规则 + 结构验收 | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | 删空 test.cc；.vscode 改 workspaceFolder；.gitignore 去 Eclipse 残留；architecture 分层依赖规则；STRUCTURE_PLAN 验收勾选 |
+| 2026-12-07 | S4b 抽公共导航 partial | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `assets/templates/partials/nav.html` + `view/common_view.hpp`；21 模板 `{{NAV}}`；页脚留 UI 阶段 |
+| 2026-12-07 | S4a 前端资产收拢 `assets/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `templatehtml/`→`assets/templates/`；`wwwroot/`→`assets/static/`；模板根/静态根与文档路径同步 |
 | 2026-12-07 | S3f compile_server 拆 `app/`+`core/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `compile_server.cc`→`app/compile_server.cc`，四个核心头→`core/`；Makefile 加 `-Icore`；seccomp_test/architecture/README 同步 |
 | 2026-12-07 | S3e oj_server 拆 `app/`+`routes/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | `oj_server.cc`→`app/main.cc` + `routes/{public,user,forum,admin,judge}_routes.hpp`；69 条路由逐条对齐；Makefile 与 judge_regression 沙箱用例同步 |
 | 2026-12-07 | S3d oj_server 拆出 `control/` | 本次 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | oj/user/admin/forum_control→`apps/oj_server/control/`；Makefile 加 `-Icontrol`；README/architecture/STRUCTURE_PLAN/forum-design 同步 |

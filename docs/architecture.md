@@ -34,6 +34,20 @@
 | `view/forum_view.hpp` | 论坛页面、发帖表单与互动控件渲染 |
 | `view/markdown.hpp` | 题面 Markdown 渲染（header-only） |
 
+### 分层依赖规则（S5 固化）
+
+依赖方向只能由外向内：`app/routes → control → {model, view, infra} → libs`。
+
+- `app/`、`routes/`：只做 HTTP 解析、鉴权与参数校验，然后调用 `control`；不直接访问数据库或文件。
+- `control/`：业务编排、跨 model/view/infra 组合，不写 HTML、不直接执行 SQL。
+- `model/`：只碰数据库与题库文件，不依赖 view/control，不产生 HTTP 响应。
+- `view/`：只做模板渲染与转义。允许依赖 model 的数据结构（查询结果结构体）和 `markdown.hpp`，但不调用 control。
+- `infra/`：数据库连接、发信、重试队列，不依赖业务层。
+- `libs/common`：无业务依赖的通用工具（Log/Util/CryptoUtil/JwtUtil/JudgeToken）；`libs/vendor` 只放第三方单头文件。
+- `compile_server`：`app → core → libs`，core 不访问数据库、不依赖 `oj_server` 的任何业务代码。
+
+已知例外（有意保留，不视为违规）：`model/oj_model.hpp` 在 `Reload()` 时用 `view/markdown.hpp` 预渲染题面 HTML（纯函数、无模板/网络依赖，避免每次请求重复渲染）；`view/*.hpp` 依赖 model 的结果结构体做展示。
+
 ### 判题机管理
 
 - **探活**：后台线程每 5 秒 `GET /hello`（配了口令时再 `GET /ping` 验证 token）；
