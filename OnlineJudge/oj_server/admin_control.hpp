@@ -441,6 +441,9 @@ namespace ns_admin_control
             m.sent = info.queue.sent;
             m.retried = info.queue.retried;
             m.failed = info.queue.failed;
+            m.last_error = info.queue.last_error;
+            m.last_error_to = info.queue.last_error_to;
+            m.last_error_at = info.queue.last_error_at;
             return view_.AdminMailExpandHtml(m, admin.email, result, error, html);
         }
 

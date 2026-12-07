@@ -88,6 +88,21 @@
             <p class="hint" style="padding:0 18px 16px">首发送失败后按 5 秒、20 秒退避重试，最多 3 次；服务重启会清空队列。</p>
         </section>
 
+        {{#has_last_failure}}
+        <section class="board" style="margin-top:18px">
+            <div class="board-head"><h2>最近一次放弃发送</h2><span class="count">诊断</span></div>
+            <table>
+                <tbody>
+                    <tr><th class="ckey">收件人</th><td>{{last_error_to}}</td></tr>
+                    <tr><th>时间</th><td>{{last_error_at}}</td></tr>
+                    <tr><th>原因</th><td>{{last_error}}</td></tr>
+                </tbody>
+            </table>
+            <p class="hint" style="padding:0 18px 16px">常见原因：SMTP 地址/端口不对、邮箱未开启 SMTP 或授权码错误、发件人与登录账号不一致、
+                服务器到 465 端口出网受限。排查步骤见 README「注册收不到验证码」。</p>
+        </section>
+        {{/has_last_failure}}
+
         <section class="board" style="margin-top:18px">
             <div class="board-head"><h2>发送测试邮件</h2></div>
             <form class="mail-form" action="/admin/mail/test" method="post">

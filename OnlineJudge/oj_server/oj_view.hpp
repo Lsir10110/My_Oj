@@ -46,6 +46,9 @@ namespace ns_view
         unsigned long long sent = 0;
         unsigned long long retried = 0;
         unsigned long long failed = 0;
+        std::string last_error;
+        std::string last_error_to;
+        std::string last_error_at;
     };
 
     using namespace ns_model;
@@ -966,6 +969,11 @@ namespace ns_view
             root.SetValue("sent", std::to_string(m.sent));
             root.SetValue("retried", std::to_string(m.retried));
             root.SetValue("failed", std::to_string(m.failed));
+            root.SetValue("last_error", HtmlEscape(m.last_error));
+            root.SetValue("last_error_to", HtmlEscape(m.last_error_to));
+            root.SetValue("last_error_at", HtmlEscape(m.last_error_at));
+            if (!m.last_error.empty())
+                root.AddSectionDictionary("has_last_failure");
             root.SetValue("default_to", HtmlEscape(default_to));
             if (m.backend == "log")
                 root.AddSectionDictionary("is_log");

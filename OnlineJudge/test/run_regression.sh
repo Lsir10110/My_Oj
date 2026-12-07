@@ -12,7 +12,8 @@
 # 设计要点：
 #   * 只有 managed 模式（默认）需要 root：它会停 systemd 的 oj_server，手工拉起
 #     同步/异步两个相位，跑完再恢复 systemd 服务与 conf 原样（trap 保证）。
-#   * 邮件后端全程用环境变量 OJ_MAIL_BACKEND=log，不修改生产 conf/mail.conf。
+#   * 邮件后端全程用环境变量 OJ_MAIL_BACKEND=log（脚本开头导出），不修改生产 conf/mail.conf；
+#     因此即使生产环境 conf/mail.conf 配的是 curl，回归也会走 log 后端，不会误发真实邮件。
 #   * 阶段失败不中断，全部跑完后汇总；任一阶段失败则退出码非 0。
 #   * 日志目录默认 /tmp/oj_regression_<时间戳>/，每个脚本一份 .log。
 #
@@ -26,6 +27,9 @@ CS_DIR="$ROOT/compile_server"
 BASE="http://127.0.0.1:8080"
 # 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
 . "$ROOT/test/db_env.sh"
+# 全量回归与所有阶段脚本强制 log 发信后端：环境变量优先级高于 conf/mail.conf，
+# 保证生产 SMTP 配置下跑回归不会真的发信。
+export OJ_MAIL_BACKEND=log
 RUNNER="http://127.0.0.1:8081"
 TS="$(date +%Y%m%d-%H%M%S)"
 

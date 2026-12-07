@@ -225,11 +225,14 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 #### M1-6 邮件生产化与测试隔离
 
 - **目标**：生产用 SMTP、测试用 log，互不干扰；发信故障可见。
-- **改动**：`mail.conf.example` 增加 QQ/网易示例与注释；`test/run_regression.sh` 通过临时 conf 或 `OJ_MAIL_BACKEND` 强制 log；`/admin/mail` 展示最近失败原因与队列积压；README 把"注册收不到验证码"的排查步骤写全（QQ 需开 SMTP 用授权码、from 与账号一致）。
-- **边界**：不改验证码/令牌模型；不引入模板引擎；不在仓库出现真实授权码。
-- **提交拆分**：M1-6 单 commit（≤300 行）。
-- **回归**：email/account 全量（log 模式）；生产模式真实发信一次；队列失败重试路径手工验证。
-- **验收**：回归可在 SMTP 生产配置下安全运行；管理员能一眼看出"配置错/网络错/被拒"。
+- **实现（2026-12-07）**：
+  - `mail.conf.example` 重写：QQ 邮箱（smtps 465 + 授权码 + from 与 user 一致）、网易 163、企业自建 SMTP 三组示例，默认 `backend = log`，注明不要提交真实口令。
+  - `test/run_regression.sh` 开头 `export OJ_MAIL_BACKEND=log`：环境变量优先级高于 `conf/mail.conf`，即使生产配的 curl，回归也绝不会真发信；email/account 阶段不再因生产配置而跳过。
+  - `MailQueue` 记录最近一次「放弃发送」的收件人/时间/原因（`last_error` 等），经 `MailQueueStats`/`MailStatus` 透传；`/admin/mail` 新增「最近一次放弃发送」区块（无失败不显示），队列积压继续由「待发送」展示。
+  - README 补全「注册收不到验证码」排查（邮件自检、授权码、from 一致、465 出网、base_url、log 后端）。
+- **手工验证**：生产 SMTP 真实发测试邮件成功；手工用错误 SMTP 地址起实例，注册发码返回 502「已加入重试」，约 30 秒后 `/admin/mail` 显示 `curl 发送失败（退出码 7）` + 收件人 + 时间；drill 数据已清理、systemd 已恢复。
+- **回归**：全量 `--with-offline`（见下）；email/account 在 conf 为 curl 的情况下仍按 log 跑通。
+- **验收**：回归可在 SMTP 生产配置下安全运行；管理员一眼看出配置错/网络错/被拒。
 
 ### M2 可观测与发布流程
 
@@ -365,3 +368,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M1-3b 恢复演练与运维文档 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | README 备份与恢复章节；timer 已安装 |
 | 2026-12-07 | M1-5a 数据库凭据外置 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；错误口令/库名负向验证通过 | `OJ_DB_*` 环境变量 + `/etc/my-oj/db.env` + systemd EnvironmentFile；测试脚本统一 `db_env.sh` |
 | 2026-12-07 | M1-5b 服务加固与暴露面收敛 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；沙箱/监听手工验证通过 | 判题机默认回环；`ProtectHome=read-only`；README 安全加固与防火墙步骤 |
+| 2026-12-07 | M1-6 邮件生产化与测试隔离 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；真实发信与失败诊断手工验证通过 | runner 强制 log；`/admin/mail` 最近失败原因；mail.conf.example QQ/163 示例；README 验证码排查 |

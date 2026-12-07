@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <atomic>
 #include <cstddef>
+#include <ctime>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -28,6 +29,10 @@ namespace ns_mail
         unsigned long long sent = 0;
         unsigned long long retried = 0;
         unsigned long long failed = 0;
+        // 最近一次"放弃发送"的现场，给管理端排查用（授权码不会出现在这里）
+        std::string last_error;
+        std::string last_error_to;
+        std::string last_error_at;
     };
 
     class MailQueue
@@ -99,6 +104,9 @@ namespace ns_mail
             s.sent = sent_;
             s.retried = retried_;
             s.failed = failed_;
+            s.last_error = last_error_;
+            s.last_error_to = last_error_to_;
+            s.last_error_at = last_error_at_;
             return s;
         }
 
@@ -155,6 +163,9 @@ namespace ns_mail
                 if (job.attempts >= 3)
                 {
                     failed_++;
+                    last_error_ = err;
+                    last_error_to_ = job.to;
+                    last_error_at_ = NowString();
                     LOG(ERROR) << "[MAIL][queue] 放弃发送 to=" << job.to << " err=" << err << "\n";
                     continue;
                 }
@@ -167,6 +178,16 @@ namespace ns_mail
             }
         }
 
+        static std::string NowString()
+        {
+            std::time_t t = std::time(nullptr);
+            std::tm tmv;
+            localtime_r(&t, &tmv);
+            char buf[32] = {0};
+            std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tmv);
+            return std::string(buf);
+        }
+
         MailSender *sender_;
         std::mutex mtx_;
         std::condition_variable cv_;
@@ -176,5 +197,8 @@ namespace ns_mail
         unsigned long long sent_ = 0;
         unsigned long long retried_ = 0;
         unsigned long long failed_ = 0;
+        std::string last_error_;
+        std::string last_error_to_;
+        std::string last_error_at_;
     };
 } // namespace ns_mail
