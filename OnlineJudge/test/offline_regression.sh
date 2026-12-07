@@ -11,6 +11,9 @@ OJ="$ROOT/oj_server"
 CONF="$OJ/conf/service_machine.conf"
 CONF_BAK="$(mktemp /tmp/oj_conf.XXXXXX)"
 FAKE_PORT="${FAKE_PORT:-8099}"
+# 假判题机监听 0.0.0.0；oj_server 通过 service_machine.conf 访问，用本机回环即可。
+# （不要写死 192.168.x.x：换机器/换网络后会连不上，表现为全部 SE|-2）
+FAKE_HOST="${FAKE_HOST:-127.0.0.1}"
 BASE="http://127.0.0.1:8080"
 COOKIE="$(mktemp /tmp/oj_offline_cookie.XXXXXX)"
 PASS=0; FAIL=0
@@ -54,7 +57,7 @@ print("%s|%s" % (d.get("verdict","?"), d.get("status","?")))')"
 echo "== 0) 准备：假判题机 + 指向它的 oj_server"
 [ -f "$CONF" ] || { echo "[STOP] 找不到 $CONF"; exit 1; }
 cp "$CONF" "$CONF_BAK"
-printf '192.168.175.129: %s\n' "$FAKE_PORT" > "$CONF"
+printf '%s: %s\n' "$FAKE_HOST" "$FAKE_PORT" > "$CONF"
 pkill -f "fake_compile_server.py" 2>/dev/null; sleep 0.3
 ( cd "$ROOT" && setsid --fork python3 test/fake_compile_server.py "$FAKE_PORT" </dev/null >/tmp/fake_judge.log 2>&1 & )
 READY=0

@@ -24,10 +24,10 @@ curl -s -m 3 -o /dev/null "$BASE/all_questions" || { echo "[STOP] $BASE 不可�
 
 CFG_BACKEND=$(grep -E '^[[:space:]]*backend[[:space:]]*=' "$ROOT/oj_server/conf/mail.conf" 2>/dev/null \
     | head -1 | sed 's/.*=[[:space:]]*//' | tr -d '\r')
-if [ "$CFG_BACKEND" != "log" ]; then
+if [ "$CFG_BACKEND" != "log" ] && [ "${OJ_MAIL_BACKEND:-}" != "log" ]; then
     echo "[STOP] 当前发信后端是 '${CFG_BACKEND:-未配置}'，本脚本需要 log 后端才能从日志抽验证码。"
-    echo "       临时做法：把 oj_server/conf/mail.conf 的 backend 改成 log，重启 oj_server 后再跑；"
-    echo "       或者用 OJ_MAIL_BACKEND=log 启动 oj_server。"
+    echo "       用 OJ_MAIL_BACKEND=log 启动 oj_server（环境变量优先级高于 conf），"
+    echo "       或把 oj_server/conf/mail.conf 的 backend 改成 log 后重启。"
     exit 1
 fi
 
@@ -142,13 +142,18 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login" \
 check "最终密码可登录" "$code" "200"
 
 echo "== 9) 换绑邮箱"
+# “已占用邮箱”不能写死成 dev 库里的某个地址；从库里取一个不属于本测试账号的已验证邮箱。
+# 这样在干净库/其它机器上也能复现 1006 分支。
+OCCUPIED_EMAIL=$($DB -e "SELECT i.value FROM user_identity i JOIN user u ON u.id=i.user_id
+    WHERE i.type='email' AND i.verified=1 AND u.username<>'$U' LIMIT 1;" 2>/dev/null)
+[ -n "$OCCUPIED_EMAIL" ] || OCCUPIED_EMAIL="lsir@oj.invalid"
 E2="${E}b"
 code=$(curl -s -b /tmp/acct_after_chg.cookie -o /dev/null -w '%{http_code}' -X POST "$BASE/account/email/send-code" \
     -H 'Content-Type: application/json' -d "{\"email\":\"$E2\"}")
 check "换绑：发送验证码 200" "$code" "200"
 BIND_CODE=$(code_from_log "$E2" "换绑")
 code=$(curl -s -b /tmp/acct_after_chg.cookie -o /tmp/acct_bind_dup.json -w '%{http_code}' -X POST "$BASE/account/email/send-code" \
-    -H 'Content-Type: application/json' -d '{"email":"lsir@oj.invalid"}')
+    -H 'Content-Type: application/json' -d "{\"email\":\"$OCCUPIED_EMAIL\"}")
 check "换绑：已占用邮箱 400" "$code" "400"
 check "换绑：已占用 code=1006" "$(json /tmp/acct_bind_dup.json 'd["code"]')" "1006"
 code=$(curl -s -b /tmp/acct_after_chg.cookie -o /tmp/acct_bind_pw.json -w '%{http_code}' -X POST "$BASE/account/email" \

@@ -32,10 +32,13 @@ OJ_START_CMD="${OJ_START_CMD:-}"
 [ -z "$TOKEN" ] && TOKEN="${OJ_JUDGE_TOKEN:-}"
 USER_NAME="regress01"
 USER_PASS="Test12345"
-COOKIE="/tmp/oj_regress_cookie.txt"
-TMPD="/tmp/oj_regress_payload"
+# 带上 uid：root 与 lsir 会分别跑本脚本（runner 的 judge_offline 相位是 root），
+# 共用 /tmp/oj_regress_cookie.txt 会因属主 600 导致后来者写不进 cookie、所有提交变成 401。
+COOKIE="/tmp/oj_regress_cookie.$(id -u).txt"
+TMPD="/tmp/oj_regress_payload"   # email_regression.sh 会复用这里的 acm payload，保持路径不变
 PASS=0
 FAIL=0
+rm -f "$COOKIE"
 
 pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
 ok()   { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
@@ -65,6 +68,9 @@ print("%s|%s" % (d.get("verdict"), d.get("status")))
         bad "$name  期望 $want_v|$want_s，实际 $got"
     fi
 }
+
+cleanup_cookie() { rm -f "$COOKIE"; }
+trap cleanup_cookie EXIT
 
 # ---------- 0. 前置检查 ----------
 echo "== 0. 服务连通性 =="
@@ -444,6 +450,7 @@ if [ "$got" = "0|SECRET_DENIED" ]; then ok "题目之外的源码（oj_server）
 fi
 
 # ---------- 7. 判题机下线 ----------
+OFFLINE_SKIPPED=0
 if [ "${1:-}" = "--offline" ]; then
     echo "== 7. 判题机下线（S1 死循环回归）=="
     # 判题机可能不属于当前用户（systemd 以 ojr run 拉起），kill 不掉就不能做本节：

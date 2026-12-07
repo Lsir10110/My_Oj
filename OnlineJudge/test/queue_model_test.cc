@@ -79,7 +79,7 @@ int main()
         bad("同一条记录被认领了两次");
 
     // 5) 回填结果
-    if (model.Finish(id, "AC", 0, "hello\n", "", 12, 3400))
+    if (model.Finish(id, "AC", 0, "reason-ok", "hello\n", "", 12, 3400, false))
         ok("Finish 回填成功");
     else
         bad("Finish 回填失败");
