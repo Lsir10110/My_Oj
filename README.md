@@ -335,6 +335,7 @@ python3 tools/gen_bank/bank_verify.py                              # 提交参�
 
 | 文档 | 内容 |
 | --- | --- |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | 上线路线图：小范围真实用户目标、分阶段任务、回归矩阵、上线检查单 |
 | [`docs/architecture.md`](docs/architecture.md) | 进程模型、判题状态机、存储布局、沙箱分层、一致性与故障恢复 |
 | [`docs/api.md`](docs/api.md) | 页面与接口清单、请求/响应格式、业务错误码 |
 | [`docs/forum-design.md`](docs/forum-design.md) | 论坛系统设计：目标与边界、数据模型、路由、权限、分阶段计划 |
