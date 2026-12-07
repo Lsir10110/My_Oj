@@ -36,9 +36,22 @@ int main()
     Control ctrl;
     ctrl_ptr = &ctrl;
     // 管理端：共用同一个 user_ctrl（注销黑名单/限流状态都在里面），不能自己 new 一个
-    ns_admin_control::AdminControl admin_ctrl(&user_ctrl,
-                                              [&ctrl]() { return ctrl.ReloadQuestions(); },
-                                              [&ctrl]() { return ctrl.MetricsJson(); });
+    ns_admin_control::AdminControl admin_ctrl(
+        &user_ctrl,
+        [&ctrl]() { return ctrl.ReloadQuestions(); },
+        [&ctrl]() { return ctrl.MetricsJson(); },
+        // M3-1：重判入口，交给 Control 执行；scope = submission | problem
+        [&ctrl](const std::string &scope, const std::string &key,
+                std::string *detail, std::string *err) -> int
+        {
+            if (scope == "submission")
+                return ctrl.RejudgeSubmission(std::strtoull(key.c_str(), nullptr, 10), detail, err);
+            if (scope == "problem")
+                return ctrl.RejudgeProblem(key, detail, err);
+            if (err)
+                *err = "未知的重判范围";
+            return -1;
+        });
     // 论坛：独立的 MySQL 连接，进程内随 main 生命周期存在；复用 user_ctrl 解析登录态
     ns_forum_control::ForumControl forum_ctrl(&user_ctrl);
 
@@ -81,7 +94,7 @@ int main()
 
     // 静态资源（assets/static 下放 index.html / login.html / register.html）
     svr.set_base_dir("./assets/static");
-    ns_routes::RegisterPublicRoutes(svr, ctrl);
+    ns_routes::RegisterPublicRoutes(svr, ctrl, admin_ctrl);
     ns_routes::RegisterUserRoutes(svr);
     ns_routes::RegisterForumRoutes(svr, forum_ctrl);
     ns_routes::RegisterAdminRoutes(svr, admin_ctrl, ctrl);

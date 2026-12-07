@@ -39,9 +39,14 @@ namespace ns_admin_control
         // reload：创建/修改题目后让 Control 里的题目缓存重新加载（走回调，避免 admin 层反向依赖 oj_control）
         // metrics_json：取一份运行指标（由 Control 提供）。同样走回调，
         // 管理端不需要知道队列/调度是怎么实现的，只负责把 JSON 渲染成页面。
+        // rejudge：M3-1 的重判回调（由 Control 提供，避免 admin 层反向依赖 oj_control）。
+        // 入参 scope = "submission" | "problem"，key = 提交 id 或题号；
+        // 返回重置条数（0=被拒绝，detail/err 说明），-1=内部错误。
         explicit AdminControl(UserControl *user_ctrl, std::function<bool()> reload,
-                              std::function<std::string()> metrics_json)
-            : user_ctrl_(user_ctrl), reload_(std::move(reload)), metrics_json_(std::move(metrics_json)) {}
+                              std::function<std::string()> metrics_json,
+                              std::function<int(const std::string &, const std::string &, std::string *, std::string *)> rejudge)
+            : user_ctrl_(user_ctrl), reload_(std::move(reload)),
+              metrics_json_(std::move(metrics_json)), rejudge_(std::move(rejudge)) {}
         // 返回值约定（配合 RequireAdmin 使用）：
         //    0  通过，out 填好当前管理员的用户信息
         //   -1  未登录 / token 失效 / token 指向的用户已不存在  → 401
@@ -335,6 +340,24 @@ namespace ns_admin_control
             e.ip = ip;
             if (!log_model_.Insert(e))
                 LOG(ERROR) << "审计日志写入失败（操作本身已生效）action=" << action << " target=" << target << "\n";
+        }
+
+        // M3-1：重判（单条/按题）。成功写一条审计日志（含原结论），失败不动数据。
+        // scope = submission | problem；key = 提交 id 或题号。返回重置条数，0 表示被拒绝。
+        int Rejudge(const User &admin, const std::string &scope, const std::string &key,
+                    const std::string &ip, std::string *detail, std::string *err)
+        {
+            std::string d;
+            int n = rejudge_(scope, key, &d, err);
+            if (n > 0)
+            {
+                if (d.size() > 900) // detail 列 VARCHAR(1024)，留余量
+                    d.resize(900);
+                Audit(admin, "rejudge", scope + ":" + key, d, ip);
+            }
+            if (detail)
+                *detail = d;
+            return n;
         }
 
         // C-2：审计日志留存。返回删除条数，-1 表示失败。
@@ -691,6 +714,7 @@ namespace ns_admin_control
         View view_;
         std::function<bool()> reload_;
         std::function<std::string()> metrics_json_;
+        std::function<int(const std::string &, const std::string &, std::string *, std::string *)> rejudge_;
         ns_admin_model::AdminModel admin_model_;
         ns_admin_log_model::AdminLogModel log_model_;
         ns_forum_model::ForumModel forum_model_;

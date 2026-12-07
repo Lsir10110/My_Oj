@@ -181,6 +181,61 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         admin_ctrl.Audit(admin, "case_delete", number + "#" + std::to_string(idx), "删除用例", req.remote_addr);
         res.set_redirect("/admin/problems/" + number + "/cases"); });
 
+    // ---------- M3-1：重判 ----------
+    // 单条提交重判：把已判完的记录放回 pending，由异步 worker 重判；原结论写审计。
+    svr.Post(R"(/admin/rejudge/submission/(\d+))", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string detail, err;
+        int n = admin_ctrl.Rejudge(admin, "submission", req.matches[1].str(), req.remote_addr, &detail, &err);
+        Json::Value out;
+        Json::StreamWriterBuilder builder;
+        builder["indentation"] = "";
+        if (n > 0)
+        {
+            out["status"] = 0;
+            out["count"] = n;
+            out["detail"] = detail;
+            res.status = 200;
+        }
+        else
+        {
+            res.status = (n < 0) ? 500 : 400;
+            out["status"] = res.status;
+            out["reason"] = err.empty() ? "重判失败" : err;
+        }
+        res.set_content(Json::writeString(builder, out), "application/json;charset=utf-8");
+        res.set_header("Cache-Control", "no-store"); });
+
+    // 按题批量重判：只处理已判完的提交，单次最多 500 条；队列积压时拒绝。
+    svr.Post(R"(/admin/rejudge/problem/(\d+))", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string detail, err;
+        int n = admin_ctrl.Rejudge(admin, "problem", req.matches[1].str(), req.remote_addr, &detail, &err);
+        Json::Value out;
+        Json::StreamWriterBuilder builder;
+        builder["indentation"] = "";
+        if (n > 0)
+        {
+            out["status"] = 0;
+            out["count"] = n;
+            out["detail"] = detail;
+            res.status = 200;
+        }
+        else
+        {
+            res.status = (n < 0) ? 500 : 400;
+            out["status"] = res.status;
+            out["reason"] = err.empty() ? "没有可重判的提交" : err;
+        }
+        res.set_content(Json::writeString(builder, out), "application/json;charset=utf-8");
+        res.set_header("Cache-Control", "no-store"); });
+
     // 只读：判题机当前状态（不触发探测），用于确认自动恢复线程是否把它捞回来了
     svr.Get("/admin/machines", [&, require_admin](const Request &req, Response &res)
             {

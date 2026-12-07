@@ -49,7 +49,35 @@
                 <h1>用例管理 #{{number}}</h1>
                 <p class="sub">判题时按编号从小到大逐组运行，任何一组输出不符即判为答案错误。共 {{total}} 组。</p>
             </div>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+                <button class="btn" type="button" id="rejudge-problem">重判本题全部提交</button>
+                <span id="rejudge-msg" class="hint"></span>
+            </div>
         </div>
+        <script>
+            (function () {
+                var btn = document.getElementById('rejudge-problem');
+                if (!btn) return;
+                var msg = document.getElementById('rejudge-msg');
+                btn.addEventListener('click', function () {
+                    if (!confirm('把本题所有已判完的提交重新排队判一次？单次最多 500 条，原结论会写入操作日志。')) return;
+                    btn.disabled = true;
+                    msg.textContent = '提交中…';
+                    fetch('/admin/rejudge/problem/{{number}}', {method: 'POST'})
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            if (d.status === 0) {
+                                msg.textContent = '已入队 ' + d.count + ' 条：' + (d.detail || '');
+                                setTimeout(function () { location.reload(); }, 1200);
+                            } else {
+                                msg.textContent = d.reason || '重判失败';
+                                btn.disabled = false;
+                            }
+                        })
+                        .catch(function () { msg.textContent = '网络错误'; btn.disabled = false; });
+                });
+            })();
+        </script>
 
         {{#error}}
         <p class="err" style="margin-bottom:14px">{{error}}</p>

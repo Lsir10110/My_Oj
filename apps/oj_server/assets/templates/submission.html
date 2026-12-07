@@ -55,6 +55,37 @@
             </dl>
         </section>
 
+        {{#admin_actions}}
+        <section class="card summary" style="margin-top:16px">
+            <h2>管理员操作</h2>
+            <p class="hint" style="padding:0 18px">题目用例更新或判题机修复后，可把这条提交重新排队判一次；原结论会写入操作日志。</p>
+            <div style="padding:8px 18px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+                <button class="btn" type="button" id="rejudge-one">重判这条提交</button>
+                <span id="rejudge-msg" class="hint"></span>
+            </div>
+            <script>
+                (function () {
+                    var btn = document.getElementById('rejudge-one');
+                    if (!btn) return;
+                    var msg = document.getElementById('rejudge-msg');
+                    btn.addEventListener('click', function () {
+                        if (!confirm('把这条提交重新排队判一次？')) return;
+                        btn.disabled = true;
+                        msg.textContent = '提交中…';
+                        fetch('/admin/rejudge/submission/{{id}}', {method: 'POST'})
+                            .then(function (r) { return r.json(); })
+                            .then(function (d) {
+                                msg.textContent = d.status === 0 ? '已入队，页面即将刷新' : (d.reason || '重判失败');
+                                if (d.status === 0) setTimeout(function () { location.reload(); }, 800);
+                                else btn.disabled = false;
+                            })
+                            .catch(function () { msg.textContent = '网络错误'; btn.disabled = false; });
+                    });
+                })();
+            </script>
+        </section>
+        {{/admin_actions}}
+
         {{#has_reason}}
         <p class="notice">{{reason}}</p>
         {{/has_reason}}

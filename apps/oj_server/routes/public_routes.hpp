@@ -12,7 +12,8 @@
 
 namespace ns_routes
 {
-void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl)
+void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
+                          ns_admin_control::AdminControl &admin_ctrl)
 {
     using namespace httplib;
     using namespace ns_control;
@@ -103,10 +104,17 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl)
                 res.set_content(html, "text/html;charset=utf-8"); });
 
     // 单次提交详情（公开，不要求登录）
-    svr.Get(R"(/submission/(\d+))", [&ctrl](const Request &req, Response &res)
+    svr.Get(R"(/submission/(\d+))", [&ctrl, &admin_ctrl](const Request &req, Response &res)
             {
+                // M3-1：管理员在详情页多一个"重判"入口；匿名/普通用户不查库直接跳过。
+                bool is_admin = false;
+                if (!req.get_header_value("Cookie").empty())
+                {
+                    ns_user_model::User admin;
+                    is_admin = (admin_ctrl.CheckAdmin(req.get_header_value("Cookie"), &admin) == 0);
+                }
                 std::string html;
-                if (!ctrl.OneSubmission(req.matches[1], &html))
+                if (!ctrl.OneSubmission(req.matches[1], is_admin, &html))
                 {
                     res.status = 404;
                     res.set_content("<h2>404</h2><p>这条提交记录不存在。</p>",

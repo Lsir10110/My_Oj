@@ -199,6 +199,114 @@ namespace ns_submission_model
             return static_cast<int>(mysql_affected_rows(&mysql_));
         }
 
+        // M3-1：重判一条已判完的提交，把它放回 pending 队列。
+        // 返回值：1 成功；0 状态不允许（原因写入 why）；-1 查询/更新失败。
+        // 旧的 verdict 不删——审计里会记一份；行内字段保留到 worker 回填时覆盖，
+        // 详情页在 state != done 时显示"判题中"，不会把它当成新结论。
+        int RejudgeOne(uint64_t id, std::string *old_verdict, std::string *why)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sel = "SELECT state, verdict FROM submission WHERE id=" + std::to_string(id);
+            if (mysql_query(&mysql_, sel.c_str()) != 0)
+            {
+                LOG(ERROR) << "查询重判目标失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return -1;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row == nullptr)
+            {
+                mysql_free_result(res);
+                *why = "提交不存在";
+                return 0;
+            }
+            std::string state = (row[0] && row[0][0]) ? row[0] : "done";
+            std::string verdict = (row[1] && row[1][0]) ? row[1] : "";
+            mysql_free_result(res);
+            if (state == "pending")
+            {
+                *why = "这条提交已经在判题队列中";
+                return 0;
+            }
+            if (state == "judging")
+            {
+                *why = "这条提交正在判题，等它出结果后再重判";
+                return 0;
+            }
+            std::string upd = "UPDATE submission SET state='pending', judge_time=NULL, finish_time=NULL "
+                              "WHERE id=" + std::to_string(id) + " AND state='done'";
+            if (mysql_query(&mysql_, upd.c_str()) != 0)
+            {
+                LOG(ERROR) << "重判重置失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            if (mysql_affected_rows(&mysql_) != 1)
+            {
+                *why = "提交状态已变化，请刷新后重试";
+                return 0;
+            }
+            if (old_verdict)
+                *old_verdict = verdict;
+            return 1;
+        }
+
+        // M3-1：重判某题全部已判完的提交。一次最多 500 条，避免一次点击灌爆队列。
+        // 返回值：重置条数；0 表示没有可重判的提交（why 说明）；-1 失败。
+        // detail 回填原结论分布（例如 "AC×3，WA×1"），供审计日志使用。
+        int RejudgeByProblem(const std::string &question_number, std::string *detail, std::string *why)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string q = Escape(question_number);
+            std::string stat =
+                "SELECT verdict, COUNT(*) FROM submission WHERE question_number='" + q +
+                "' AND state='done' GROUP BY verdict ORDER BY COUNT(*) DESC";
+            if (mysql_query(&mysql_, stat.c_str()) != 0)
+            {
+                LOG(ERROR) << "统计重判目标失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return -1;
+            int total_done = 0;
+            std::ostringstream dist;
+            MYSQL_ROW row;
+            bool first = true;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                std::string v = (row[0] && row[0][0]) ? row[0] : "SE";
+                int c = row[1] ? std::atoi(row[1]) : 0;
+                total_done += c;
+                if (!first)
+                    dist << "，";
+                first = false;
+                dist << v << "×" << c;
+            }
+            mysql_free_result(res);
+            if (total_done == 0)
+            {
+                *why = "这道题还没有已判完的提交";
+                return 0;
+            }
+            std::string upd = "UPDATE submission SET state='pending', judge_time=NULL, finish_time=NULL "
+                              "WHERE question_number='" + q + "' AND state='done' LIMIT 500";
+            if (mysql_query(&mysql_, upd.c_str()) != 0)
+            {
+                LOG(ERROR) << "批量重判失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            int n = static_cast<int>(mysql_affected_rows(&mysql_));
+            std::ostringstream d;
+            d << "原结论 " << dist.str();
+            if (total_done > n)
+                d << "；本次入队 " << n << " 条（单次上限 500，剩余 " << (total_done - n) << " 条可再点一次）";
+            if (detail)
+                *detail = d.str();
+            return n;
+        }
+
     private:
         // GetById 的无锁版本：调用方自己持锁（ClaimPending 已经在锁里，不能重复加锁）
         bool FetchByIdLocked(uint64_t id, Submission *out)

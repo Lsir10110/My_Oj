@@ -877,7 +877,7 @@ namespace ns_view
             return true;
         }
         // 单次提交详情页
-        bool SubmissionExpandHtml(const ns_submission_model::Submission &s, std::string *html)
+        bool SubmissionExpandHtml(const ns_submission_model::Submission &s, bool is_admin, std::string *html)
         {
             std::string src_html = template_path + "submission.html";
             ctemplate::TemplateDictionary root("submission");
@@ -919,6 +919,10 @@ namespace ns_view
                 root.AddSectionDictionary("no_stderr")->SetValue("hint", "没有错误输出");
             else
                 root.AddSectionDictionary("stderr_block");
+            // M3-1：管理员看得到"重判"入口；按钮 JS 调 POST /admin/rejudge/submission/{id}。
+            // 是否真的有权限由服务端路由再校验一次，这里只控制展示。
+            if (is_admin)
+                root.AddSectionDictionary("admin_actions");
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             if (tpl == nullptr)
             {
