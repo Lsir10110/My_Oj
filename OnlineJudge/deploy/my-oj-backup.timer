@@ -1,0 +1,12 @@
+[Unit]
+Description=my-oj 每日备份定时器（03:30，错过则开机补跑）
+Documentation=file:/home/lsir/my-oj/README.md
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=my-oj-backup.service
+
+[Install]
+WantedBy=timers.target
