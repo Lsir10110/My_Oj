@@ -337,6 +337,59 @@ curl -s -b admin.cookie http://127.0.0.1:8080/admin/machines
 - `/admin/metrics.json`：同一份数据的 JSON 版本，便于接监控；
 - `/admin/logs`：按动作、管理员、对象、日期筛选的操作审计。
 
+### 备份与恢复（M1-3）
+
+`backup.sh` 把 MySQL 逻辑导出、题库目录和判题机配置打成带 sha256 的归档，默认放在
+`~/backups/my-oj/`（目录 700、文件 600），保留 7 天 + 最近 4 个周日：
+
+```bash
+# 手动备份（默认连本机 l_oj，可用 OJ_DB_* 覆盖）
+OnlineJudge/deploy/backup.sh
+
+# 只清理过期备份
+OnlineJudge/deploy/backup.sh --prune-only
+
+# 自定义保留策略/目录
+OJ_BACKUP_DIR=/data/backups OJ_BACKUP_KEEP_DAYS=14 OnlineJudge/deploy/backup.sh
+```
+
+归档内容：`db/l_oj.sql`、`questions/`、`conf/service_machine.conf`、`MANIFEST`（表行数、文件哈希、
+git commit，用于恢复校验）。**不包含** `mail.conf`、`jwt.conf`、两处 `judge_token` 的明文——灾备时
+按 `conf/SECRETS-REDACTED.txt` 的清单单独保管或重建。
+
+恢复演练（还原到临时库逐表核对，不影响 `l_oj`）：
+
+```bash
+sudo OnlineJudge/deploy/restore.sh ~/backups/my-oj/my-oj-*.tar.gz \
+     --admin-cnf /etc/mysql/debian.cnf
+```
+
+`--admin-cnf` 需要建/删临时库的权限（本机可用仅 root 可读的 `debian.cnf`；业务账号 `oj` 只有
+`l_oj.*` 权限）。`--keep-db` 保留临时库便于排查。演练通过即代表数据行数与题库文件完整。
+
+整机灾备（服务器损坏后重建，目标 10 分钟内恢复可运行站点）：
+
+1. 按「依赖 / 快速开始」装好 MySQL、编译工具链并拉取仓库、编译；
+2. 恢复数据库：`mysql -uoj -p l_oj < db/l_oj.sql`（或 root 建 `l_oj` 后导入）；
+3. 题库与判题机配置：
+   `tar -xzf 备份.tar.gz questions -C OnlineJudge/oj_server/`、
+   `tar -xzf 备份.tar.gz conf/service_machine.conf -C OnlineJudge/oj_server/conf/`；
+4. 按 `conf/SECRETS-REDACTED.txt` 重建 `jwt.conf`、两处 `judge_token`、`mail.conf`；
+5. 按「部署」安装 systemd、启动服务，并用管理员登录做一次提交/判题/论坛/邮件冒烟。
+
+定时备份：仓库带 `deploy/my-oj-backup.{service,timer}`，默认每天 03:30（±15 分钟）执行，停机
+错过会开机补跑：
+
+```bash
+sudo cp OnlineJudge/deploy/my-oj-backup.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now my-oj-backup.timer
+systemctl list-timers my-oj-backup.timer
+```
+
+排查：`systemctl status my-oj-backup` / `journalctl -u my-oj-backup`；脚本失败打印 `[backup][ERROR]`
+并以非 0 退出；同一备份目录用 flock 串行化，手动备份与 timer 重叠时会提示"已有备份任务在运行"。
+
 ## 测试
 
 所有脚本都在 `OnlineJudge/test/` 下，直接执行，无需额外框架。

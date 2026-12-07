@@ -153,9 +153,16 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **目标**：每日自动备份，且恢复步骤经过演练。
 - **改动**：`OnlineJudge/deploy/backup.sh`（`mysqldump --single-transaction` + 题目目录 + 脱敏 conf，权限 600，保留 7 日/4 周）；`restore.sh`（恢复到临时库验证）；systemd timer 或 cron 安装步骤；README 运维章节。
 - **边界**：不备份编译产物与日志；不做异地容灾（后续）；备份目录与运行目录分离；备份文件不包含明文 SMTP 口令，或整体加密并文档说明。
-- **提交拆分**：M1-3 单 commit（≤250 行，脚本+文档）。
+- **提交拆分**：M1-3a 备份脚本 + systemd 单元（约 224 行）；M1-3b 恢复演练脚本 + README/ROADMAP 文档（约 210 行）。
 - **回归**：备份产物可解压/可导入；恢复演练到临时库后抽查表行数与题目文件；定时器触发一次并留记录。
 - **验收**：文档照做可在 10 分钟内恢复出可运行站点；备份失败有明确报错。
+- **实现（2026-12-07）**：
+  - `deploy/backup.sh`（193 行）：`mysqldump --single-transaction` 一致快照；归档含 `db/l_oj.sql`、`questions/`（1708 个文件）、`conf/service_machine.conf`、`MANIFEST`（表行数/题库哈希/git commit）、`SECRETS-REDACTED.txt`；数据库密码走临时 `--defaults-extra-file`，不出现在进程列表；`flock` 串行化；目录 700/文件 600 + sha256 旁车；保留 7 天 + 最近 4 个周日；支持 `--prune-only`；连库失败、目录不可写、拿不到锁均 `[backup][ERROR]` 退出 1；**不包含** `mail.conf`/`jwt.conf`/`judge_token` 明文。
+  - `deploy/restore.sh`（139 行）：校验旁车 sha256、`db_sha256`、题库文件数与总哈希；建临时库导入后逐项比对 13 张表行数、抽查 `desc.txt` 与 `cases/*.in`；默认 DROP 临时库，`--keep-db` 保留；`--admin-cnf` 提供建库权限（本机可用仅 root 可读的 `/etc/mysql/debian.cnf`）。
+  - systemd：`my-oj-backup.service`（oneshot、User=lsir、UMask=0077、PrivateTmp、ProtectSystem=full）与 `my-oj-backup.timer`（每日 03:30 ±15 分钟，`Persistent=true`）；已安装并手动触发一次成功。
+  - README 部署章节新增「备份与恢复」：手动备份/保留策略/演练命令/10 分钟整机恢复步骤/密钥排除说明/失败排查/timer 安装。
+  - 专项验证：首次备份 784K（sha256 `0f1a566a…`）；恢复演练 13 张表全部 `[OK]`，题库 1708 文件总哈希一致，临时库自动清理；保留策略边界（2 天保留、14 天非周日删除、40 天删除、周日 8 天保留）符合预期；错误密码/不可写目录/并发锁三种失败路径均退出 1 且报错明确；timer 已设为每日 03:30，手动触发产出备份并留 journal 记录。
+  - 回归：全量 `--with-offline` **EXIT=0、0 失败、0 跳过**（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44），结束后 3 台判题机与 conf 均已恢复。
 
 #### M1-4 测试数据清理与管理员交接
 
@@ -342,3 +349,5 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M0-4b 回归编排 + 文档 | 本次 | 同上 | `run_regression.sh` 443 行；README/ROADMAP 更新 |
 | 2026-12-07 | M0-6 判题机扩容（3 台） | 本次 | 全量 `--with-offline` EXIT=0、0 失败；scale 12/0 | 8082/8083 常驻；conf 3 行；temp 文件名加 pid |
 | 2026-12-07 | M1-4 测试数据清理 + 管理员交接 | 本次 | 清理后全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；修复 clean-DB 暴露的 3 处测试假设 | 测试数据 0；正式管理员 `admin`；备份可回滚 |
+| 2026-12-07 | M1-3a 每日备份 + systemd timer | 本次 | 备份/恢复演练/保留策略/失败路径专项验证通过 | 784K 归档；13 表行数与题库哈希一致；每日 03:30 触发 |
+| 2026-12-07 | M1-3b 恢复演练与运维文档 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | README 备份与恢复章节；timer 已安装 |
