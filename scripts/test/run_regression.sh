@@ -361,6 +361,11 @@ cp -p "$OJ_DIR/conf/mail.conf" "$SNAP/mail.conf" 2>/dev/null || true
 cp -p "$OJ_DIR/conf/service_machine.conf" "$SNAP/service_machine.conf" || die "备份 service_machine.conf 失败"
 ORIG_CONF_SHA=$(sha256sum "$OJ_DIR/conf/service_machine.conf" | awk '{print $1}')
 
+# 测试脚本靠"发验证码 -> 从日志读码 -> 注册账号"准备数据；上一次中断或手工调试可能
+# 留下测试域名的验证码行，60s 冷却/20 封每小时的限制会让下一次全量回归拿不到验证码。
+# 这里只清测试域名的记录（不影响正式账号），保证回归可重复执行。
+mysql_oj -e "DELETE FROM email_token WHERE email LIKE '%@example.com' OR email LIKE '%@oj.invalid' OR email LIKE '%@my-oj.local'" >/dev/null 2>&1 || true
+
 SERVICE_MANAGED=1
 OJ_SERVICE_STOPPED=1
 systemctl stop oj_server 2>/dev/null || true
