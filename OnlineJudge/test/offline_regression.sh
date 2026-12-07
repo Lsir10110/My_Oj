@@ -122,7 +122,9 @@ if curl -s -m 10 -b "$COOKIE" "$BASE/admin/machines" >/dev/null 2>&1; then
 fi
 
 echo "== 4) 落库：AC 那条带 stdout，非 0 状态不落 stdout"
-Q() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
+# 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
+. "$(cd "$(dirname "$0")" && pwd)/db_env.sh"
+Q() { mysql_oj -N -B -e "$1" 2>/dev/null; }
 AC_ROW="$(Q "SELECT CONCAT(verdict, '|', status) FROM submission WHERE stdout LIKE '答案正确%' ORDER BY id DESC LIMIT 1;")"
 [ "$AC_ROW" = "AC|0" ] && { echo "  [ OK ] AC 提交已落库并带回 stdout"; PASS=$((PASS+1)); } \
     || { echo "  [FAIL] AC 提交落库异常：'$AC_ROW'"; FAIL=$((FAIL+1)); }

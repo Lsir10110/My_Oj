@@ -32,7 +32,9 @@ FAIL=0
 ok()  { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 
-sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
+# 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
+. "$(cd "$(dirname "$0")" && pwd)/db_env.sh"
+sql() { mysql_oj -N -B -e "$1" 2>/dev/null; }
 pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv[1],""))' "$1"; }
 
 # 单实例检查：httplib 用 SO_REUSEPORT，两个 oj_server 能同时绑 8080，请求会随机分到不同实例，

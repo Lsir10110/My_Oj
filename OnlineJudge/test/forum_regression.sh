@@ -24,7 +24,9 @@ TAG="__f1test_$$"
 
 ok() { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
-sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
+# 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
+. "$(cd "$(dirname "$0")" && pwd)/db_env.sh"
+sql() { mysql_oj -N -B -e "$1" 2>/dev/null; }
 get() { curl -s -o /tmp/forum_body.html -w "%{http_code}" "$OJ$1"; }
 get_as() { curl -s -b "$1" -o /tmp/forum_as.html -w "%{http_code}" "$OJ$2"; }
 post_as() { local jar="$1" path="$2"; shift 2; curl -s -b "$jar" -o /tmp/forum_post_h.html -w "%{http_code}" "$@" "$OJ$path"; }

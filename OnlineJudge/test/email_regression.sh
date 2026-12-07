@@ -11,7 +11,8 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BASE="${OJ_BASE:-http://127.0.0.1:8080}"
 LOG="${OJ_LOG:-/tmp/oj.log}"
-DB="mysql -uoj -poj123456 -D l_oj -N -B"
+# 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
+. "$ROOT/test/db_env.sh"
 
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); printf '[ OK ] %s\n' "$1"; }
@@ -39,11 +40,11 @@ ULEGACY="legacy_$TS"
 
 cleanup() {
     for n in "$U" "$U2" "$U3" "$ULEGACY"; do
-        $DB -e "DELETE t FROM email_token t JOIN user u ON u.id=t.user_id WHERE u.username='$n'" 2>/dev/null
-        $DB -e "DELETE t FROM email_token t WHERE t.email IN ('$E','$E2','$E3')" 2>/dev/null
-        $DB -e "DELETE i FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$n'" 2>/dev/null
-        $DB -e "DELETE FROM submission WHERE user_id IN (SELECT id FROM user WHERE username='$n')" 2>/dev/null
-        $DB -e "DELETE FROM user WHERE username='$n'" 2>/dev/null
+        mysql_oj -N -B -e "DELETE t FROM email_token t JOIN user u ON u.id=t.user_id WHERE u.username='$n'" 2>/dev/null
+        mysql_oj -N -B -e "DELETE t FROM email_token t WHERE t.email IN ('$E','$E2','$E3')" 2>/dev/null
+        mysql_oj -N -B -e "DELETE i FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$n'" 2>/dev/null
+        mysql_oj -N -B -e "DELETE FROM submission WHERE user_id IN (SELECT id FROM user WHERE username='$n')" 2>/dev/null
+        mysql_oj -N -B -e "DELETE FROM user WHERE username='$n'" 2>/dev/null
     done
 }
 trap cleanup EXIT
@@ -93,8 +94,8 @@ code=$(register "$U" "${E^^}" "$C1" /tmp/em_r2.json)
 check "正确验证码注册 200" "$code" "200"
 check "注册 code=0" "$(json /tmp/em_r2.json 'd["code"]')" "0"
 check "注册后 verified=1" "$(json /tmp/em_r2.json 'd["data"]["verified"]')" "1"
-check "邮箱落库小写" "$($DB -e "SELECT i.value FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$U' AND i.type='email' AND i.is_primary=1" 2>/dev/null)" "$E"
-check "身份表 verified=1" "$($DB -e "SELECT i.verified FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$U' AND i.type='email' AND i.is_primary=1" 2>/dev/null)" "1"
+check "邮箱落库小写" "$(mysql_oj -N -B -e "SELECT i.value FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$U' AND i.type='email' AND i.is_primary=1" 2>/dev/null)" "$E"
+check "身份表 verified=1" "$(mysql_oj -N -B -e "SELECT i.verified FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$U' AND i.type='email' AND i.is_primary=1" 2>/dev/null)" "1"
 
 code=$(register "$U" "$E" "$C1" /tmp/em_r3.json)
 check "验证码一次性（复用 400）" "$code" "400"
@@ -130,9 +131,9 @@ check "错 5 次后正确验证码也被拒 400" "$code" "400"
 check "被拒 code=1009" "$(json /tmp/em_r5.json 'd["code"]')" "1009"
 
 echo "== 6) 未验证账号禁止提交（历史账号/手工造）"
-$DB -e "INSERT INTO user(username,password_hash,role,status) SELECT '$ULEGACY', password_hash, 0, 0 FROM user WHERE username='$U'" 2>/dev/null
-LEGID=$($DB -e "SELECT id FROM user WHERE username='$ULEGACY'" 2>/dev/null)
-$DB -e "INSERT INTO user_identity(user_id,type,value,verified,is_primary) VALUES($LEGID,'email','$ULEGACY@example.com',0,1)" 2>/dev/null
+mysql_oj -N -B -e "INSERT INTO user(username,password_hash,role,status) SELECT '$ULEGACY', password_hash, 0, 0 FROM user WHERE username='$U'" 2>/dev/null
+LEGID=$(mysql_oj -N -B -e "SELECT id FROM user WHERE username='$ULEGACY'" 2>/dev/null)
+mysql_oj -N -B -e "INSERT INTO user_identity(user_id,type,value,verified,is_primary) VALUES($LEGID,'email','$ULEGACY@example.com',0,1)" 2>/dev/null
 curl -s -c /tmp/em_cookie2 -o /dev/null -X POST "$BASE/login" -H 'Content-Type: application/json' \
     -d "{\"account\":\"$ULEGACY\",\"password\":\"Test12345\"}"
 code=$(curl -s -b /tmp/em_cookie2 -o /tmp/em_j2.json -w '%{http_code}' -X POST "$BASE/judge/13" \
@@ -149,7 +150,7 @@ if [ -n "$LINK" ]; then ok "日志里拿到验证链接"; else bad "日志里没
 code=$(curl -s -m 8 -o /tmp/em_ver.html -w '%{http_code}' "$LINK")
 check "验证链接 200" "$code" "200"
 check "页面提示验证成功" "$(grep -c '验证成功' /tmp/em_ver.html)" "1"
-check "库里 verified=1" "$($DB -e "SELECT verified FROM user_identity WHERE value='$ULEGACY@example.com'" 2>/dev/null)" "1"
+check "库里 verified=1" "$(mysql_oj -N -B -e "SELECT verified FROM user_identity WHERE value='$ULEGACY@example.com'" 2>/dev/null)" "1"
 code=$(curl -s -m 8 -o /dev/null -w '%{http_code}' "$LINK")
 check "验证链接只能用一次 400" "$code" "400"
 code=$(curl -s -b /tmp/em_cookie2 -o /tmp/em_j3.json -w '%{http_code}' -X POST "$BASE/judge/13" \

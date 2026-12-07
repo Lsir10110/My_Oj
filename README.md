@@ -140,7 +140,8 @@ done
 ```
 
 > `dp/007` 是历史时区数据的修正脚本、`dp/008` 是初始标签种子，全新库执行不影响结果。
-> 数据库连接参数在 `oj_server/db_conf.hpp`，默认 `127.0.0.1 / oj / oj123456 / l_oj`。
+> 连接参数由环境变量 `OJ_DB_*` 提供（默认 `127.0.0.1 / oj / oj123456 / l_oj`），生产写入
+> `/etc/my-oj/db.env`，见「配置 / 4. 数据库凭据」。
 
 ### 2. 编译
 
@@ -182,7 +183,21 @@ cd ../oj_server && make
    首次发送失败时系统会把邮件放进后台重试队列（5 秒、20 秒退避，最多 3 次），注册/找回密码
    的请求不会因为 SMTP 抖动而失败；管理端「邮件自检」页可以查看配置、队列计数并发送测试邮件。
 
-4. **JWT 密钥**：从模板生成独立密钥（不再硬编码在源码里）：
+4. **数据库凭据**（生产必做）：源码只保留开发默认值，生产把强口令放进 `/etc/my-oj/db.env`
+   （root `600`，模板 `deploy/db.env.example`）：
+
+   ```bash
+   sudo install -d -m 700 /etc/my-oj
+   sudo install -m 600 OnlineJudge/deploy/db.env.example /etc/my-oj/db.env
+   sudoedit /etc/my-oj/db.env    # 改 OJ_DB_USER / OJ_DB_PASS
+   ```
+
+   `oj_server` 的 systemd 单元用 `EnvironmentFile=-/etc/my-oj/db.env` 注入；手工启动则先
+   `set -a; . /etc/my-oj/db.env; set +a`。改库口令时同步执行
+   `ALTER USER 'oj'@'localhost' IDENTIFIED BY '<新口令>';`，然后重启 `oj_server`。
+   测试/备份/清理脚本同样读这些变量，root 跑全量回归时会自动加载该文件。
+
+5. **JWT 密钥**：从模板生成独立密钥（不再硬编码在源码里）：
 
    ```bash
    cd oj_server
@@ -253,7 +268,7 @@ tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再在单�
 | `OJ_JWT_SECRET` / `OJ_JWT_CONF` | 环境变量 | 覆盖 `conf/jwt.conf` 中的 JWT 密钥 / 配置路径 |
 | `OJ_MAIL_BACKEND` / `OJ_SMTP_URL` / `OJ_SMTP_USER` / `OJ_SMTP_PASS` / `OJ_MAIL_FROM` / `OJ_BASE_URL` | 环境变量 | 覆盖 `oj_server/conf/mail.conf` 中的同名配置 |
 | `OJ_MAIL_ECHO` | 环境变量 | `1` 时 `curl` 后端把邮件正文也写进日志（调试用，默认关） |
-| 数据库 | `oj_server/db_conf.hpp` | 主机、账号、库名 |
+| 数据库连接 | 环境变量 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` | 默认本机 `oj@127.0.0.1/l_oj`；生产写 `/etc/my-oj/db.env`（root 600，模板 `deploy/db.env.example`） |
 | 判题机列表 | `oj_server/conf/service_machine.conf` | 每行 `IP: 端口` |
 | 题目元数据 | MySQL `l_oj.problem` | 题号、标题、难度、时限、内存限制、模式、上下线、标签 |
 | 题目正文 | `oj_server/questions/{题号}/` | `desc.txt`、`header.cpp`、`tail.cpp`；ACM 题另有 `cases/N.in`、`cases/N.out` |
@@ -302,6 +317,23 @@ sudo OnlineJudge/deploy/switch_to_ojrun.sh
 
 脚本会创建/确认 `ojrun` 用户与目录权限，安装 `compile_server.service` 并启动，最后做一次健康检查。
 单元文件已经带上 `NoNewPrivileges`、`ProtectSystem=strict`、`PrivateTmp`、`PrivateDevices` 等加固项。
+
+调度层同样建议用 systemd 常驻（单元见 `deploy/oj_server.service`）：
+
+```bash
+# 首次部署：数据库凭据文件（可先用模板默认值，生产务必改强口令）
+sudo install -d -m 700 /etc/my-oj
+sudo install -m 600 OnlineJudge/deploy/db.env.example /etc/my-oj/db.env
+sudoedit /etc/my-oj/db.env
+
+sudo cp OnlineJudge/deploy/oj_server.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now oj_server
+systemctl status oj_server --no-pager
+
+# 改过 db.env / service_machine.conf 后
+sudo systemctl restart oj_server
+```
 
 ### 多判题机
 
@@ -392,7 +424,8 @@ systemctl list-timers my-oj-backup.timer
 
 ## 测试
 
-所有脚本都在 `OnlineJudge/test/` 下，直接执行，无需额外框架。
+所有脚本都在 `OnlineJudge/test/` 下，直接执行，无需额外框架。数据库连接统一由 `test/db_env.sh`
+读取 `OJ_DB_*` 环境变量（默认本机开发账号）；以 root 执行时会自动加载 `/etc/my-oj/db.env`。
 
 一条命令全量回归（systemd 环境需要 root；脚本会自行切同步/异步、用 log 邮件后端，结束后恢复服务和 conf 原样）：
 

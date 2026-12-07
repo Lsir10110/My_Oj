@@ -24,6 +24,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OJ_DIR="$ROOT/oj_server"
 CS_DIR="$ROOT/compile_server"
 BASE="http://127.0.0.1:8080"
+# 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
+. "$ROOT/test/db_env.sh"
 RUNNER="http://127.0.0.1:8081"
 TS="$(date +%Y%m%d-%H%M%S)"
 
@@ -330,7 +332,7 @@ for c in curl python3 mysql g++ systemctl runuser; do has_cmd "$c" || die "缺�
 [ -x "$CS_DIR/compile_server" ] || die "缺少 $CS_DIR/compile_server，请先编译"
 [ -f "$CS_DIR/conf/judge_token" ] || die "缺少 $CS_DIR/conf/judge_token"
 [ -f "$OJ_DIR/conf/service_machine.conf" ] || die "缺少 service_machine.conf"
-mysql -uoj -poj123456 -D l_oj -N -B -e "SELECT 1" >/dev/null 2>&1 || die "MySQL 连接失败（-uoj -poj123456 -D l_oj）"
+mysql_oj -N -B -e "SELECT 1" >/dev/null 2>&1 || die "MySQL 连接失败（${OJ_DB_USER}@${OJ_DB_HOST}:${OJ_DB_PORT}/${OJ_DB_NAME}）"
 wait_http "$BASE/all_questions" 20 || die "当前 oj_server 不可达；managed 模式需要先有一个可运行实例（用于记录原始状态）"
 
 # 判题机配置通常不止 8081：记录 conf 里的全部地址，并在开跑前确认它们已启动。
@@ -459,7 +461,7 @@ echo "   配置文件校验：$(sha256sum "$OJ_DIR/conf/service_machine.conf" | 
     || echo "   [WARN] service_machine.conf 与原始校验和不一致"
 
 # 测试遗留兜底：queue_model 自己的 TESTQ 临时行
-mysql -uoj -poj123456 -D l_oj -e "DELETE FROM submission WHERE question_number='TESTQ'" >/dev/null 2>&1 || true
+mysql_oj -e "DELETE FROM submission WHERE question_number='TESTQ'" >/dev/null 2>&1 || true
 
 # M1-4：本 runner 自建的临时账号（judge/async 的 regress01、admin/forum/scale 的 admin01）
 # 以及它们产生的提交/帖子/审计/令牌，跑完统一清理，避免测试数据污染正式库。

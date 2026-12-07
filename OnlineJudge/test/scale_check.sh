@@ -32,7 +32,9 @@ FAIL=0
 
 ok()  { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
-sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
+# 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
+. "$(cd "$(dirname "$0")" && pwd)/db_env.sh"
+sql() { mysql_oj -N -B -e "$1" 2>/dev/null; }
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "  [STOP] 本脚本用 systemctl 停/起判题机实例，需要 root：sudo $0"

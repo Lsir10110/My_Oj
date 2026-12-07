@@ -209,6 +209,13 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **提交拆分**：M1-5a 数据库凭据外置（≤250 行）；M1-5b systemd/监听/防火墙（≤250 行）。
 - **回归**：全量；重启后服务正常、判题正常；外部访问 8081 超时/拒绝；环境变量覆盖生效。
 - **验收**：`systemctl restart` 后自启；`/admin/metrics` 正常；判题机离线恢复演练通过。
+- **M1-5a 实现（2026-12-07）**：
+  - `oj_server/db_conf.hpp`：连接参数改为 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` 环境变量优先，未设置时回退开发默认值（源码不再需要改代码换库）。
+  - 新增 `deploy/oj_server.service`（调度层 systemd 单元，`EnvironmentFile=-/etc/my-oj/db.env`）与 `deploy/db.env.example`；本机已安装 `/etc/my-oj/db.env`（root:root 600），`oj_server` 进程环境可见 `OJ_DB_*`，首页 200。
+  - 新增 `test/db_env.sh`：统一 `mysql_oj` 连接函数，优先级为调用方变量 > `/etc/my-oj/db.env`（root 可读时）> 开发默认值；9 个回归脚本与 `run_regression.sh` 全部改用；`queue_model_test.cc`、`tools/gen_bank/build_bank.py` 同步读 `OJ_DB_*`（默认值仍可直接跑）。
+  - README「快速开始 / 配置 / 部署 / 测试」补充 db.env 的创建、权限、轮换与 systemd 安装步骤。
+  - 验证：`OJ_DB_PASS=错口令` 时 `queue_model_test` 明确报连接失败并退出 1，`OJ_DB_NAME=不存在` 时 `build_bank.py` 失败退出；unit 8/0；全量 `--with-offline` **EXIT=0、0 失败**（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44）。
+- **M1-5b 待办**：`oj_server.service` 加固项（NoNewPrivileges/ProtectSystem=strict/PrivateTmp/ReadWritePaths 等）、`compile_server` 监听地址默认回环（多机显式 0.0.0.0）、防火墙/安全组步骤写入部署文档。
 
 #### M1-6 邮件生产化与测试隔离
 
@@ -351,3 +358,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M1-4 测试数据清理 + 管理员交接 | 本次 | 清理后全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；修复 clean-DB 暴露的 3 处测试假设 | 测试数据 0；正式管理员 `admin`；备份可回滚 |
 | 2026-12-07 | M1-3a 每日备份 + systemd timer | 本次 | 备份/恢复演练/保留策略/失败路径专项验证通过 | 784K 归档；13 表行数与题库哈希一致；每日 03:30 触发 |
 | 2026-12-07 | M1-3b 恢复演练与运维文档 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44） | README 备份与恢复章节；timer 已安装 |
+| 2026-12-07 | M1-5a 数据库凭据外置 | 本次 | 全量 `--with-offline` EXIT=0、0 失败（judge 79/scale 12/judge_offline 80/offline 12/async 22/admin 158/forum 154/email 34/account 44）；错误口令/库名负向验证通过 | `OJ_DB_*` 环境变量 + `/etc/my-oj/db.env` + systemd EnvironmentFile；测试脚本统一 `db_env.sh` |

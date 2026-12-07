@@ -12,7 +12,8 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BASE="${OJ_BASE:-http://127.0.0.1:8080}"
 LOG="${OJ_LOG:-/tmp/oj.log}"
-DB="mysql -uoj -poj123456 -D l_oj -N -B"
+# 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
+. "$ROOT/test/db_env.sh"
 
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); printf '[ OK ] %s\n' "$1"; }
@@ -36,10 +37,10 @@ U="acct_$TS";   E="$U@example.com"
 OP="OldPass123"; NP="NewPass456"; NP2="ThirdPass789"
 
 cleanup() {
-    $DB -e "DELETE t FROM email_token t WHERE t.email='$E' OR t.email='${E}b'" 2>/dev/null
-    $DB -e "DELETE i FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$U'" 2>/dev/null
-    $DB -e "DELETE FROM submission WHERE user_id IN (SELECT id FROM user WHERE username='$U')" 2>/dev/null
-    $DB -e "DELETE FROM user WHERE username='$U'" 2>/dev/null
+    mysql_oj -N -B -e "DELETE t FROM email_token t WHERE t.email='$E' OR t.email='${E}b'" 2>/dev/null
+    mysql_oj -N -B -e "DELETE i FROM user_identity i JOIN user u ON u.id=i.user_id WHERE u.username='$U'" 2>/dev/null
+    mysql_oj -N -B -e "DELETE FROM submission WHERE user_id IN (SELECT id FROM user WHERE username='$U')" 2>/dev/null
+    mysql_oj -N -B -e "DELETE FROM user WHERE username='$U'" 2>/dev/null
 }
 trap cleanup EXIT
 
@@ -80,7 +81,7 @@ echo "== 2) 找回密码：发码"
 code=$(post_json /reset/send-code '{"email":"nobody_9f3a@example.com"}' /tmp/acct_unknown.json)
 check "未知邮箱也返回 200" "$code" "200"
 check "未知邮箱话术一致" "$(json /tmp/acct_unknown.json 'd["msg"]')" "如果该邮箱已注册，验证码会发送到邮箱"
-check "未知邮箱不落令牌" "$($DB -e "SELECT COUNT(*) FROM email_token WHERE email='nobody_9f3a@example.com'" 2>/dev/null)" "0"
+check "未知邮箱不落令牌" "$(mysql_oj -N -B -e "SELECT COUNT(*) FROM email_token WHERE email='nobody_9f3a@example.com'" 2>/dev/null)" "0"
 code=$(post_json /reset/send-code "{\"email\":\"$E\"}" /tmp/acct_send.json)
 check "已注册邮箱发码 200" "$code" "200"
 RCODE=$(code_from_log "$E" "重置密码")
@@ -144,7 +145,7 @@ check "最终密码可登录" "$code" "200"
 echo "== 9) 换绑邮箱"
 # “已占用邮箱”不能写死成 dev 库里的某个地址；从库里取一个不属于本测试账号的已验证邮箱。
 # 这样在干净库/其它机器上也能复现 1006 分支。
-OCCUPIED_EMAIL=$($DB -e "SELECT i.value FROM user_identity i JOIN user u ON u.id=i.user_id
+OCCUPIED_EMAIL=$(mysql_oj -N -B -e "SELECT i.value FROM user_identity i JOIN user u ON u.id=i.user_id
     WHERE i.type='email' AND i.verified=1 AND u.username<>'$U' LIMIT 1;" 2>/dev/null)
 [ -n "$OCCUPIED_EMAIL" ] || OCCUPIED_EMAIL="lsir@oj.invalid"
 E2="${E}b"

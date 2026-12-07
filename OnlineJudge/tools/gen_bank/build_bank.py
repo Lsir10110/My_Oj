@@ -18,7 +18,17 @@ import tempfile
 BASE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(BASE))
 QUESTIONS = os.path.join(ROOT, "oj_server", "questions")
-DB_ARGS = ["mysql", "-uoj", "-poj123456", "-D", "l_oj", "-N", "-B"]
+# 数据库连接参数：优先读 OJ_DB_* 环境变量（生产见 /etc/my-oj/db.env），
+# 未设置时回退本机开发默认值。
+DB_ARGS = [
+    "mysql",
+    "-h", os.environ.get("OJ_DB_HOST", "127.0.0.1"),
+    "-P", os.environ.get("OJ_DB_PORT", "3306"),
+    "-u", os.environ.get("OJ_DB_USER", "oj"),
+    "-p" + os.environ.get("OJ_DB_PASS", "oj123456"),
+    os.environ.get("OJ_DB_NAME", "l_oj"),
+    "-N", "-B",
+]
 
 
 def norm(text):

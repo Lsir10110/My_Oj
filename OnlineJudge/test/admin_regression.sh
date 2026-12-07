@@ -36,7 +36,9 @@ ok() { PASS=$((PASS + 1)); echo "  [PASS] $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 
 # 直接查库/改库：角色是管理端的权限来源，HTTP 层看不到
-sql() { mysql -uoj -poj123456 -D l_oj -N -B -e "$1" 2>/dev/null; }
+# 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
+. "$(cd "$(dirname "$0")" && pwd)/db_env.sh"
+sql() { mysql_oj -N -B -e "$1" 2>/dev/null; }
 
 # 无论脚本怎么退出，都别把测试账号留在"普通用户"状态（否则下次跑要先手工改库）
 cleanup() {

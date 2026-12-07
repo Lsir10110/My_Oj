@@ -10,7 +10,23 @@
 #include "submission_model.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
+
+// 数据库连接参数：与 oj_server 一样优先读 OJ_DB_* 环境变量，未设置时回退开发默认值。
+static std::string env_or(const char *key, const char *fallback)
+{
+    const char *v = std::getenv(key);
+    return (v != nullptr && *v != '\0') ? std::string(v) : std::string(fallback);
+}
+static std::string mysql_cmd()
+{
+    return "mysql -h '" + env_or("OJ_DB_HOST", "127.0.0.1") +
+           "' -P '" + env_or("OJ_DB_PORT", "3306") +
+           "' -u '" + env_or("OJ_DB_USER", "oj") +
+           "' -p'" + env_or("OJ_DB_PASS", "oj123456") +
+           "' '" + env_or("OJ_DB_NAME", "l_oj") + "'";
+}
 
 static int g_pass = 0, g_fail = 0;
 static void ok(const std::string &m) { printf("  [PASS] %s\n", m.c_str()); ++g_pass; }
@@ -22,7 +38,8 @@ int main()
     ns_submission_model::SubmissionModel model;
 
     // 0) 清掉上次跑剩下的临时记录
-    system("mysql -uoj -poj123456 -D l_oj -N -B -e \"DELETE FROM submission WHERE question_number='TESTQ'\" 2>/dev/null");
+    std::string clean = mysql_cmd() + " -N -B -e \"DELETE FROM submission WHERE question_number='TESTQ'\" 2>/dev/null";
+    system(clean.c_str());
 
     // 1) 插入一条 pending
     Submission s;
@@ -104,7 +121,7 @@ int main()
             got2 = true;
     // 把 judge_time 改成 10 分钟前，模拟 worker 崩了
     // 注意：应用的连接把会话时区设成了 +08:00，这里也要对齐，否则“10 分钟前”会变成 8 小时前
-    std::string sql = "mysql -uoj -poj123456 -D l_oj -e \"SET time_zone='+08:00'; UPDATE submission SET judge_time=NOW()-INTERVAL 600 SECOND WHERE id=" +
+    std::string sql = mysql_cmd() + " -e \"SET time_zone='+08:00'; UPDATE submission SET judge_time=NOW()-INTERVAL 600 SECOND WHERE id=" +
                       std::to_string(id2) + "\" 2>/dev/null";
     system(sql.c_str());
     int reset = model.ResetStale(120);
@@ -133,7 +150,8 @@ int main()
         bad("刚开始判的记录被误重置了：state=" + still.state);
 
     // 收尾：删掉临时记录
-    system("mysql -uoj -poj123456 -D l_oj -N -B -e \"DELETE FROM submission WHERE question_number='TESTQ'\" 2>/dev/null");
+    std::string clean2 = mysql_cmd() + " -N -B -e \"DELETE FROM submission WHERE question_number='TESTQ'\" 2>/dev/null";
+    system(clean2.c_str());
 
     printf("============================================================\n");
     printf("  PASS=%d  FAIL=%d\n", g_pass, g_fail);

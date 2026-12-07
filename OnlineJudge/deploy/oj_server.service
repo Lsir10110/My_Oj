@@ -1,0 +1,21 @@
+[Unit]
+Description=OnlineJudge oj_server (调度层, 8080)
+Documentation=file:///home/lsir/my-oj/README.md
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+# 调度层只读写数据库与题库目录，用登录用户 lsir 运行即可
+User=lsir
+Group=lsir
+WorkingDirectory=/home/lsir/my-oj/OnlineJudge/oj_server
+# 数据库凭据从 root 600 的 env 文件注入（模板 deploy/db.env.example）；
+# 文件不存在时程序回退到开发默认值，方便本机起步。
+EnvironmentFile=-/etc/my-oj/db.env
+ExecStart=/home/lsir/my-oj/OnlineJudge/oj_server/oj_server
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
