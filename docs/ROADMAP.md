@@ -55,7 +55,7 @@
   - P1：无重判、单语言、指标不落库、无历史曲线/告警；异步队列单 worker。
   - 安全治理：`oj_server/db_conf.hpp` 数据库口令硬编码默认值；`oj_server.service` 无加固；`compile_server` 监听 `0.0.0.0`。
   - 数据：存在测试账号/测试提交/测试帖（`verify01` 等），公网开放前必须清理。
-  - 工程：仓库曾跟踪编译产物与第三方 zip（M0-2 已处理）；无 CI；回归脚本依赖 `backend=log` + `/tmp/oj.log`，与 systemd 运行方式不一致（M0-4 处理）。
+  - 工程：仓库曾跟踪编译产物与第三方 zip（M0-2 已处理）；无 CI；回归脚本依赖 `backend=log` + `/tmp/oj.log`，与 systemd 运行方式不一致（M0-4 已用 runner 统一解决）。
   - 文档：README 部署步骤有少量偏差（缺 boost 依赖、缺题库导入、dp 编号注释），随 M0/M1 同步修正。
 
 ## 3. 阶段总览
@@ -80,20 +80,25 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | M0-1 | 本文件 + README 文档索引 | 本次提交 |
 | M0-2 | 仓库瘦身：停止跟踪两个编译产物与 `cpp-httplib-v0.7.15.zip`，补充 `.gitignore` | 本次提交 |
 | M0-3 | SMTP 生产化：QQ SMTP 配置与实测发信（配置不入库） | 已完成（环境） |
-| M0-4 | 一键回归脚本 `test/run_regression.sh` | **下一个动手项** |
+| M0-4 | 一键回归脚本 `test/run_regression.sh` | 已完成（本次提交） |
 | M0-5 | 基线冒烟与现状记录：确认服务、判题、页面、审计、邮件队列 | 本次记录 |
 
 #### M0-4 一键回归脚本
 
 - **目标**：把"同步/异步切换、log 邮件后端、日志落盘、临时账号清理"固化成一个命令，避免每次手工改 conf。
 - **交付物**：`OnlineJudge/test/run_regression.sh`；README「测试」一节更新；`email/account` 脚本支持 `OJ_MAIL_BACKEND` 环境变量（当前只读 conf 文件）。
+- **实现（2026-12-07）**：
+  - `run_regression.sh`（443 行）单文件编排：前置检查（systemd 服务/端口/MySQL/二进制）、运行前快照、10 个相位、统一汇总与退出码、日志落 `/tmp/oj_regression_<ts>/`。
+  - 相位顺序：`unit` → `judge`（同步）→ `scale`（8082 双判题机）→ `judge --offline` → `offline`（假判题机）→ `async`/`admin`/`forum`/`email`/`account`（异步）。支持 `--no-restart`、`--with-offline`、`--unit-only`。
+  - 服务切换集中在 runner：停止/启动 systemd `oj_server`、写临时 conf、兜底停 `oj-regression-cs` 瞬态单元并清 `/tmp`；任一相位失败仍继续跑完并汇总，且能识别"脚本内部 FAIL 但 exit 0"的情况。
+- **测试脚本适配 systemd 环境**：email/account 支持 `OJ_MAIL_BACKEND=log`（不改生产 conf）；admin 移到异步相位（脚本按异步语义轮询）；forum 自带幂等种子并动态计数；offline 去掉硬编码服务机 IP（默认 `127.0.0.1`）；judge cookie 按 uid 隔离（避免 root/lsir 混跑写不进 cookie 而 401）；`queue_model_test` 适配 `Finish` 9 参签名。
 - **边界**：
   - 只动测试脚本与文档，不动业务代码；不引入 CI。
-  - 回归使用/`/tmp/oj.log` + `backend=log`；生产 conf 在脚本结束时恢复原样。
+  - 回归使用 `/tmp/oj.log` + `backend=log`；生产 conf 在脚本结束时恢复原样。
   - 需要 `sudo systemctl restart oj_server` 时显式提示，允许 `--no-restart` 由操作者手工准备环境。
   - 测试数据由各脚本自建自清，runner 结束时再做一次兜底清理。
-- **提交拆分**：M0-4a 脚本框架 + 前置检查（≤300 行）；M0-4b 邮件后端兼容 + 文档（≤250 行）。
-- **回归**：脚本自身跑两遍结果一致；全量 569 项全绿；生产 conf 恢复校验。
+- **提交拆分**：M0-4a 测试脚本适配 systemd/干净库（约 80 行：cookie 隔离、论坛种子、离线 IP、邮件后端变量、`Finish` 签名）；M0-4b 回归编排 + 文档（约 490 行：runner 单文件 443 行 + README/ROADMAP）。
+- **回归**：`--with-offline` 全量连续跑两遍均 EXIT=0、0 失败 0 跳过；10 个脚本全绿（README 表 569 项 + scale 12 项 + judge --offline 80 项重跑）；生产 conf 恢复 sha256 一致、两个 systemd 服务 active。
 - **验收**：从当前 systemd 环境执行一条命令即可跑完；退出码 0/非 0 可靠；日志可读。
 - **风险/回滚**：重启失败会短时停服 → 脚本先检查、失败时打印恢复命令；改动仅测试目录，业务回滚无成本。
 
@@ -241,7 +246,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 
 - **全量回归** = 上表全部脚本 + 编译 + 冒烟（首页/登录/提交/管理/邮件队列）。
 - 回归产生的临时账号/提交/帖子必须由脚本清理；runner 结束时兜底检查。
-- 当前 `systemd` 将日志写入 journal，而 email/account 脚本需要 `/tmp/oj.log`：由 M0-4 统一解决，不手工改生产 conf。
+- 当前 `systemd` 将日志写入 journal，而 email/account 脚本需要 `/tmp/oj.log`：已由 M0-4 runner 统一解决，不手工改生产 conf。
 
 ## 6. 上线检查单
 
@@ -290,3 +295,5 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M0-3 SMTP 生产化 | 不涉及仓库 | 实测发信成功 | QQ SMTP；`mail.conf` 已 gitignore |
 | 2026-12-07 | D1–D7 决策确认 | — | — | D1 Caddy；D2 域名待定；D3 开放注册；D4 暂不频控；D5/D6/D7 按建议 |
 | 2026-12-07 | M0-5 基线冒烟 | — | 服务/登录/提交 AC/管理端/邮件自检通过 | 详见对话记录 |
+| 2026-12-07 | M0-4a 测试脚本适配 | 本次 | 两次全量 `--with-offline` EXIT=0、0 失败 | cookie 隔离/论坛种子/离线 IP/邮件后端/`Finish` 签名 |
+| 2026-12-07 | M0-4b 回归编排 + 文档 | 本次 | 同上 | `run_regression.sh` 443 行；README/ROADMAP 更新 |

@@ -294,15 +294,28 @@ sudo systemctl enable --now compile_server@8082   # 实例名即端口
 
 所有脚本都在 `OnlineJudge/test/` 下，直接执行，无需额外框架。
 
+一条命令全量回归（systemd 环境需要 root；脚本会自行切同步/异步、用 log 邮件后端，结束后恢复服务和 conf 原样）：
+
+```bash
+cd OnlineJudge
+sudo ./test/run_regression.sh                 # 单测 + 同步阶段 + 异步阶段，失败不中断、最后汇总
+sudo ./test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（判题机真下线）
+./test/run_regression.sh --unit-only          # 只跑三个单测，不需要 root
+```
+
+日志默认写到 `/tmp/oj_regression_<时间戳>/`，每个脚本一份 `.log`；退出码 0 表示全部通过。
+邮件后端由 `OJ_MAIL_BACKEND=log` 环境变量切换（优先级高于 `conf/mail.conf`），不改动生产配置。
+
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
+| `run_regression.sh` | 10 相位 | 一条命令按相位编排下表全部脚本（需 root 切换服务）；用法见本节开头 |
 | `judge_regression.sh` | 80 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
-| `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"；可用 `OJ_START_CMD` 指定重启判题机的方式 |
+| `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 22 | 异步链路：入队、排队、回填、轮询、"判题中"页面 |
 | `admin_regression.sh` | 158 | 管理端：鉴权矩阵、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
-| `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 `backend=log` |
-| `account_regression.sh` | 44 | 找回密码、改密、换绑邮箱：防枚举、冷却、重置、旧会话失效、改密换发 Cookie、新邮箱登录/旧邮箱失效；需要 `backend=log` |
+| `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
+| `account_regression.sh` | 44 | 找回密码、改密、换绑邮箱：防枚举、冷却、重置、旧会话失效、改密换发 Cookie、新邮箱登录/旧邮箱失效；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
 | `forum_regression.sh` | 154 | 论坛：只读页面/空状态/筛选排序/分页夹取/XSS、写作门槛、发帖校验与 429、编辑/软删除、回复与计数、预览、点赞幂等、采纳权限与改选、我的主题/回复、搜索、举报校验与 409、管理端隐藏/恢复/置顶/精华/举报处理与审计 |
 | `queue_model_test` | 8 | 提交队列数据层单测，编译方式见脚本注释 |
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |
