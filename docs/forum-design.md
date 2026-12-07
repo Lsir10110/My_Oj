@@ -317,7 +317,7 @@ CREATE TABLE IF NOT EXISTS forum_report (
 
 ### 8.3 现状联动点
 
-- `oj_server.cc`：新增路由组；静态目录不变。
+- `apps/oj_server/routes/forum_routes.hpp`：新增路由组；静态目录不变。
 - `admin_log` 的动作枚举：`View::ActionOptions` 里补 `forum_post_hide/forum_post_restore/forum_post_pin/forum_post_unpin/forum_post_feature/forum_post_unfeature/forum_report_resolve/forum_report_dismiss`（否则日志筛选看不到新动作）。
 - `navbar.js` + 13 个模板导航；`one_question.html` 加讨论区入口。
 - `docs/api.md`、`docs/architecture.md`、`README.md` 在 F4 收尾更新。

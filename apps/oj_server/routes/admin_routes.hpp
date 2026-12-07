@@ -1,0 +1,600 @@
+#pragma once
+#include "../../../libs/vendor/httplib.h"
+#include <iostream>
+#include <thread>
+#include <chrono>
+#include <jsoncpp/json/json.h>
+#include "oj_control.hpp"
+#include "user_control.hpp"
+#include "admin_control.hpp"
+#include "forum_control.hpp"
+#include "route_common.hpp"
+
+namespace ns_routes
+{
+void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &admin_ctrl, ns_control::Control &ctrl)
+{
+    using namespace httplib;
+    // ---------- 管理端（P1：鉴权地基 + 占位页） ----------
+    // 每个管理路由的第一行都必须鉴权。前端只负责隐藏入口，服务端才是权限边界。
+    auto require_admin = [&admin_ctrl](const Request &req, Response &res,
+                                       ns_user_model::User *admin) -> bool
+    {
+        int rc = admin_ctrl.CheckAdmin(req.get_header_value("Cookie"), admin);
+        if (rc == 0)
+            return true;
+        // 401 未登录（去登录页）；403 已登录但无权限（给说明页，不跳转，避免误导）
+        res.status = (rc == -1) ? 401 : 403;
+        res.set_content(ns_admin_control::AdminControl::ErrorPage(res.status),
+                        "text/html;charset=utf-8");
+        return false;
+    };
+
+    // K4：题面 Markdown 预览（管理端编辑页用，和题目页走同一个渲染器）
+    svr.Post("/admin/markdown-preview", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        Json::Value in;
+        Json::Reader reader;
+        if (!reader.parse(req.body, in) || !in.isObject() || !in["text"].isString())
+        {
+            res.status = 400;
+            res.set_content("{\"status\":400,\"reason\":\"请求格式不正确\"}",
+                            "application/json;charset=utf-8");
+            return;
+        }
+        std::string text = in["text"].asString();
+        if (text.size() > 60000)
+            text.resize(60000);
+        Json::Value out;
+        out["status"] = 0;
+        out["html"] = ns_markdown::Renderer::ToHtml(text);
+        Json::StreamWriterBuilder builder;
+        builder["indentation"] = "";
+        res.set_content(Json::writeString(builder, out), "application/json;charset=utf-8");
+        res.set_header("Cache-Control", "no-store"); });
+
+    svr.Get("/admin", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        std::string hint = "欢迎，" + admin.username + "。";
+        if (!admin_ctrl.AdminPage("管理后台", hint, &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get("/admin/problems", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.ProblemList(req.get_param_value("cleaned"), &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    // N2：把磁盘上存在、题库表里没有的题目目录归档到 questions/_deleted/orphan-<时间戳>/
+    svr.Post("/admin/problems/clean-orphans", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string msg;
+        admin_ctrl.CleanOrphans(admin, req.remote_addr, &msg);
+        // 结果放在 query 里带回列表页：即使这里失败也只是提示不准，不影响归档本身
+        std::string location = "/admin/problems?cleaned=" + ns_admin_control::AdminControl::EncodeQuery(msg);
+        res.set_redirect(location.c_str()); });
+
+    // 重新加载题库缓存（手工改库/清理测试数据后不想重启服务时用）
+    svr.Post("/admin/reload", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        bool ok = admin_ctrl.Reload();
+        res.status = ok ? 200 : 500;
+        res.set_content(ok ? "{\"ok\":true}" : "{\"ok\":false}", "application/json;charset=utf-8"); });
+
+    // P7：ACM 用例管理（列表）
+    svr.Get(R"(/admin/problems/(\d+)/cases)", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.CasesPage(req.matches[1], "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    // P7：新增一组用例
+    svr.Post(R"(/admin/problems/(\d+)/cases/add)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::string err;
+        if (!admin_ctrl.AddCase(number, req.get_param_value("input"), req.get_param_value("output"), &err))
+        {
+            std::string html;
+            admin_ctrl.CasesPage(number, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "case_add", number, "新增一组用例", req.remote_addr);
+        res.set_redirect("/admin/problems/" + number + "/cases"); });
+
+    // P7：修改某一组用例
+    svr.Post(R"(/admin/problems/(\d+)/cases/(\d+)/update)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        int idx = std::atoi(req.matches[2].str().c_str());
+        std::string err;
+        if (!admin_ctrl.UpdateCase(number, idx, req.get_param_value("input"), req.get_param_value("output"), &err))
+        {
+            std::string html;
+            admin_ctrl.CasesPage(number, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "case_update", number + "#" + std::to_string(idx), "修改用例", req.remote_addr);
+        res.set_redirect("/admin/problems/" + number + "/cases"); });
+
+    // P7：删除某一组用例（后面的往前补位，保持 1..N 连续）
+    svr.Post(R"(/admin/problems/(\d+)/cases/(\d+)/delete)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        int idx = std::atoi(req.matches[2].str().c_str());
+        std::string err;
+        if (!admin_ctrl.DeleteCase(number, idx, &err))
+        {
+            std::string html;
+            admin_ctrl.CasesPage(number, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "case_delete", number + "#" + std::to_string(idx), "删除用例", req.remote_addr);
+        res.set_redirect("/admin/problems/" + number + "/cases"); });
+
+    // 只读：判题机当前状态（不触发探测），用于确认自动恢复线程是否把它捞回来了
+    svr.Get("/admin/machines", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        res.set_content(ctrl.JudgeMachineSnapshot(), "application/json;charset=utf-8"); });
+
+    // 判题机状态与手动恢复：恢复线程每 5 秒自动探测，这里给运维一个"立刻探一轮"的入口
+    svr.Post("/admin/recovery", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        int n = ctrl.RecoverJudgeMachines();
+        admin_ctrl.Audit(admin, "recovery", "judge_machines", "手动触发判题机恢复，恢复 " + std::to_string(n) + " 台", req.remote_addr);
+        Json::Value out;
+        out["ok"] = true;
+        out["recovered"] = n;
+        Json::Value machines;
+        Json::Reader reader;
+        reader.parse(ctrl.JudgeMachineSnapshot(), machines);
+        out["machines"] = machines;
+        Json::StreamWriterBuilder wb;
+        wb["emitUTF8"] = true;
+        wb["indentation"] = "";
+        res.set_content(Json::writeString(wb, out), "application/json;charset=utf-8"); });
+
+    // P9：用户管理
+    svr.Get("/admin/users", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        int status_filter = -1;
+        std::string st = req.get_param_value("status");
+        if (st == "0")
+            status_filter = 0;
+        else if (st == "1")
+            status_filter = 1;
+        int page = atoi(req.get_param_value("p").c_str());
+        if (page < 1)
+            page = 1;
+        if (!admin_ctrl.UsersPage(req.get_param_value("q"), status_filter, page, "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post(R"(/admin/users/(\d+)/role)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        uint64_t uid = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        int role = req.get_param_value("role") == "1" ? 1 : 0;
+        std::string err;
+        if (!admin_ctrl.ChangeUserRole(uid, role, admin, &err))
+        {
+            std::string html;
+            admin_ctrl.UsersPage("", -1, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "user_role", std::to_string(uid), role == 1 ? "设为管理员" : "降为普通用户", req.remote_addr);
+        res.set_redirect("/admin/users"); });
+
+    svr.Post(R"(/admin/users/(\d+)/status)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        uint64_t uid = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        int status = req.get_param_value("status") == "1" ? 1 : 0;
+        std::string err;
+        if (!admin_ctrl.ChangeUserStatus(uid, status, admin, &err))
+        {
+            std::string html;
+            admin_ctrl.UsersPage("", -1, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "user_status", std::to_string(uid), status == 1 ? "封禁账号" : "解封账号", req.remote_addr);
+        res.set_redirect("/admin/users"); });
+
+    // 管理员强制下线：递增 token_version，旧 JWT 全部失效（账号状态不变，可立即重新登录）
+    svr.Post(R"(/admin/users/(\d+)/kick)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        uint64_t uid = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        std::string err;
+        if (!admin_ctrl.KickUser(uid, admin, &err))
+        {
+            std::string html;
+            admin_ctrl.UsersPage("", -1, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "user_kick", std::to_string(uid), "强制下线", req.remote_addr);
+        res.set_redirect("/admin/users"); });
+
+    // P7：审计日志页面
+    // N4：运行指标。HTML 给页面看，JSON 给脚本/监控看（都是只读，不走审计）
+    svr.Get("/admin/metrics", [&, require_admin](const Request &req, Response &res)
+    {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.MetricsPage(&html))
+        {
+            res.status = 500;
+            res.set_content("指标页渲染失败，请查看服务日志。", "text/plain; charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html; charset=utf-8");
+    });
+
+    svr.Get("/admin/metrics.json", [&, require_admin](const Request &req, Response &res)
+    {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        res.set_content(ctrl.MetricsJson(), "application/json; charset=utf-8");
+        res.set_header("Cache-Control", "no-store");
+    });
+
+    svr.Get("/admin/mail", [&, require_admin](const Request &req, Response &res)
+    {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!admin_ctrl.MailPage(admin, &html))
+        {
+            res.status = 500;
+            res.set_content("邮件自检页渲染失败，请查看服务日志。", "text/plain; charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html; charset=utf-8");
+        res.set_header("Cache-Control", "no-store");
+    });
+
+    svr.Post("/admin/mail/test", [&, require_admin](const Request &req, Response &res)
+    {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const std::string to = req.get_param_value("to");
+        std::string msg, err;
+        if (!admin_ctrl.SendTestMail(to, admin, req.remote_addr, &msg, &err))
+        {
+            std::string html;
+            admin_ctrl.MailPage(admin, &html, "", err);
+            res.status = 502;
+            res.set_content(html, "text/html; charset=utf-8");
+            return;
+        }
+        std::string html;
+        admin_ctrl.MailPage(admin, &html, msg, "");
+        res.set_content(html, "text/html; charset=utf-8");
+    });
+
+    svr.Get("/admin/logs", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        ns_admin_log_model::LogQuery q;
+        q.action = req.get_param_value("action");
+        q.admin_name = req.get_param_value("admin");
+        q.target = req.get_param_value("target");
+        q.from_date = req.get_param_value("from");
+        q.to_date = req.get_param_value("to");
+        q.page = atoi(req.get_param_value("p").c_str());
+        if (q.page < 1)
+            q.page = 1;
+        std::string html;
+        if (!admin_ctrl.LogList(q, &html))
+        {
+            res.status = 500;
+            res.set_content("操作日志加载失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    // P6：下线题目（归档目录 + status=1）
+    svr.Post(R"(/admin/problems/(\d+)/offline)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::string err;
+        if (!admin_ctrl.OfflineProblem(number, &err))
+        {
+            res.status = 400;
+            res.set_content("下线失败：" + err, "text/plain;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "offline", number, "归档并下线", req.remote_addr);
+        res.set_redirect("/admin/problems"); });
+
+    // P6：恢复题目（归档目录搬回 + status=0）
+    svr.Post(R"(/admin/problems/(\d+)/restore)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::string err;
+        if (!admin_ctrl.RestoreProblem(number, &err))
+        {
+            res.status = 400;
+            res.set_content("恢复失败：" + err, "text/plain;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "restore", number, "从归档恢复上线", req.remote_addr);
+        res.set_redirect("/admin/problems"); });
+
+    // P5：编辑题目（表单）
+    svr.Get(R"(/admin/problems/(\d+)/edit)", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::string html;
+        if (!admin_ctrl.EditProblemForm(number, std::map<std::string, std::string>(), "", &html))
+        {
+            res.status = 404;
+            res.set_content("<h2>404</h2><p>题目不存在或已下线。</p>", "text/html;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    // P5：保存编辑
+    svr.Post(R"(/admin/problems/(\d+)/update)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string number = req.matches[1];
+        std::map<std::string, std::string> form;
+        const char *keys[] = {"title", "star", "mode", "cpu_limit", "mem_limit",
+                              "desc", "header", "tail", "cases", "tags"};
+        for (const char *k : keys)
+            form[k] = req.get_param_value(k);
+        std::string err;
+        if (admin_ctrl.UpdateProblem(number, form, &err))
+        {
+            admin_ctrl.Audit(admin, "update", number, "标题：" + form["title"], req.remote_addr);
+            res.set_redirect("/admin/problems");
+            return;
+        }
+        std::string html;
+        res.status = 400;
+        if (!admin_ctrl.EditProblemForm(number, form, err, &html))
+            res.set_content("保存失败：" + err, "text/plain;charset=utf-8");
+        else
+            res.set_content(html, "text/html;charset=utf-8"); });
+
+    // P4：新增题目（表单 + 提交）
+    svr.Get("/admin/problems/new", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        std::map<std::string, std::string> vals;
+        if (!admin_ctrl.NewProblemForm(vals, "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post("/admin/problems/create", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+
+        std::map<std::string, std::string> form;
+        const char *keys[] = {"title", "star", "mode", "cpu_limit", "mem_limit",
+                              "desc", "header", "tail", "cases", "tags"};
+        for (const char *k : keys)
+            form[k] = req.get_param_value(k);
+
+        std::string err, number;
+        if (!admin_ctrl.CreateProblem(form, &err, &number))
+        {
+            // 校验/编译失败：把原内容回填，避免管理员重敲一遍
+            std::string html;
+            if (!admin_ctrl.NewProblemForm(form, err, &html))
+            {
+                res.status = 500;
+                res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+                return;
+            }
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "create", number, "标题：" + form["title"], req.remote_addr);
+        res.set_redirect("/admin/problems"); });
+    // ---------------- 管理端论坛（F4） ----------------
+    svr.Get("/admin/forum", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        int status_filter = -1;
+        const std::string st = req.get_param_value("status");
+        if (st == "0")
+            status_filter = 0;
+        else if (st == "1")
+            status_filter = 1;
+        int page = atoi(req.get_param_value("p").c_str());
+        std::string html;
+        if (!admin_ctrl.AdminForumPosts(req.get_param_value("q"), status_filter, page, "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get("/admin/forum/reports", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        int status_filter = 0;
+        const std::string st = req.get_param_value("status");
+        if (st == "1")
+            status_filter = 1;
+        else if (st == "2")
+            status_filter = 2;
+        else if (st == "-1")
+            status_filter = -1;
+        int page = atoi(req.get_param_value("p").c_str());
+        std::string html;
+        if (!admin_ctrl.AdminForumReports(status_filter, page, "", &html))
+        {
+            res.status = 500;
+            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post(R"(/admin/forum/p/(\d+)/(hide|restore|pin|unpin|feature|unfeature))",
+             [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const std::string action = req.matches[2].str();
+        std::string err;
+        if (!admin_ctrl.ModeratePost(id, action, admin, req.remote_addr, &err))
+        {
+            std::string html;
+            admin_ctrl.AdminForumPosts("", -1, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/forum"); });
+
+    svr.Post(R"(/admin/forum/r/(\d+)/(hide|restore))", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const bool hide = req.matches[2].str() == "hide";
+        std::string err;
+        if (!admin_ctrl.ModerateReply(id, hide, admin, req.remote_addr, &err))
+        {
+            std::string html;
+            admin_ctrl.AdminForumReports(0, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/forum/reports"); });
+
+    svr.Post(R"(/admin/forum/reports/(\d+)/(resolve|dismiss))", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const std::string action = req.matches[2].str();
+        std::string err;
+        if (!admin_ctrl.HandleReport(id, action, req.get_param_value("note"), admin,
+                                     req.remote_addr, &err))
+        {
+            std::string html;
+            admin_ctrl.AdminForumReports(0, 1, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        res.set_redirect("/admin/forum/reports"); });
+}
+} // namespace ns_routes

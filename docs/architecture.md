@@ -16,7 +16,7 @@
 
 ## 2. 调度层（oj_server）
 
-按职责拆成 model / control / view / infra 四层，全部 header-only，由 `oj_server.cc` 组装路由；目录拆分进行中（S3：model、view、control、infra 已拆）：
+按职责拆成 model / control / view / infra 四层，全部 header-only；入口 `app/main.cc` 装配对象，`routes/` 下按域注册路由（public/user/forum/admin/judge_routes.hpp，S3e 已拆）：
 
 | 文件 | 职责 |
 | --- | --- |

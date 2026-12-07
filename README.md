@@ -75,7 +75,13 @@ my-oj/
 │   │   ├── sandbox.hpp          Landlock + seccomp 封装
 │   │   └── conf/judge_token     判题机共享口令
 │   ├── oj_server/               调度服务
-│   │   ├── oj_server.cc         路由入口
+│   │   ├── app/main.cc          入口：装配对象、注册路由、启动 HTTP
+│   │   ├── routes/              路由注册（按域）
+│   │   │   ├── public_routes.hpp 题库 / 提交记录 / 推荐
+│   │   │   ├── user_routes.hpp   注册 / 登录 / 账号 / 邮箱验证
+│   │   │   ├── forum_routes.hpp  论坛读写
+│   │   │   ├── admin_routes.hpp  管理端（含论坛治理）
+│   │   │   └── judge_routes.hpp  提交判题与进度轮询
 │   │   ├── model/               数据访问层
 │   │   │   ├── problem_model.hpp    题目元数据
 │   │   │   ├── oj_model.hpp         题库组装（Reload 时渲染 desc_html）
@@ -157,7 +163,7 @@ cd apps/compile_server && make
 cd ../oj_server && make
 ```
 
-> `apps/oj_server/Makefile` 只把 `oj_server.cc` 当源文件，改了任意 `.hpp` 必须 `make clean && make`，
+> `apps/oj_server/Makefile` 只把 `app/main.cc` 当源文件，改了任意 `.hpp` 必须 `make clean && make`，
 > 否则链接到的还是旧实现。
 
 ### 3. 配置

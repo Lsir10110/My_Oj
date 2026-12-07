@@ -786,7 +786,7 @@ namespace ns_control
         }
 
         // ---------------- S11b 异步判题 ----------------
-        // 开关：oj_server.cc 里读 OJ_ASYNC_JUDGE 决定要不要打开。
+        // 开关：app/main.cc 里读 OJ_ASYNC_JUDGE 决定要不要打开。
         // 关掉时完全走原来的同步路径，行为一字不变。
         bool AsyncJudgeEnabled() const { return async_; }
         void EnableAsyncJudge() { async_ = true; }

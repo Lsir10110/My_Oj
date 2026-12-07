@@ -778,7 +778,7 @@ fi
 # 5) 隔离：oj_server 目录已收紧到 750（不是判题用户），用户程序不该读得到
 CODE='#include <cstdio>
 #include <iostream>
-int main(){FILE*f=fopen("'"$REPO_ABS"'/../apps/oj_server/oj_server.cc","r");std::cout<<(f?"readable":"denied")<<std::endl;if(f)fclose(f);return 0;}'
+int main(){FILE*f=fopen("'"$REPO_ABS"'/../apps/oj_server/app/main.cc","r");std::cout<<(f?"readable":"denied")<<std::endl;if(f)fclose(f);return 0;}'
 j=$(sandbox_post "$(mkjson "$CODE")")
 case "$(printf '%s' "$j" | pick stdout)" in
     *"denied"*) ok "判题用户读不到 oj_server 源码（目录 750 生效）" ;;
