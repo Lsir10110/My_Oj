@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{username}} 的主页 · OnlineJudge</title>
+    <style>
+        .role-badge {
+            display: inline-block;
+            vertical-align: middle;
+            margin-left: 12px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            border: 1px solid var(--oj-line);
+            background: var(--oj-soft);
+            color: var(--oj-accent);
+            font-size: 12px;
+            font-weight: 680;
+            letter-spacing: 0;
+        }
+        .profile-stats {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin-top: 18px;
+        }
+        .stat { padding: 16px 18px; }
+        .stat .label { margin: 0; color: var(--oj-muted); font-size: 12px; font-weight: 650; }
+        .stat .num {
+            margin: 8px 0 0;
+            font: 740 30px/1.1 var(--oj-mono);
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -.03em;
+        }
+        .stat .sub { margin: 6px 0 0; color: var(--oj-muted); font-size: 12px; }
+        .recent { margin-top: 8px; }
+        .recent table { min-width: 660px; }
+        .cid { width: 110px; } .cproblem { width: 300px; } .cverdict { width: 110px; }
+        .cruntime { width: 180px; } .ctime { width: 180px; }
+        .idlink { font-family: var(--oj-mono); font-weight: 650; }
+        .idlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
+        @media (max-width: 900px) {
+            .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 640px) {
+            .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .cruntime { display: none; }
+        }
+    </style>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    {{NAV}}
+
+    <main class="wrap">
+        <section class="hero">
+            <div>
+                <p class="eyebrow">ONLINE JUDGE / PROFILE</p>
+                <h1>{{username}}<span class="role-badge">{{role_text}}</span></h1>
+                <p class="desc">加入于 {{joined}}{{#has_last_submit}} · 最近提交 {{last_submit}}{{/has_last_submit}}</p>
+            </div>
+        </section>
+
+        <section class="profile-stats" aria-label="做题统计">
+            <div class="card stat">
+                <p class="label">已解决</p>
+                <p class="num">{{solved}}</p>
+                <p class="sub">尝试过 {{attempted}} 道题</p>
+            </div>
+            <div class="card stat">
+                <p class="label">通过率</p>
+                <p class="num">{{pass_rate}}</p>
+                <p class="sub">已解决 ÷ 尝试过的题</p>
+            </div>
+            <div class="card stat">
+                <p class="label">提交次数</p>
+                <p class="num">{{total}}</p>
+                <p class="sub">其中 AC {{ac}} 次</p>
+            </div>
+            <div class="card stat">
+                <p class="label">AC 提交</p>
+                <p class="num">{{ac}}</p>
+                <p class="sub">历史 AC 提交总数</p>
+            </div>
+        </section>
+
+        <section class="section recent">
+            <div class="section-head">
+                <h2>最近提交</h2>
+                <span class="count">最近 10 条</span>
+            </div>
+            <div class="board">
+                {{#has_recent}}
+                <div class="table-wrap" role="region" aria-label="最近提交" tabindex="0">
+                    <table>
+                        <colgroup>
+                            <col class="cid"><col class="cproblem"><col class="cverdict">
+                            <col class="cruntime"><col class="ctime">
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th scope="col">提交号</th>
+                                <th scope="col">题目</th>
+                                <th scope="col">结论</th>
+                                <th scope="col">耗时 / 内存</th>
+                                <th scope="col">时间</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {{#recent_list}}
+                            <tr>
+                                <td><a class="idlink" href="/submission/{{id}}">#{{id}}</a></td>
+                                <td>
+                                    {{#has_title}}<a class="link" href="/question/{{number}}">{{title}}</a>{{/has_title}}
+                                    {{#no_title}}<span class="mono">题目 {{number}}</span>{{/no_title}}
+                                </td>
+                                <td><span class="pill {{verdict_class}}">{{verdict}}</span></td>
+                                <td class="mono">{{runtime}}</td>
+                                <td class="mono">{{time}}</td>
+                            </tr>
+                            {{/recent_list}}
+                        </tbody>
+                    </table>
+                </div>
+                {{/has_recent}}
+                {{#empty_recent}}
+                <div class="empty">
+                    <strong>还没有提交过</strong>
+                    <p>去题库里挑一道题试试？</p>
+                    <a class="btn" href="/all_questions">去题库</a>
+                </div>
+                {{/empty_recent}}
+            </div>
+        </section>
+    </main>
+</body>
+
+</html>

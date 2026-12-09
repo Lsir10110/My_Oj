@@ -8,12 +8,14 @@
 #include "user_control.hpp"
 #include "admin_control.hpp"
 #include "forum_control.hpp"
+#include "user_home_control.hpp"
 #include "route_common.hpp"
 
 namespace ns_routes
 {
 void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
-                          ns_admin_control::AdminControl &admin_ctrl)
+                          ns_admin_control::AdminControl &admin_ctrl,
+                          ns_user_home_control::UserHomeControl &user_home_ctrl)
 {
     using namespace httplib;
     using namespace ns_control;
@@ -121,6 +123,20 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                                     "text/html;charset=utf-8");
                     return;
                 }
+                res.set_content(html, "text/html;charset=utf-8"); });
+
+    // M4-1：公开用户主页。用户不存在/被封禁统一 404，不暴露封禁状态。
+    svr.Get(R"(/user/([A-Za-z0-9_]{1,32}))", [&user_home_ctrl](const Request &req, Response &res)
+            {
+                std::string html;
+                if (!user_home_ctrl.OneUserHome(req.matches[1], &html))
+                {
+                    res.status = 404;
+                    res.set_content("<h2>404</h2><p>用户不存在。</p>",
+                                    "text/html;charset=utf-8");
+                    return;
+                }
+                res.set_header("Cache-Control", "no-store");
                 res.set_content(html, "text/html;charset=utf-8"); });
 }
 } // namespace ns_routes

@@ -17,6 +17,7 @@
 #include "user_control.hpp"
 #include "admin_control.hpp"
 #include "forum_control.hpp"
+#include "user_home_control.hpp"
 
 using namespace httplib;
 using namespace ns_control;
@@ -119,6 +120,8 @@ int main()
         });
     // 论坛：独立的 MySQL 连接，进程内随 main 生命周期存在；复用 user_ctrl 解析登录态
     ns_forum_control::ForumControl forum_ctrl(&user_ctrl);
+    // M4-1：用户主页（独立 model 连接，构造后注册到 DB 看护）
+    ns_user_home_control::UserHomeControl user_home_ctrl;
 
     // 异步判题默认开启（S12）：提交入队立刻返回，后台 worker 判完回填。
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
@@ -162,7 +165,7 @@ int main()
 
     // 静态资源（assets/static 下放 index.html / login.html / register.html）
     svr.set_base_dir("./assets/static");
-    ns_routes::RegisterPublicRoutes(svr, ctrl, admin_ctrl);
+    ns_routes::RegisterPublicRoutes(svr, ctrl, admin_ctrl, user_home_ctrl);
     ns_routes::RegisterUserRoutes(svr);
     ns_routes::RegisterForumRoutes(svr, forum_ctrl);
     ns_routes::RegisterAdminRoutes(svr, admin_ctrl, ctrl);

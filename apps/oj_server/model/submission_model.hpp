@@ -48,6 +48,28 @@ namespace ns_submission_model
         std::string create_time;
     };
 
+    // M4-1：用户主页的统计（一次查询取回四个数，口径见设计文档 §4）。
+    struct UserHomeStats
+    {
+        uint64_t total = 0;     // 提交次数（含 pending/judging）
+        uint64_t solved = 0;    // 已解决（done 且 AC 的去重题数）
+        uint64_t attempted = 0; // 尝试过的题数（done 的去重题数）
+        uint64_t ac = 0;        // AC 提交次数
+    };
+
+    // M4-1：用户主页"最近提交"一行。
+    struct UserRecentRow
+    {
+        uint64_t id = 0;
+        std::string question_number;
+        std::string title; // 题目被下线/不存在时为空
+        std::string verdict;
+        std::string state = "done";
+        int time_ms = 0;
+        int memory_kb = 0;
+        std::string create_time;
+    };
+
     // 落库前的大小上限：防止一份疯狂刷屏的提交把表撑爆。
     // 真正的输出上限应该在 compile_server 做（S10），这里只是兜底。
     const size_t kMaxCodeBytes = 64 * 1024;
@@ -590,6 +612,79 @@ namespace ns_submission_model
                     *avg_mem_kb = static_cast<int>(std::atof(row[2]));
                 if (max_ms)
                     *max_ms = std::atoi(row[3]);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        // === M4-1 用户主页的只读查询 ===
+        // 四项统计一次取回；TESTQ 是管理端临时验证题，所有统计一律排除。
+        bool HomeStats(uint64_t user_id, UserHomeStats *out)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "SELECT COUNT(*), "
+                "COUNT(DISTINCT CASE WHEN state='done' AND verdict='AC' THEN question_number END), "
+                "COUNT(DISTINCT CASE WHEN state='done' THEN question_number END), "
+                "COUNT(CASE WHEN state='done' AND verdict='AC' THEN 1 END) "
+                "FROM submission WHERE user_id=" + std::to_string(user_id) +
+                " AND question_number <> 'TESTQ'";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "统计用户主页失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row != nullptr)
+            {
+                out->total = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
+                out->solved = row[1] ? std::strtoull(row[1], nullptr, 10) : 0;
+                out->attempted = row[2] ? std::strtoull(row[2], nullptr, 10) : 0;
+                out->ac = row[3] ? std::strtoull(row[3], nullptr, 10) : 0;
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        // 用户最近提交（主页用）：LEFT JOIN 取题目标题，题目下线时 title 为空。
+        bool ListRecentByUser(uint64_t user_id, int limit, std::vector<UserRecentRow> *out)
+        {
+            if (limit < 1)
+                limit = 1;
+            if (limit > 20)
+                limit = 20;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "SELECT s.id, s.question_number, COALESCE(p.title, ''), s.verdict, s.state, "
+                "s.time_ms, s.memory_kb, s.create_time "
+                "FROM submission s LEFT JOIN problem p ON p.number = CAST(s.question_number AS UNSIGNED) "
+                "WHERE s.user_id=" + std::to_string(user_id) + " AND s.question_number <> 'TESTQ' "
+                "ORDER BY s.id DESC LIMIT " + std::to_string(limit);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "查询用户最近提交失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            out->clear();
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                UserRecentRow r;
+                r.id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
+                r.question_number = row[1] ? row[1] : "";
+                r.title = row[2] ? row[2] : "";
+                r.verdict = row[3] ? row[3] : "";
+                r.state = (row[4] && row[4][0]) ? row[4] : "done";
+                r.time_ms = row[5] ? std::atoi(row[5]) : 0;
+                r.memory_kb = row[6] ? std::atoi(row[6]) : 0;
+                r.create_time = row[7] ? row[7] : "";
+                out->push_back(r);
             }
             mysql_free_result(res);
             return true;
