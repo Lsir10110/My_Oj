@@ -35,7 +35,7 @@
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
 - [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
-- [x] 全量回归（当前约 605 项，11 个脚本）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
+- [x] 全量回归（当前约 625 项，12 个脚本）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
 - [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（开发库已清理，`admin` 已改强口令；回归测试数据按约定默认保留，上线前用 `--cleanup` 清理）；数据库口令非默认值（已外置到 `/etc/my-oj/db.env`，值仍为开发默认，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
@@ -48,8 +48,8 @@
 
 ## 2. 现状基线（更新 2026-12-09）
 
-- **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）已在线。
-- **回归**：11 个脚本约 605 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、profile 14、queue 8、seccomp 3、markdown 54；另 scale 12、judge --offline +80 仅在 `--with-offline` 时计入运行）。
+- **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）已在线。
+- **回归**：12 个脚本约 625 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、profile 14、problemlist 20、queue 8、seccomp 3、markdown 54；另 scale 12、judge --offline +80 仅在 `--with-offline` 时计入运行）。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
-当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页完成（2026-12-09）；M3-2、M2、M4-2/M4-3 未启动。下一步建议：UI/UX 统一 → M2-2/M2-1 上线可观测最小集；M4-2 题单按需立项。
+当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M3-2、M2、M4-3 未启动。下一步建议：UI/UX 统一 → M2-2/M2-1 上线可观测最小集；M4-3 按需评估；M3-2 多语言非优先级。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -328,6 +328,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 
 **M4-1 实现记录（2026-12-09）**：设计见（未入库的）`docs/M4-1-user-home-design.md`。实现：`db02bec`（M4-1a：统计/最近提交/公开路由）、`1dc455c`（导航操作图标资产化 + 下拉「个人主页」入口）、`cb61002`（M4-1b：365 天提交热力图 SVG）；`36856a4` 修复作答页用户名无法展开下拉（移除 `NAVBAR_QUIET` 安静模式，全站导航行为一致）。M4-1c（提交记录用户名入口 + 文档 + runner 收录）见 §9。
 
+**M4-2 实现记录（2026-12-09）**：`ebbe1dd`（M4-2a：`problem_set` / `problem_set_item` 迁移、model/control/view）、`daf044f`（M4-2b：管理端题单 CRUD 与条目排序、公开列表/详情与完成度、`/api/daily` 与 `/api/problem_sets`、首页入口、20 项回归脚本）。每日一题不落表：按本地日期 `days % 在架题数` 从 `status=0` 题号升序确定性选取，全站同一天同一题；完成标记为当前用户是否已 AC 该题。题单不增加全站导航项（避免 21 个模板 + 6 个静态页同步），入口在首页与提交记录用户主页。
+
 比赛系统、站内通知、图片、RSS 等在用户量/需求明确前不排期。
 
 ## 5. 回归矩阵
@@ -342,6 +344,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | `email_regression.sh` | `backend=log` + `/tmp/oj.log` | 验证码、冷却、错码上限、注册、未验证禁提交 | 账号/邮件 |
 | `account_regression.sh` | 同上 | 找回、改密、换绑、防枚举、会话失效 | 账号 |
 | `forum_regression.sh` | 任意 | 论坛读写、权限、XSS、频率、举报、治理、审计 | 论坛/内容 |
+| `profile_regression.sh` | 任意 | 用户主页统计、最近提交、365 天热力图、空态/404、隐私/XSS | 用户主页/提交展示 |
+| `problemlist_regression.sh` | 任意（复用 `admin01`/`regress01`） | 题单公开页/完成度、管理端 CRUD 与排序、私有可见性、每日一题确定性、首页入口、审计 | 题单/每日一题 |
 | `queue_model_test` | 编译 | 队列数据层 | 队列 |
 | `seccomp_test` | 编译 | 网络沙箱 | 沙箱 |
 | `markdown_test` | 编译 | Markdown 渲染/XSS | 题面/论坛渲染 |
@@ -433,3 +437,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-09 | M4-1b 365 天提交热力图 | cb61002 | `profile_regression.sh` PASS=14 FAIL=0；`/user/lsir` 200 | `submission_model.ListDailyCounts`（修 only_full_group_by）；`WindowDates` 365 天窗口；`BuildHeatmap` 53×7 SVG/5 级色阶/月份与星期标签；模板与样式；新增 `scripts/test/profile_regression.sh`（自造数+自清理） |
 | 2026-12-09 | 作答页下拉修复（移除安静模式） | 36856a4 | `/question/13` 200；页面与 navbar.js 无 NAVBAR_QUIET；`node --check` 通过 | 删除 `one_question.html` 的 `window.NAVBAR_QUIET=true` 与 `navbar.js` 安静分支；frontend-style 规则同步：全站导航行为一致 |
 | 2026-12-09 | M4-1c 用户主页收口（提交列表入口/文档/runner） | aacdb09 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/email 34/account 44） | 提交记录用户名可点入 `/user/{username}`（已注销保持纯文本）；`profile_regression` 14 项并入 runner（主流程 + `--no-restart`）；README/api/architecture/ROADMAP 同步；async 批量重判改用临时题并自清理（避免历史提交越滚越多拖慢回归）；文档计数 11 个脚本约 605 项 |
+| 2026-12-09 | M4-2 题单/每日一题（管理端 + 公开页 + 首页入口） | daf044f（a: ebbe1dd） | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/email 34/account 44，约 652 项/12 脚本文档计数） | 新增 `problem_set`/`problem_set_item`（迁移 016）；管理端 `/admin/problem_sets` 列表/新建/编辑/条目管理/删除并写审计；公开 `/problem_sets`、`/problem_set/{id}`（登录完成度 + 每题通过标记）；`/api/daily` 按本地日期确定性取在架题、`/api/problem_sets` 供首页；静态首页加每日一题卡片与题单区块；修复公开路由 lambda 按引用捕获局部 lambda 的段错误；新增 `problemlist_regression.sh`（20 项）并入 runner；README/api/architecture 同步 |
