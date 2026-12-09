@@ -498,6 +498,19 @@ systemctl list-timers my-oj-backup.timer
 排查：`systemctl status my-oj-backup` / `journalctl -u my-oj-backup`；脚本失败打印 `[backup][ERROR]`
 并以非 0 退出；同一备份目录用 flock 串行化，手动备份与 timer 重叠时会提示"已有备份任务在运行"。
 
+## UI/UX 改版（P0，进行中）
+
+2026-12-09 起按设计评估文档（`docs/ui-redesign-evaluation.md`，按约定**不入 Git**）实施新前端：
+先做 P0 基础层，再按页面分批迁移。当前状态：
+
+- **已迁移**：首页（`/`，静态页）与题库列表（`/all_questions`）使用新壳 `assets/templates/partials/nav_arena.html` + `assets/static/ui/arena.css` + `assets/static/ui/nav-arena.js`。
+- **未迁移**：题目页、提交记录/详情、题单、论坛、账号相关页面与管理后台仍用旧壳（`partials/nav.html` + `oj.css` + `navbar.js`），两套样式并存、互不影响；迁移时逐页替换 `{{NAV}}` 来源即可。
+- **双主题**：暗色为默认，顶栏日/月按钮切换亮色；偏好写 `localStorage["oj-theme"]`，页面 `<head>` 内联脚本在首屏前恢复，避免闪白。导航登录态由提示 Cookie（`oj_nav_user` / `oj_nav_admin`）同步渲染，不产生"先登录后用户名"的闪跳。
+- **新增接口**：`GET /api/hot-tags?limit=`（题库标签聚合，首页热门标签用，见 `docs/api.md`）。
+- **约定**：`docs/` 下的设计/评估文档不入 Git（本地用 `.git/info/exclude` 忽略，不写进仓库 `.gitignore`）。
+
+页面迁移进度以 `docs/ROADMAP.md` 的 §9 进度日志为准。
+
 ## 测试
 
 所有脚本都在 `scripts/test/` 下，从仓库根目录执行，无需额外框架。数据库连接统一由 `scripts/test/db_env.sh`

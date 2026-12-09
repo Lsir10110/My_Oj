@@ -1,6 +1,6 @@
 # 上线路线图（ROADMAP）
 
-> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），2026-12-09 修复 MySQL 重启导致的长连接失效；M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX
+> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），2026-12-09 修复 MySQL 重启导致的长连接失效；M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX（P0 改版已启动：首页/题库已换新壳）
 >
 > 本文是执行计划，不是完成态文档。项目现状见 [`README.md`](../README.md)，
 > 架构与接口见 [`architecture.md`](architecture.md)、[`api.md`](api.md)。
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
-当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M2、M4-3 未启动。下一步：UI/UX 统一；M2-2/M2-1 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
+当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M2、M4-3 未启动。下一步：UI/UX 统一（P0 进行中：首页/题库已换新壳，其余页面待迁移）；M2-2/M2-1 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -335,6 +335,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 
 **M4-2 实现记录（2026-12-09）**：`ebbe1dd`（M4-2a：`problem_set` / `problem_set_item` 迁移、model/control/view）、`daf044f`（M4-2b：管理端题单 CRUD 与条目排序、公开列表/详情与完成度、`/api/daily` 与 `/api/problem_sets`、首页入口、20 项回归脚本）。每日一题不落表：按本地日期 `days % 在架题数` 从 `status=0` 题号升序确定性选取，全站同一天同一题；完成标记为当前用户是否已 AC 该题。题单不增加全站导航项（避免 21 个模板 + 6 个静态页同步），入口在首页与提交记录用户主页。
 
+**UI/UX 改版 P0 实现记录（2026-12-09）**：设计评估见（按约定不入库的）`docs/ui-redesign-evaluation.md`，采纳 C 方案（暗色默认 + 亮色可切换）。`ca3f3e9` C1 基础层：`apps/oj_server/assets/static/ui/arena.css`（暗/亮双主题令牌、公共组件与响应式）、`ui/nav-arena.js`（按提示 Cookie 同步渲染登录态与管理员入口、头像下拉、`localStorage["oj-theme"]` 主题切换）、`assets/templates/partials/nav_arena.html`、`view/common_view.hpp::ArenaNavHtml()`；新增 `GET /api/hot-tags`（题库标签聚合，`limit` 1–30）供首页热门标签。`6f92d56` C2 首页重做：`assets/static/index.html` 改为“今日推荐 / 题单 / 热门标签 / 每日一题”两行两列，浏览器端拉取 `/api/recommend`、`/api/problem_sets`、`/api/hot-tags`、`/api/daily`，保留 `daily-link`、`sets` 测试契约。`19d9417` C3 题库页重做：`all_questions.html` 换新壳（筛选条/`.tbl` 表格/服务端分页/三态胶囊），`oj_view::AllExpandHtml` 的导航来源改为 `ArenaNavHtml()`，保留 `<tr data-id>` 与状态文案契约。P0 验收：首页 + 一个内页套新壳、双主题持久化、匿名/登录导航两态正确、全量回归通过；其余页面（题目/提交/题单/论坛/账号/管理后台）仍用旧壳，按 P1–P3 逐页迁移（管理后台最后换肤，先出 HTML 演示）。设计/评估文档一律不入 Git，本地用 `.git/info/exclude` 忽略。
+
 比赛系统、站内通知、图片、RSS 等在用户量/需求明确前不排期。
 
 ## 5. 回归矩阵
@@ -447,3 +449,6 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-09 | M4-2 题单/每日一题（管理端 + 公开页 + 首页入口） | daf044f（a: ebbe1dd） | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/email 34/account 44，约 652 项/12 脚本文档计数） | 新增 `problem_set`/`problem_set_item`（迁移 016）；管理端 `/admin/problem_sets` 列表/新建/编辑/条目管理/删除并写审计；公开 `/problem_sets`、`/problem_set/{id}`（登录完成度 + 每题通过标记）；`/api/daily` 按本地日期确定性取在架题、`/api/problem_sets` 供首页；静态首页加每日一题卡片与题单区块；修复公开路由 lambda 按引用捕获局部 lambda 的段错误；新增 `problemlist_regression.sh`（20 项）并入 runner；README/api/architecture 同步 |
 | 2026-12-09 | M4-4a 草稿自动保存（后端 + 前端） | c1385a8 / d22185a | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（13 相位；judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/email 34/account 44，约 640 项） | 迁移 018 `user_draft`；`/api/draft/{题号}` GET/POST/DELETE（JWT 取 user_id、64KB、200 份、同题 1 次/秒、no-store）；作答页恢复决策 + 1.2s 防抖 + 400ms 本地缓冲 + sendBeacon 离场；提交成功/恢复初始代码清除；备份恢复与清理脚本纳入新表并演练 14 张表一致；README/api/architecture/frontend-style 同步 |
 | 2026-12-09 | M4-4b 题目三态标识（题库/题单/题目页/首页） | 8e602f8 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位；unit/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 20/email 34/account 44，约 660 项） | 新增 `problem_status_model.hpp` 统一口径（通过=AC；尝试中=仅有草稿且从未提交；未通过=无 AC 但已有任意提交（含在途）；无记录不展示"未开始"；TESTQ 排除）；五处页面/接口接入，匿名显示"—"；题单完成度只算 AC，离线条目"已下线"；`problem_status_regression.sh` 20 项并入 runner（主流程 + `--no-restart`）；README/api/architecture/frontend-style/ROADMAP 同步 |
+| 2026-12-09 | P0-C1 新 UI 基础层（暗/亮双主题 + 新壳 + 热门标签接口） | ca3f3e9 | 针对回归：clean build 通过；`/api/hot-tags` 200；`problemlist_regression` 20/20、`problem_status_regression` 21/21 | 新增 `assets/static/ui/arena.css`（双主题令牌/组件/响应式）、`ui/nav-arena.js`（Cookie 同步渲染登录态、管理入口、头像菜单、主题切换）、`partials/nav_arena.html`、`common_view.hpp::ArenaNavHtml()`；`/api/hot-tags`（题库标签聚合，1–30）；README/api 同步 |
+| 2026-12-09 | P0-C2 首页重做（今日推荐/题单/热门标签/每日一题两行两列） | 6f92d56 | 首页 200、契约 `daily-link`/`sets` 保留；题单/三态针对回归 20/20、21/21 | 重写 `assets/static/index.html`；浏览器端 fetch 四个 `/api/*`；补 `.mini-list/.daily-*` 与亮色覆盖；docs/api 首页行同步 |
+| 2026-12-09 | P0-C3 题库页重做（新壳 + 筛选/表格/分页） | 19d9417 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项；unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44） | `all_questions.html` 换新壳（filterbar、`.tbl`、服务端 `{{pager_html}}`、三态胶囊），`oj_view::AllExpandHtml` 改用 `ArenaNavHtml()`；保留 `<tr data-id>` 与状态文案测试契约；README/ROADMAP 记录，P0 完成 |
