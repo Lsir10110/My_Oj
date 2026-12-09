@@ -204,7 +204,8 @@ namespace ns_view
         {
             std::string src_html = template_path + "all_questions.html";
             ctemplate::TemplateDictionary root("all_questions");
-            root.SetValue("NAV", ns_view::NavHtml());
+            // P0-C3：题库页切换到新 UI 壳（双主题 + 同步渲染登录态）
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("total", std::to_string(total));
             root.SetValue("page", std::to_string(page));
             root.SetValue("max_page", std::to_string(max_page));

@@ -122,11 +122,12 @@ grep -qi '^Set-Cookie: oj_nav_admin=1' "$hdr_admin" && ok "管理员登录下发
 grep -qi '^Set-Cookie: oj_nav_user=regress01' "$hdr_normal" && grep -qi '^Set-Cookie: oj_nav_admin=;' "$hdr_normal" \
     && ok "普通用户提示 Cookie 正确（有用户名、管理位为空）" \
     || bad "普通用户提示 Cookie 不正确（应 oj_nav_user=regress01 且 oj_nav_admin= 空）"
+# P0 起首页/题库换新壳，登录态由 nav-arena.js 首屏同步渲染；其余页面仍用 navboot.js。
 for page in "/" "/all_questions"; do
     body=$(curl -s -m 5 "$OJ$page")
     case "$body" in
-        *navboot.js*) ok "页面 $page 引入首屏导航脚本 navboot.js" ;;
-        *) bad "页面 $page 未引入 navboot.js" ;;
+        *nav-arena.js*|*navboot.js*) ok "页面 $page 引入首屏导航脚本" ;;
+        *) bad "页面 $page 未引入首屏导航脚本（navboot.js / nav-arena.js）" ;;
     esac
 done
 

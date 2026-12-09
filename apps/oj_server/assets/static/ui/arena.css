@@ -1498,6 +1498,8 @@ html[data-theme="light"] .badge--accent { border-color: rgba(87, 65, 189, 0.45);
 html[data-theme="light"] .okmark { background: rgba(15, 157, 88, 0.12); }
 html[data-theme="light"] .foot { background: rgba(255, 255, 255, 0.65); }
 html[data-theme="light"] .resultbar { background: var(--sunk); }
+html[data-theme="light"] .tbl thead th { background: var(--raised); }
+
 html[data-theme="light"] .usermenu { box-shadow: 0 10px 28px rgba(23, 26, 49, 0.14); }
 
 /* ==========================================================================
@@ -1604,3 +1606,10 @@ a.mini-item:hover { background: var(--raised); text-decoration: none; }
 .daily-title a { color: var(--text); }
 .daily-title a:hover { color: var(--accent); }
 .daily-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* 题库表格里的标签容器（原型用 .tag 行内排列，这里补一个自动换行容器） */
+.tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.pill.level { background: var(--raised); color: var(--muted); }
+.pill.level.easy, .pill.easy { background: var(--v-ac); color: var(--pill-ink); }
+.pill.level.medium, .pill.medium { background: var(--v-warn); color: var(--pill-ink); }
+.pill.level.hard, .pill.hard { background: var(--v-wa); color: var(--pill-ink); }
