@@ -116,7 +116,7 @@ my-oj/
 │   │   │   │   └── partials/nav.html  公共导航（S4b 统一注入）
 │   │   │   └── static/          静态页面、样式、导航脚本（navboot/navbar）与本地 ACE/jQuery
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–016）
+├── db/migrations/               数据库脚本（建库与增量升级 001–017）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本
 ├── scripts/
 │   ├── test/                    回归脚本与数据层单测

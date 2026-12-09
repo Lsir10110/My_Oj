@@ -188,7 +188,7 @@ apps/oj_server/questions/
 | `problem_set` | `title`、`description`、`is_public`、`created_by` | 管理员维护的题单；私有题单只出现在管理端 |
 | `problem_set_item` | `set_id`、`problem_number`、`position`、`PRIMARY(set_id,problem_number)` | 题单条目与展示顺序；加题时校验题目在架 |
 
-升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–016` 为增量。
+升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–017` 为增量。
 
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、
