@@ -424,6 +424,11 @@ th:first-child, td:first-child { padding-left: 20px; }
 .pill.soft, .pill.v-PENDING { background: var(--oj-soft); color: var(--oj-accent); }
 .pill.plain::before, .pill.v-PENDING::before { display: none; }
 
+/* 难度胶囊按 data-level 上色：服务端模板直接复用，不依赖页面脚本 */
+.pill.level[data-level="简单"] { background: #e8f7ee; color: var(--oj-good); }
+.pill.level[data-level="中等"] { background: #fff4db; color: var(--oj-warn); }
+.pill.level[data-level="困难"] { background: #fdecef; color: var(--oj-bad); }
+
 /* ---------- 表单 ---------- */
 .fields { display: grid; gap: 14px; }
 
