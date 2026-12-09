@@ -18,6 +18,7 @@
 | 判题 | AC / WA / CE / TLE / MLE / RE / SE 七类结论；CPU 时间与峰值内存度量；单次提交多组用例一次编译、多次运行 |
 | 用户 | 用户名 + 邮箱（6 位验证码）注册；用户名或邮箱登录；忘记密码；登录态改密；PBKDF2 密码哈希；JWT 会话，改密/重置/强制下线后旧会话立即失效 |
 | 用户主页 | 公开可访问的 `/user/{用户名}`：做题数、已解决、通过率、最近提交与最近 365 天提交热力图（SVG，5 级色阶）；提交记录列表中的用户名可点入 |
+| 题单 / 每日一题 | 公开题单列表与详情（登录后显示完成度进度与每题通过标记）；每日一题按本地日期确定性选取（全站同一题），已完成时首页显示通过状态；管理端维护题单（公开/私有、条目增删与上下移、审计） |
 | 提交 | 异步判题（默认）与同步判题可切换；列表页筛选分页；详情页展示代码、输出、耗时、内存、失败原因与截断提示 |
 | 管理端 | 题库一致性自检、题目新增/编辑（题面 Markdown 预览）/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、邮件自检与测试发信（失败原因可见）、判题机探活与恢复、重判（单条/按题，异步队列） |
 | 论坛 | 版块（站务公告 / 提问求助 / 闲聊灌水）与每道题的讨论区；最新/最热排序、只看题解筛选、服务端分页、标题/正文搜索；登录后可发帖与回复（题解需该题 AC、公告版仅管理员），作者可编辑/软删除；帖子/回复点赞、楼主采纳最佳答案、我的主题与我的回复；举报（主题/回复，理由与日限）；管理员可隐藏/恢复、置顶、加精、处理举报，动作全部写入审计日志；Markdown 预览与渲染、频率限制、邮箱验证门槛 |
@@ -79,7 +80,7 @@ my-oj/
 │   ├── oj_server/               调度服务
 │   │   ├── app/main.cc          入口：装配对象、注册路由、启动 HTTP
 │   │   ├── routes/              路由注册（按域）
-│   │   │   ├── public_routes.hpp 题库 / 提交记录 / 推荐
+│   │   │   ├── public_routes.hpp 题库 / 提交记录 / 推荐 / 题单与每日一题
 │   │   │   ├── user_routes.hpp   注册 / 登录 / 账号 / 邮箱验证
 │   │   │   ├── forum_routes.hpp  论坛读写
 │   │   │   ├── admin_routes.hpp  管理端（含论坛治理）
@@ -92,7 +93,8 @@ my-oj/
 │   │   │   ├── email_model.hpp      邮箱验证码
 │   │   │   ├── admin_model.hpp      题库一致性自检与用例管理
 │   │   │   ├── admin_log_model.hpp  审计日志
-│   │   │   └── forum_model.hpp      论坛数据访问（版块/帖子/回复/写入与计数）
+│   │   │   ├── forum_model.hpp      论坛数据访问（版块/帖子/回复/写入与计数）
+│   │   │   └── problem_set_model.hpp 题单与每日一题取题
 │   │   ├── infra/               配置与发信基础设施
 │   │   │   ├── db_conf.hpp      数据库连接配置（环境变量优先）
 │   │   │   ├── mail_sender.hpp  发信（log / curl）
@@ -101,18 +103,20 @@ my-oj/
 │   │   │   ├── oj_control.hpp   判题编排 / 负载均衡 / 异步 worker
 │   │   │   ├── user_control.hpp 注册 / 登录 / 改密 / 会话
 │   │   │   ├── admin_control.hpp 管理端
-│   │   │   └── forum_control.hpp 论坛编排：只读分页、写作校验、权限与频控
+│   │   │   ├── forum_control.hpp 论坛编排：只读分页、写作校验、权限与频控
+│   │   │   └── problem_set_control.hpp 题单管理 / 公开页 / 每日一题
 │   │   ├── view/                渲染层
 │   │   │   ├── oj_view.hpp      ctemplate 渲染
 │   │   │   ├── forum_view.hpp   论坛页面、发帖表单与互动控件渲染
-│   │   │   └── markdown.hpp     题面 Markdown 渲染（header-only）
+│   │   │   ├── markdown.hpp     题面 Markdown 渲染（header-only）
+│   │   │   └── problem_set_view.hpp 题单列表/详情/管理端渲染
 │   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
 │   │   ├── assets/
 │   │   │   ├── templates/       服务端模板
 │   │   │   │   └── partials/nav.html  公共导航（S4b 统一注入）
 │   │   │   └── static/          静态页面、样式、导航脚本（navboot/navbar）与本地 ACE/jQuery
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–015）
+├── db/migrations/               数据库脚本（建库与增量升级 001–016）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本
 ├── scripts/
 │   ├── test/                    回归脚本与数据层单测
@@ -515,7 +519,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
-| `run_regression.sh` | 11 相位 | 一条命令按相位编排下表全部脚本（需 root 切换服务）；用法见本节开头 |
+| `run_regression.sh` | 12 相位 | 一条命令按相位编排下表全部脚本（需 root 切换服务）；用法见本节开头 |
 | `judge_regression.sh` | 80 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 35 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量） |
@@ -525,6 +529,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
 | `account_regression.sh` | 44 | 找回密码、改密、换绑邮箱：防枚举、冷却、重置、旧会话失效、改密换发 Cookie、新邮箱登录/旧邮箱失效；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
 | `profile_regression.sh` | 14 | 用户主页：统计口径（已解决/尝试/通过率）、最近提交、热力图 365 天窗口与 5 级分级、空态/404、隐私（不输出邮箱）与 XSS；脚本自造测试用户与提交并自清理 |
+| `problemlist_regression.sh` | 20 | 题单 / 每日一题：公开列表与详情、匿名/登录完成度与通过标记、管理端 CRUD、条目排序、私有题单不可见、审计、每日一题确定性与取模口径、首页入口 |
 | `forum_regression.sh` | 154 | 论坛：只读页面/空状态/筛选排序/分页夹取/XSS、写作门槛、发帖校验与 429、编辑/软删除、回复与计数、预览、点赞幂等、采纳权限与改选、我的主题/回复、搜索、举报校验与 409、管理端隐藏/恢复/置顶/精华/举报处理与审计 |
 | `queue_model_test` | 8 | 提交队列数据层单测，编译方式见脚本注释 |
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |

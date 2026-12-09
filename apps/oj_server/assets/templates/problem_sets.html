@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题单 · OnlineJudge</title>
+    <style>
+        .sets { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+        .set-card { display: block; padding: 18px 20px; border: 1px solid var(--oj-line); border-radius: 12px; background: #fff; }
+        .set-card:hover { border-color: var(--oj-accent); box-shadow: 0 6px 18px rgba(81, 65, 161, .08); }
+        .set-card h3 { margin: 0 0 6px; font-size: 16px; }
+        .set-card p { margin: 0; color: var(--oj-muted); font-size: 13px; line-height: 1.6; }
+        .set-meta { display: flex; gap: 14px; margin-top: 12px; color: var(--oj-muted); font-size: 12px; }
+        .set-meta strong { color: var(--oj-accent); }
+        .empty { margin-top: 16px; }
+    </style>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    {{NAV}}
+
+    <main class="wrap">
+        <section class="hero">
+            <div>
+                <p class="eyebrow">ONLINE JUDGE / PROBLEM SETS</p>
+                <h1>题单</h1>
+                <p class="desc">按主题整理的题目集合，挑一个题单循序渐进地练。</p>
+                <p class="hint">{{logged_in_hint}}</p>
+            </div>
+        </section>
+
+        <section class="section">
+            <div class="section-head">
+                <h2>公开题单</h2>
+            </div>
+
+            {{#empty_list}}
+            <div class="empty card"><strong>还没有公开题单</strong><p>管理员上线题单后会出现在这里。</p></div>
+            {{/empty_list}}
+
+            <div class="sets">
+                {{#set_list}}
+                <a class="set-card" href="/problem_set/{{id}}">
+                    <h3>{{title}}</h3>
+                    <p>{{description}}</p>
+                    <div class="set-meta">
+                        <span>共 <strong>{{count}}</strong> 题</span>
+                        <span>更新于 {{updated}}</span>
+                    </div>
+                </a>
+                {{/set_list}}
+            </div>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 题单</span>
+        <span>按主题循序练习</span>
+    </footer>
+
+    <script src="/navbar.js"></script>
+</body>
+
+</html>

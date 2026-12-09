@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{head_title}} · OnlineJudge</title>
+    <link rel="stylesheet" href="/oj.css">
+</head>
+
+<body>
+    {{NAV}}
+
+    <div class="admin-tabs">
+        <nav class="admin-tabs-inner" aria-label="管理导航">
+            <a href="/admin">管理后台</a>
+            <a href="/admin/problems">题目管理</a>
+            <a class="current" href="/admin/problem_sets">题单管理</a>
+            <a href="/admin/users">用户管理</a>
+            <a href="/admin/forum">论坛管理</a>
+            <a href="/admin/logs">操作日志</a>
+            <a href="/admin/metrics">运行指标</a>
+            <a href="/admin/mail">邮件自检</a>
+        </nav>
+    </div>
+
+    <main class="wrap">
+        <div class="page-head">
+            <div>
+                <p class="kicker">ADMIN / PROBLEM SETS</p>
+                <h1>{{head_title}}</h1>
+                <p class="sub">标题与简介会展示在公开题单页；选择「私有」时只有管理员能看到。</p>
+            </div>
+            <div class="head-ops">
+                <a class="btn" href="/admin/problem_sets">返回列表</a>
+            </div>
+        </div>
+
+        {{#has_error}}
+        <p class="err">{{error}}</p>
+        {{/has_error}}
+
+        <section class="card" style="max-width: 720px; padding: 22px 24px;">
+            <form method="POST" action="{{form_action}}">
+                <label class="field" style="display:block; margin-bottom: 16px;">标题
+                    <input name="title" type="text" maxlength="64" required value="{{title_value}}"
+                           style="display:block; width:100%; margin-top:6px;">
+                </label>
+                <label class="field" style="display:block; margin-bottom: 16px;">简介
+                    <textarea name="description" rows="4" maxlength="512"
+                              style="display:block; width:100%; margin-top:6px;">{{description_value}}</textarea>
+                </label>
+                <label class="field" style="display:block; margin-bottom: 18px;">可见性
+                    <select name="is_public" style="display:block; margin-top:6px;">
+                        <option value="1"{{#public_checked}} selected{{/public_checked}}>公开</option>
+                        <option value="0">私有（仅管理员）</option>
+                    </select>
+                </label>
+                <button class="btn primary" type="submit">保存</button>
+                {{#is_edit}}<a class="link" href="{{items_url}}" style="margin-left:14px;">去管理条目</a>{{/is_edit}}
+            </form>
+        </section>
+    </main>
+
+    <footer class="wrap foot">
+        <span>OnlineJudge · 管理端</span>
+        <span>{{head_title}}</span>
+    </footer>
+
+    <script src="/navbar.js"></script>
+</body>
+
+</html>

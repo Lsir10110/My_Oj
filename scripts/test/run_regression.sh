@@ -326,6 +326,7 @@ if [ "$NO_RESTART" = 1 ]; then
         run_phase admin lsir bash "$ROOT/scripts/test/admin_regression.sh"
         run_phase forum lsir bash "$ROOT/scripts/test/forum_regression.sh"
         run_phase profile lsir bash "$ROOT/scripts/test/profile_regression.sh"
+        run_phase problemlist lsir bash "$ROOT/scripts/test/problemlist_regression.sh"
         if [ "$LOG_BACKEND" = "log" ] || [ "${OJ_MAIL_BACKEND:-}" = "log" ]; then
             run_phase email lsir bash "$ROOT/scripts/test/email_regression.sh"
             run_phase account lsir bash "$ROOT/scripts/test/account_regression.sh"
@@ -456,13 +457,14 @@ stop_manual_oj
 pkill -f "fake_compile_server.py" 2>/dev/null || true
 restore_service_machine_conf
 
-# ---------- 异步相位：async + admin + forum + profile + email + account ----------
-info "阶段 E：异步模式（async / admin / forum / profile / email / account）"
+# ---------- 异步相位：async + admin + forum + profile + problemlist + email + account ----------
+info "阶段 E：异步模式（async / admin / forum / profile / problemlist / email / account）"
 start_oj 1
 run_phase async lsir bash "$ROOT/scripts/test/async_regression.sh"
 run_phase admin lsir bash "$ROOT/scripts/test/admin_regression.sh"
 run_phase forum lsir bash "$ROOT/scripts/test/forum_regression.sh"
 run_phase profile lsir bash "$ROOT/scripts/test/profile_regression.sh"
+run_phase problemlist lsir bash "$ROOT/scripts/test/problemlist_regression.sh"
 run_phase email lsir bash "$ROOT/scripts/test/email_regression.sh"
 run_phase account lsir bash "$ROOT/scripts/test/account_regression.sh"
 stop_manual_oj
@@ -484,6 +486,8 @@ echo "   配置文件校验：$(sha256sum "$OJ_DIR/conf/service_machine.conf" | 
 
 # 测试遗留兜底：queue_model 自己的 TESTQ 临时行
 mysql_oj -e "DELETE FROM submission WHERE question_number='TESTQ'" >/dev/null 2>&1 || true
+    mysql_oj -N -B -e "DELETE i FROM problem_set_item i JOIN problem_set s ON s.id=i.set_id WHERE s.title LIKE '\\_\\_m42test\\_%'" 2>/dev/null || true
+    mysql_oj -N -B -e "DELETE FROM problem_set WHERE title LIKE '\\_\\_m42test\\_%'" 2>/dev/null || true
 
 # M1-4：本 runner 自建的临时账号（judge/async 的 regress01、admin/forum/scale 的 admin01）
 # 以及它们产生的提交/帖子/审计/令牌。项目未上线，默认保留这些数据：下次回归能直接复用

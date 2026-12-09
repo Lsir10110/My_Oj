@@ -15,6 +15,7 @@
 #include "routes/judge_routes.hpp"
 #include "oj_control.hpp"
 #include "user_control.hpp"
+#include "problem_set_control.hpp"
 #include "admin_control.hpp"
 #include "forum_control.hpp"
 #include "user_home_control.hpp"
@@ -122,6 +123,8 @@ int main()
     ns_forum_control::ForumControl forum_ctrl(&user_ctrl);
     // M4-1：用户主页（独立 model 连接，构造后注册到 DB 看护）
     ns_user_home_control::UserHomeControl user_home_ctrl;
+    // M4-2：题单/每日一题（独立 model 连接，构造后注册到 DB 看护）
+    ns_problem_set_control::ProblemSetControl ps_ctrl;
 
     // 异步判题默认开启（S12）：提交入队立刻返回，后台 worker 判完回填。
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
@@ -165,10 +168,10 @@ int main()
 
     // 静态资源（assets/static 下放 index.html / login.html / register.html）
     svr.set_base_dir("./assets/static");
-    ns_routes::RegisterPublicRoutes(svr, ctrl, admin_ctrl, user_home_ctrl);
+    ns_routes::RegisterPublicRoutes(svr, ctrl, admin_ctrl, user_home_ctrl, user_ctrl, ps_ctrl);
     ns_routes::RegisterUserRoutes(svr);
     ns_routes::RegisterForumRoutes(svr, forum_ctrl);
-    ns_routes::RegisterAdminRoutes(svr, admin_ctrl, ctrl);
+    ns_routes::RegisterAdminRoutes(svr, admin_ctrl, ctrl, ps_ctrl);
     ns_routes::RegisterJudgeRoutes(svr, ctrl);
 
     svr.listen("0.0.0.0", 8080);

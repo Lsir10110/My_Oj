@@ -29,6 +29,10 @@
 | GET | `/question/{题号}` | 作答页（ACE 编辑器） |
 | GET | `/submissions?q=&star=&p=` | 提交记录，服务端分页 |
 | GET | `/submission/{id}` | 提交详情：代码、输出、耗时、内存、失败原因 |
+| GET | `/problem_sets` | 公开题单列表（匿名可访问；登录后详情页显示完成度） |
+| GET | `/problem_set/{id}` | 题单详情：题目列表、登录用户完成度与每题通过标记；不存在或私有返回 404 |
+| GET | `/api/daily` | 每日一题 JSON：`{status:0,data:{number,title,star,done}}`，按本地日期确定性选取 |
+| GET | `/api/problem_sets` | 首页题单入口 JSON：最新 6 个公开题单 |
 | GET | `/user/{username}` | 用户主页：做题数、已解决、通过率、最近提交、最近 365 天提交热力图；用户不存在或已封禁返回 404 |
 | GET | `/login.html` / `/register.html` | 登录 / 注册页 |
 | GET | `/reset.html` / `/account_password.html` | 找回密码 / 修改密码页 |
@@ -140,6 +144,16 @@
 | GET | `/admin/mail` | 邮件自检：发信配置、后台重试队列计数 |
 | POST | `/admin/mail/test` | 发送测试邮件（表单 `to`；失败返回 502 并在页面提示） |
 | POST | `/admin/rejudge/submission/{id}` | M3-1 重判单条已判完的提交；异步模式专用，返回 JSON `{status,count,detail}` 或 `{status,reason}` |
+| GET | `/admin/problem_sets?q=&p=` | 题单管理列表（含私有；搜索标题、分页） |
+| GET | `/admin/problem_sets/new` | 新建题单表单 |
+| POST | `/admin/problem_sets/create` | 新建题单（`title`/`description`/`is_public`） |
+| GET | `/admin/problem_sets/{id}/edit` | 编辑题单表单 |
+| POST | `/admin/problem_sets/{id}/update` | 保存题单信息 |
+| POST | `/admin/problem_sets/{id}/delete` | 删除题单及其条目 |
+| GET | `/admin/problem_sets/{id}/items` | 题单条目管理页 |
+| POST | `/admin/problem_sets/{id}/items/add` | 按题号加题（校验在架与重复） |
+| POST | `/admin/problem_sets/{id}/items/{题号}/remove` | 移除条目 |
+| POST | `/admin/problem_sets/{id}/items/{题号}/move` | 上移/下移条目（`dir=-1`/`dir=1`） |
 | POST | `/admin/rejudge/problem/{题号}` | M3-1 按题批量重判（单次上限 500 条；pending+judging>200 时拒绝） |
 
 重判接口是 JSON 接口，与表单类管理接口不同：成功 `{"status":0,"count":N,"detail":"原结论 AC×3"}`；

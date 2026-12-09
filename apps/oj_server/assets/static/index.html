@@ -30,6 +30,22 @@
         .steps p { margin: 1px 0 0; color: var(--oj-muted); font-size: 12px; }
         .refresh { display: inline-flex; align-items: center; gap: 6px; }
         @media (max-width: 900px) { .hero { grid-template-columns: 1fr; min-height: 0; } .demo { justify-self: stretch; max-width: 460px; } .content { grid-template-columns: 1fr; } }
+        .daily { margin-top: 18px; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+        .daily-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .daily-head .eyebrow { margin: 0; }
+        .daily-done { font-size: 12.5px; color: #0f9d58; font-weight: 650; }
+        .daily-problem { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: #f7f7fc; color: inherit; }
+        .daily-problem:hover { background: #f0effb; }
+        .daily-problem .qname { flex: 1; font-weight: 650; }
+        .sets { display: flex; flex-direction: column; }
+        .set-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-bottom: 1px solid #ececf4; color: inherit; }
+        .set-row:last-child { border-bottom: 0; }
+        .set-row:hover { background: #f7f7fc; }
+        .set-row .set-main { flex: 1; min-width: 0; }
+        .set-row .set-title { font-weight: 650; }
+        .set-row .set-desc { margin: 2px 0 0; color: var(--oj-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .set-row .set-count { color: var(--oj-muted); font-size: 13px; white-space: nowrap; }
+        @media (max-width: 900px) { .hero { grid-template-columns: 1fr; min-height: 0; } .demo { justify-self: stretch; max-width: 460px; } .content { grid-template-columns: 1fr; } }
     </style>
     <link rel="stylesheet" href="/oj.css">
 </head>
@@ -72,6 +88,19 @@ std::cout &lt;&lt; a + b &lt;&lt; '\n';</code></pre>
             </figure>
         </section>
 
+        <section class="daily card" id="daily" aria-label="每日一题">
+            <div class="daily-head">
+                <p class="eyebrow">DAILY / 每日一题</p>
+                <span class="daily-done" id="daily-done"></span>
+            </div>
+            <a class="daily-problem" id="daily-link" href="/all_questions">
+                <span class="qid" id="daily-id">#--</span>
+                <span class="qname" id="daily-title">今天的一题正在准备…</span>
+                <span class="pill plain" id="daily-star">—</span>
+                <span class="arrow">→</span>
+            </a>
+        </section>
+
         <div class="content">
             <section id="practice">
                 <div class="section-head">
@@ -82,6 +111,16 @@ std::cout &lt;&lt; a + b &lt;&lt; '\n';</code></pre>
                     <li class="problem skeleton"><span class="qid">#--</span><span class="qname">正在挑选题目…</span><span class="pill plain">—</span><span class="arrow">→</span></li>
                     <li class="problem skeleton"><span class="qid">#--</span><span class="qname">正在挑选题目…</span><span class="pill plain">—</span><span class="arrow">→</span></li>
                     <li class="problem skeleton"><span class="qid">#--</span><span class="qname">正在挑选题目…</span><span class="pill plain">—</span><span class="arrow">→</span></li>
+                </ul>
+            </section>
+
+            <section id="sets-section">
+                <div class="section-head">
+                    <h2>题单</h2>
+                    <a class="text-link" href="/problem_sets">全部题单 →</a>
+                </div>
+                <ul class="card sets" id="sets">
+                    <li class="set-row"><span class="set-main"><span class="set-title">题单正在加载…</span></span></li>
                 </ul>
             </section>
 
@@ -133,6 +172,62 @@ std::cout &lt;&lt; a + b &lt;&lt; '\n';</code></pre>
                     .then(function () { btn.disabled = false; });
             }
 
+            // M4-2：每日一题 + 最新公开题单（匿名也能看）
+            function loadDaily() {
+                var link = document.getElementById('daily-link');
+                var idEl = document.getElementById('daily-id');
+                var titleEl = document.getElementById('daily-title');
+                var starEl = document.getElementById('daily-star');
+                var doneEl = document.getElementById('daily-done');
+                if (!link) return;
+                fetch('/api/daily', { headers: { 'Accept': 'application/json' } })
+                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                    .then(function (data) {
+                        if (!data || data.status !== 0 || !data.data) throw new Error('empty');
+                        var d = data.data;
+                        link.href = '/question/' + encodeURIComponent(d.number);
+                        idEl.textContent = '#' + String(d.number).padStart(2, '0');
+                        titleEl.textContent = d.title || '每日一题';
+                        starEl.textContent = d.star || '—';
+                        starEl.className = 'pill ' + ({ '简单': 'easy', '中等': 'medium', '困难': 'hard' }[d.star] || 'plain');
+                        doneEl.textContent = d.done ? '✓ 今天已通过' : '';
+                    })
+                    .catch(function () {
+                        link.href = '/all_questions';
+                        idEl.textContent = '#--';
+                        titleEl.textContent = '每日一题暂时取不到，去题库看看';
+                        starEl.textContent = '—';
+                        starEl.className = 'pill plain';
+                    });
+            }
+
+            function loadSets() {
+                var box = document.getElementById('sets');
+                if (!box) return;
+                fetch('/api/problem_sets', { headers: { 'Accept': 'application/json' } })
+                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                    .then(function (data) {
+                        if (!data || data.status !== 0 || !data.data) throw new Error('empty');
+                        if (!data.data.length) {
+                            box.innerHTML = '<li class="set-row"><span class="set-main"><span class="set-title">还没有公开题单</span>' +
+                                '<p class="set-desc">管理员整理好题单后会出现在这里。</p></span></li>';
+                            return;
+                        }
+                        var html = '';
+                        data.data.forEach(function (s) {
+                            var desc = s.description ? '<p class="set-desc">' + escapeHtml(s.description) + '</p>' : '';
+                            html += '<li><a class="set-row" href="/problem_set/' + encodeURIComponent(s.id) + '">' +
+                                '<span class="set-main"><span class="set-title">' + escapeHtml(s.title) + '</span>' + desc + '</span>' +
+                                '<span class="set-count">' + (s.item_count || 0) + ' 题</span><span class="arrow">→</span></a></li>';
+                        });
+                        box.innerHTML = html;
+                    })
+                    .catch(function () {
+                        box.innerHTML = '<li class="set-row"><span class="set-main"><span class="set-title">题单暂时取不到</span>' +
+                            '<p class="set-desc">稍后再试，或去题库直接练习。</p></span></li>';
+                    });
+            }
+
             function escapeHtml(s) {
                 return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
                     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -147,6 +242,8 @@ std::cout &lt;&lt; a + b &lt;&lt; '\n';</code></pre>
             document.addEventListener('visibilitychange', function () {
                 if (document.visibilityState === 'visible') load();
             });
+            loadDaily();
+            loadSets();
             load();
         })();
     </script>

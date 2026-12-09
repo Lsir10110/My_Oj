@@ -9,13 +9,16 @@
 #include "admin_control.hpp"
 #include "forum_control.hpp"
 #include "user_home_control.hpp"
+#include "problem_set_control.hpp"
 #include "route_common.hpp"
 
 namespace ns_routes
 {
 void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                           ns_admin_control::AdminControl &admin_ctrl,
-                          ns_user_home_control::UserHomeControl &user_home_ctrl)
+                          ns_user_home_control::UserHomeControl &user_home_ctrl,
+                          ns_user_control::UserControl &user_ctrl,
+                          ns_problem_set_control::ProblemSetControl &ps_ctrl)
 {
     using namespace httplib;
     using namespace ns_control;
@@ -138,5 +141,88 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                 }
                 res.set_header("Cache-Control", "no-store");
                 res.set_content(html, "text/html;charset=utf-8"); });
+
+    // ==================== M4-2 题单 / 每日一题 ====================
+    // 公开页面允许匿名访问；带有效登录态时显示"已完成 X / Y"。
+    auto login_uid = [&user_ctrl](const Request &req) -> uint64_t
+    {
+        Json::Value payload;
+        if (!req.has_header("Cookie"))
+            return 0;
+        if (!user_ctrl.CheckToken(req.get_header_value("Cookie"), &payload))
+            return 0;
+        return static_cast<uint64_t>(payload["sub"].asInt64());
+    };
+
+    svr.Get("/problem_sets", [&ps_ctrl, login_uid](const Request &req, Response &res)
+            {
+        std::string html;
+        if (!ps_ctrl.ProblemSets(login_uid(req), &html))
+        {
+            res.status = 500;
+            res.set_content("题单列表加载失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get(R"(/problem_set/(\d+))", [&ps_ctrl, login_uid](const Request &req, Response &res)
+            {
+        const uint64_t id = std::strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        std::string html;
+        bool not_found = false;
+        if (!ps_ctrl.OneSet(id, login_uid(req), &html, &not_found))
+        {
+            res.status = not_found ? 404 : 500;
+            res.set_content(not_found ? "<h2>404</h2><p>题单不存在或未公开。</p>"
+                                      : "题单加载失败",
+                            "text/html;charset=utf-8");
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    // 首页区块接口：每日一题 + 最新公开题单。
+    svr.Get("/api/daily", [&ps_ctrl, login_uid](const Request &req, Response &res)
+            {
+        int number = 0;
+        std::string title, star;
+        bool done = false;
+        if (!ps_ctrl.Daily(login_uid(req), &number, &title, &star, &done))
+        {
+            res.status = 404;
+            res.set_content("{\"status\":404,\"data\":null}", "application/json;charset=utf-8");
+            return;
+        }
+        Json::Value data;
+        data["number"] = number;
+        data["title"] = title;
+        data["star"] = star;
+        data["done"] = done;
+        Json::Value out;
+        out["status"] = 0;
+        out["data"] = data;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(out.toStyledString(), "application/json;charset=utf-8"); });
+
+    svr.Get("/api/problem_sets", [&ps_ctrl, login_uid](const Request &req, Response &res)
+            {
+        std::vector<ns_problem_set_model::ProblemSet> rows;
+        ps_ctrl.RecentSets(6, &rows);
+        Json::Value list(Json::arrayValue);
+        for (const auto &s : rows)
+        {
+            Json::Value item;
+            item["id"] = (Json::UInt64)s.id;
+            item["title"] = s.title;
+            item["description"] = s.description;
+            item["item_count"] = s.item_count;
+            list.append(item);
+        }
+        Json::Value out;
+        out["status"] = 0;
+        out["data"] = list;
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(out.toStyledString(), "application/json;charset=utf-8"); });
 }
 } // namespace ns_routes

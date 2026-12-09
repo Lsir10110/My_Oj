@@ -8,11 +8,13 @@
 #include "user_control.hpp"
 #include "admin_control.hpp"
 #include "forum_control.hpp"
+#include "problem_set_control.hpp"
 #include "route_common.hpp"
 
 namespace ns_routes
 {
-void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &admin_ctrl, ns_control::Control &ctrl)
+void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &admin_ctrl,
+                         ns_control::Control &ctrl, ns_problem_set_control::ProblemSetControl &ps_ctrl)
 {
     using namespace httplib;
     // ---------- 管理端（P1：鉴权地基 + 占位页） ----------
@@ -651,5 +653,194 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
             return;
         }
         res.set_redirect("/admin/forum/reports"); });
+
+    // ---------------- 题单管理（M4-2） ----------------
+    // GET /admin/problem_sets：列表 + 搜索 + 分页
+    svr.Get("/admin/problem_sets", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string keyword = req.has_param("q") ? req.get_param_value("q") : "";
+        int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+        std::string html;
+        if (!ps_ctrl.AdminList(keyword, page, &html))
+        {
+            res.status = 500;
+            res.set_content("题单列表加载失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Get("/admin/problem_sets/new", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        std::string html;
+        if (!ps_ctrl.AdminForm(0, "", &html))
+        {
+            res.status = 500;
+            res.set_content("表单加载失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post("/admin/problem_sets/create", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const std::string title = req.get_param_value("title");
+        const std::string desc = req.get_param_value("description");
+        const int is_public = req.get_param_value("is_public") == "0" ? 0 : 1;
+        std::string err;
+        uint64_t new_id = 0;
+        ns_problem_set_model::ProblemSet dummy;
+        if (!ps_ctrl.Create(title, desc, is_public, admin.id, &err, &new_id))
+        {
+            std::string html;
+            dummy.title = title;
+            dummy.description = desc;
+            dummy.is_public = is_public;
+            ps_ctrl.AdminForm(0, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "problem_set_create", std::to_string(new_id),
+                         "标题：" + title + "，可见性：" + (is_public ? "公开" : "私有"), req.remote_addr);
+        res.set_redirect("/admin/problem_sets"); });
+
+    svr.Get(R"(/admin/problem_sets/(\d+)/edit)", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        std::string html;
+        if (!ps_ctrl.AdminForm(id, "", &html))
+        {
+            res.status = 404;
+            res.set_content("题单不存在", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post(R"(/admin/problem_sets/(\d+)/update)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const std::string title = req.get_param_value("title");
+        const std::string desc = req.get_param_value("description");
+        const int is_public = req.get_param_value("is_public") == "0" ? 0 : 1;
+        std::string err;
+        if (!ps_ctrl.Update(id, title, desc, is_public, &err))
+        {
+            std::string html;
+            ps_ctrl.AdminForm(id, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "problem_set_update", std::to_string(id),
+                         "标题：" + title + "，可见性：" + (is_public ? "公开" : "私有"), req.remote_addr);
+        res.set_redirect("/admin/problem_sets/" + std::to_string(id) + "/items"); });
+
+    svr.Post(R"(/admin/problem_sets/(\d+)/delete)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        if (!ps_ctrl.Delete(id))
+        {
+            res.status = 500;
+            res.set_content("删除失败", "text/plain;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "problem_set_delete", std::to_string(id), "删除题单及其条目", req.remote_addr);
+        res.set_redirect("/admin/problem_sets"); });
+
+    svr.Get(R"(/admin/problem_sets/(\d+)/items)", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        std::string html;
+        if (!ps_ctrl.Items(id, "", &html))
+        {
+            res.status = 404;
+            res.set_content("题单不存在", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_content(html, "text/html;charset=utf-8"); });
+
+    svr.Post(R"(/admin/problem_sets/(\d+)/items/add)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const std::string raw = req.get_param_value("number");
+        const int number = raw.empty() ? 0 : atoi(raw.c_str());
+        std::string err;
+        int rc = ps_ctrl.AddItem(id, number, &err);
+        if (rc < 0)
+        {
+            res.status = 500;
+            res.set_content("添加失败", "text/plain;charset=utf-8");
+            return;
+        }
+        if (rc == 0)
+        {
+            std::string html;
+            ps_ctrl.Items(id, err, &html);
+            res.status = 400;
+            res.set_content(html, "text/html;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "problem_set_item_add", std::to_string(id),
+                         "题号：" + std::to_string(number), req.remote_addr);
+        res.set_redirect("/admin/problem_sets/" + std::to_string(id) + "/items"); });
+
+    svr.Post(R"(/admin/problem_sets/(\d+)/items/(\d+)/remove)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const int number = atoi(req.matches[2].str().c_str());
+        if (!ps_ctrl.RemoveItem(id, number))
+        {
+            res.status = 500;
+            res.set_content("移除失败", "text/plain;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "problem_set_item_remove", std::to_string(id),
+                         "题号：" + std::to_string(number), req.remote_addr);
+        res.set_redirect("/admin/problem_sets/" + std::to_string(id) + "/items"); });
+
+    svr.Post(R"(/admin/problem_sets/(\d+)/items/(\d+)/move)", [&, require_admin](const Request &req, Response &res)
+             {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        const uint64_t id = strtoull(req.matches[1].str().c_str(), nullptr, 10);
+        const int number = atoi(req.matches[2].str().c_str());
+        const int dir = req.get_param_value("dir") == "-1" ? -1 : 1;
+        if (!ps_ctrl.MoveItem(id, number, dir))
+        {
+            res.status = 500;
+            res.set_content("移动失败", "text/plain;charset=utf-8");
+            return;
+        }
+        admin_ctrl.Audit(admin, "problem_set_item_move", std::to_string(id),
+                         "题号：" + std::to_string(number) + "，方向：" + (dir < 0 ? "上移" : "下移"),
+                         req.remote_addr);
+        res.set_redirect("/admin/problem_sets/" + std::to_string(id) + "/items"); });
 }
 } // namespace ns_routes

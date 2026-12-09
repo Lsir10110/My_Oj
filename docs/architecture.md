@@ -16,7 +16,7 @@
 
 ## 2. 调度层（oj_server）
 
-按职责拆成 model / control / view / infra 四层，全部 header-only；入口 `app/main.cc` 装配对象，`routes/` 下按域注册路由（public/user/forum/admin/judge_routes.hpp，S3e 已拆）：
+按职责拆成 model / control / view / infra 四层，全部 header-only；入口 `app/main.cc` 装配对象，`routes/` 下按域注册路由（public/user/forum/admin/judge_routes.hpp，S3e 已拆；题单路由在 public 与 admin 中）：
 
 | 文件 | 职责 |
 | --- | --- |
@@ -26,6 +26,7 @@
 | `model/submission_model.hpp` | 提交落库、列表/详情查询、异步队列（`ClaimPending` / `ResetStale`） |
 | `model/user_model.hpp` / `control/user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
 | `control/user_home_control.hpp` / `view/user_home_view.hpp` | 用户主页：统计/最近提交/365 天热力图数据编排与 SVG 渲染（公开页，Banned 返回 404） |
+| `model/problem_set_model.hpp` / `control/problem_set_control.hpp` / `view/problem_set_view.hpp` | 题单：管理员维护的题目集合（公开/私有、条目排序）与每日一题；公开页含登录用户完成度 |
 | `model/email_model.hpp` / `infra/mail_sender.hpp` | 验证码令牌与发信 |
 | `infra/mail_queue.hpp` | 发信失败的后台重试队列 |
 | `model/admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |
@@ -184,8 +185,10 @@ apps/oj_server/questions/
 | `forum_like` | `user_id`、`target_type`、`target_id`、`UNIQUE(user_id,target_type,target_id)` | 点赞幂等 |
 | `forum_report` | `target_type`、`target_id`、`reporter_id`、`reason`、`status`、`handler_id` | 举报与处理记录 |
 | `revoked_token` | `jti`(主键)、`expire_at` | 登出/改密后的 token 黑名单；落库后重启与多实例仍生效 |
+| `problem_set` | `title`、`description`、`is_public`、`created_by` | 管理员维护的题单；私有题单只出现在管理端 |
+| `problem_set_item` | `set_id`、`problem_number`、`position`、`PRIMARY(set_id,problem_number)` | 题单条目与展示顺序；加题时校验题目在架 |
 
-升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–014` 为增量。
+升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–016` 为增量。
 
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、
@@ -194,6 +197,8 @@ apps/oj_server/questions/
 编辑、删除与回复控件。发帖、回复与软删除在事务或单条语句中同步维护 `reply_count`、
 `last_active_time` 与采纳状态。F3 增加帖子/回复点赞（`forum_like` 唯一键 + 事务内维护计数，允许自赞）
 与楼主采纳（仅讨论帖、回复需属于该帖），以及 `/forum/mine` 的个人主题/回复列表。F4 增加标题/正文搜索（`LIKE` 通配符转义）、主题/回复举报（唯一键防重复、每日限额）与管理端治理：隐藏/恢复通过 `status` 软删除控制游客可见性，置顶/精华落在 `forum_post` 标志位，回复隐藏/恢复在事务中同步 `reply_count` 并清理被隐藏的采纳答案；所有治理动作写 `admin_log`。
+
+M4-2 题单/每日一题：`problem_set_model.hpp` 维护 `problem_set` / `problem_set_item`，加题时校验题目存在且在架，条目用 `position` 排序（上移/下移交换相邻 position）；`problem_set_control.hpp` 负责管理员校验、公开页完成度（按当前用户 AC 的题号集合）与每日一题取模（本地日期 `days % 在架题数`）；`problem_set_view.hpp` 渲染公开列表/详情与管理端表单，题单页面只在模板内展示，不改全站导航；每日一题与题单入口通过 `/api/daily`、`/api/problem_sets` 注入静态首页。
 
 ## 8. 一致性与会话
 
