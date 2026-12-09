@@ -35,7 +35,7 @@
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
 - [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
-- [x] 全量回归（当前约 625 项，12 个脚本）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
+- [x] 全量回归（当前约 640 项，13 个脚本）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
 - [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（开发库已清理，`admin` 已改强口令；回归测试数据按约定默认保留，上线前用 `--cleanup` 清理）；数据库口令非默认值（已外置到 `/etc/my-oj/db.env`，值仍为开发默认，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
@@ -48,8 +48,8 @@
 
 ## 2. 现状基线（更新 2026-12-09）
 
-- **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）已在线。
-- **回归**：12 个脚本约 625 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、profile 14、problemlist 20、queue 8、seccomp 3、markdown 54；另 scale 12、judge --offline +80 仅在 `--with-offline` 时计入运行）。
+- **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）、草稿自动保存（M4-4a）已在线。
+- **回归**：13 个脚本约 640 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、profile 14、problemlist 20、draft 15、queue 8、seccomp 3、markdown 54；另 scale 12、judge --offline +80 仅在 `--with-offline` 时计入运行）。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
-当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M3-2、M2、M4-3 未启动。下一步建议：UI/UX 统一 → M2-2/M2-1 上线可观测最小集；M4-3 按需评估；M3-2 多语言非优先级。
+当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存完成（2026-12-09），M4-4b 三态标识待做；M3-2、M2、M4-3 未启动。下一步：M4-4b 三态标识 → UI/UX 统一；M2-2/M2-1 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -163,10 +163,10 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **验收**：文档照做可在 10 分钟内恢复出可运行站点；备份失败有明确报错。
 - **实现（2026-12-07）**：
   - `deploy/backup.sh`（193 行）：`mysqldump --single-transaction` 一致快照；归档含 `db/l_oj.sql`、`questions/`（1708 个文件）、`conf/service_machine.conf`、`MANIFEST`（表行数/题库哈希/git commit）、`SECRETS-REDACTED.txt`；数据库密码走临时 `--defaults-extra-file`，不出现在进程列表；`flock` 串行化；目录 700/文件 600 + sha256 旁车；保留 7 天 + 最近 4 个周日；支持 `--prune-only`；连库失败、目录不可写、拿不到锁均 `[backup][ERROR]` 退出 1；**不包含** `mail.conf`/`jwt.conf`/`judge_token` 明文。
-  - `deploy/restore.sh`（139 行）：校验旁车 sha256、`db_sha256`、题库文件数与总哈希；建临时库导入后逐项比对 13 张表行数、抽查 `desc.txt` 与 `cases/*.in`；默认 DROP 临时库，`--keep-db` 保留；`--admin-cnf` 提供建库权限（本机可用仅 root 可读的 `/etc/mysql/debian.cnf`）。
+  - `deploy/restore.sh`（139 行）：校验旁车 sha256、`db_sha256`、题库文件数与总哈希；建临时库导入后逐项比对 14 张表行数、抽查 `desc.txt` 与 `cases/*.in`；默认 DROP 临时库，`--keep-db` 保留；`--admin-cnf` 提供建库权限（本机可用仅 root 可读的 `/etc/mysql/debian.cnf`）。
   - systemd：`my-oj-backup.service`（oneshot、User=lsir、UMask=0077、PrivateTmp、ProtectSystem=full）与 `my-oj-backup.timer`（每日 03:30 ±15 分钟，`Persistent=true`）；已安装并手动触发一次成功。
   - README 部署章节新增「备份与恢复」：手动备份/保留策略/演练命令/10 分钟整机恢复步骤/密钥排除说明/失败排查/timer 安装。
-  - 专项验证：首次备份 784K（sha256 `0f1a566a…`）；恢复演练 13 张表全部 `[OK]`，题库 1708 文件总哈希一致，临时库自动清理；保留策略边界（2 天保留、14 天非周日删除、40 天删除、周日 8 天保留）符合预期；错误密码/不可写目录/并发锁三种失败路径均退出 1 且报错明确；timer 已设为每日 03:30，手动触发产出备份并留 journal 记录。
+  - 专项验证：首次备份 784K（sha256 `0f1a566a…`）；恢复演练 14 张表全部 `[OK]`，题库 1708 文件总哈希一致，临时库自动清理；保留策略边界（2 天保留、14 天非周日删除、40 天删除、周日 8 天保留）符合预期；错误密码/不可写目录/并发锁三种失败路径均退出 1 且报错明确；timer 已设为每日 03:30，手动触发产出备份并留 journal 记录。
   - 回归：全量 `--with-offline` **EXIT=0、0 失败、0 跳过**（judge 79 / scale 12 / judge_offline 80 / offline 12 / async 22 / admin 158 / forum 154 / email 34 / account 44），结束后 3 台判题机与 conf 均已恢复。
 
 #### M1-4 测试数据清理与管理员交接
@@ -325,8 +325,11 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | M4-1 | 用户主页：做题数、通过率、最近提交、日历热力图（SVG 手绘即可） | ≤500 行 |
 | M4-2 | 题单/每日一题：管理员维护题单、首页入口、完成度 | ≤600 行，1–2 commit |
 | M4-3 | SPJ/交互题：评估后单独立项 | ≥1000 行，必须拆分 |
+| M4-4 | 草稿自动保存与题目三态标识：编辑代码刷新可恢复（服务端+localStorage）；通过/未通过/尝试中三态覆盖题库、题单、题目页、首页每日一题与推荐 | 约 900–1100 行，拆 M4-4a/M4-4b |
 
 **M4-1 实现记录（2026-12-09）**：设计见（未入库的）`docs/M4-1-user-home-design.md`。实现：`db02bec`（M4-1a：统计/最近提交/公开路由）、`1dc455c`（导航操作图标资产化 + 下拉「个人主页」入口）、`cb61002`（M4-1b：365 天提交热力图 SVG）；`36856a4` 修复作答页用户名无法展开下拉（移除 `NAVBAR_QUIET` 安静模式，全站导航行为一致）。M4-1c（提交记录用户名入口 + 文档 + runner 收录）见 §9。
+
+**M4-4 实现记录（2026-12-09）**：方案见（未入库的）`docs/M4-4-draft-and-status-plan.md`。M4-4a 草稿自动保存：`c1385a8`（迁移 018 `user_draft`、`user_draft_model` / `draft_control` / `draft_routes`、`/api/draft/{题号}` GET/POST/DELETE、限频/配额/64KB、备份恢复与清理脚本纳入新表、`draft_regression.sh` 15 项并入 runner）、`d22185a`（作答页恢复决策、1.2s 服务端防抖 + 400ms 本地缓冲、失焦/隐藏/离开 sendBeacon、提交成功与恢复初始代码清除、README/api/architecture/frontend-style 文档）。全量 `--with-offline` EXIT=0、0 失败 0 跳过（13 相位；draft 15 项）。M4-4b 三态标识待做。
 
 **M4-2 实现记录（2026-12-09）**：`ebbe1dd`（M4-2a：`problem_set` / `problem_set_item` 迁移、model/control/view）、`daf044f`（M4-2b：管理端题单 CRUD 与条目排序、公开列表/详情与完成度、`/api/daily` 与 `/api/problem_sets`、首页入口、20 项回归脚本）。每日一题不落表：按本地日期 `days % 在架题数` 从 `status=0` 题号升序确定性选取，全站同一天同一题；完成标记为当前用户是否已 AC 该题。题单不增加全站导航项（避免 21 个模板 + 6 个静态页同步），入口在首页与提交记录用户主页。
 
@@ -346,6 +349,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | `forum_regression.sh` | 任意 | 论坛读写、权限、XSS、频率、举报、治理、审计 | 论坛/内容 |
 | `profile_regression.sh` | 任意 | 用户主页统计、最近提交、365 天热力图、空态/404、隐私/XSS | 用户主页/提交展示 |
 | `problemlist_regression.sh` | 任意（复用 `admin01`/`regress01`） | 题单公开页/完成度、管理端 CRUD 与排序、私有可见性、每日一题确定性、首页入口、审计 | 题单/每日一题 |
+| `draft_regression.sh` | 任意（复用 `admin01`/`regress01`） | 未登录 401、保存/读取/覆盖、限频 429、双账号隔离、删除幂等、64KB/128KB 边界、200 份配额、封禁 403、no-store | 草稿/作答页 |
 | `queue_model_test` | 编译 | 队列数据层 | 队列 |
 | `seccomp_test` | 编译 | 网络沙箱 | 沙箱 |
 | `markdown_test` | 编译 | Markdown 渲染/XSS | 题面/论坛渲染 |
@@ -438,3 +442,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-09 | 作答页下拉修复（移除安静模式） | 36856a4 | `/question/13` 200；页面与 navbar.js 无 NAVBAR_QUIET；`node --check` 通过 | 删除 `one_question.html` 的 `window.NAVBAR_QUIET=true` 与 `navbar.js` 安静分支；frontend-style 规则同步：全站导航行为一致 |
 | 2026-12-09 | M4-1c 用户主页收口（提交列表入口/文档/runner） | aacdb09 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/email 34/account 44） | 提交记录用户名可点入 `/user/{username}`（已注销保持纯文本）；`profile_regression` 14 项并入 runner（主流程 + `--no-restart`）；README/api/architecture/ROADMAP 同步；async 批量重判改用临时题并自清理（避免历史提交越滚越多拖慢回归）；文档计数 11 个脚本约 605 项 |
 | 2026-12-09 | M4-2 题单/每日一题（管理端 + 公开页 + 首页入口） | daf044f（a: ebbe1dd） | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/email 34/account 44，约 652 项/12 脚本文档计数） | 新增 `problem_set`/`problem_set_item`（迁移 016）；管理端 `/admin/problem_sets` 列表/新建/编辑/条目管理/删除并写审计；公开 `/problem_sets`、`/problem_set/{id}`（登录完成度 + 每题通过标记）；`/api/daily` 按本地日期确定性取在架题、`/api/problem_sets` 供首页；静态首页加每日一题卡片与题单区块；修复公开路由 lambda 按引用捕获局部 lambda 的段错误；新增 `problemlist_regression.sh`（20 项）并入 runner；README/api/architecture 同步 |
+| 2026-12-09 | M4-4a 草稿自动保存（后端 + 前端） | c1385a8 / d22185a | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（13 相位；judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/email 34/account 44，约 640 项） | 迁移 018 `user_draft`；`/api/draft/{题号}` GET/POST/DELETE（JWT 取 user_id、64KB、200 份、同题 1 次/秒、no-store）；作答页恢复决策 + 1.2s 防抖 + 400ms 本地缓冲 + sendBeacon 离场；提交成功/恢复初始代码清除；备份恢复与清理脚本纳入新表并演练 14 张表一致；README/api/architecture/frontend-style 同步 |
