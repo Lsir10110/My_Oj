@@ -18,4 +18,17 @@ namespace ns_view
         }();
         return html;
     }
+
+    // P0：新 UI 的顶栏壳层。home/题库/论坛等换新壳的页面用 {{ARENA_NAV}} 注入；
+    // 老页面继续用 NavHtml()，两套模板互不影响。
+    inline const std::string &ArenaNavHtml()
+    {
+        static const std::string html = []() {
+            std::ifstream in("./assets/templates/partials/nav_arena.html");
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            return ss.str();
+        }();
+        return html;
+    }
 }

@@ -228,6 +228,40 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         res.set_header("Cache-Control", "no-store");
         res.set_content(out.toStyledString(), "application/json;charset=utf-8"); });
 
+    // 首页"热门标签"：聚合题库标签计数（内存快照，不查库），新首页标签云使用。
+    svr.Get("/api/hot-tags", [&ctrl](const Request &req, Response &res)
+            {
+        int limit = 12;
+        if (req.has_param("limit"))
+        {
+            int n = atoi(req.get_param_value("limit").c_str());
+            if (n >= 1 && n <= 30)
+                limit = n;
+        }
+        std::vector<std::pair<std::string, int>> tags;
+        if (!ctrl.HotTags(limit, &tags))
+        {
+            res.status = 500;
+            res.set_content("{\"status\":500,\"data\":null}", "application/json;charset=utf-8");
+            return;
+        }
+        Json::Value data(Json::arrayValue);
+        for (size_t i = 0; i < tags.size(); i++)
+        {
+            Json::Value item;
+            item["name"] = tags[i].first;
+            item["count"] = tags[i].second;
+            data.append(item);
+        }
+        Json::Value out;
+        out["status"] = 0;
+        out["data"] = data;
+        Json::StreamWriterBuilder builder;
+        builder["emitUTF8"] = true;
+        builder["indentation"] = "";
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(Json::writeString(builder, out), "application/json;charset=utf-8"); });
+
     svr.Get("/api/problem_sets", [&ps_ctrl, login_uid](const Request &req, Response &res)
             {
         std::vector<ns_problem_set_model::ProblemSet> rows;

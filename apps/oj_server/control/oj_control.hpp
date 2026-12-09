@@ -13,6 +13,8 @@
 #include <ctime>
 #include <atomic>
 #include <random>
+#include <map>
+#include <utility>
 #include <jsoncpp/json/json.h>
 #include "../../../libs/vendor/httplib.h"
 #include "../../../libs/common/Log.hpp"
@@ -568,6 +570,45 @@ namespace ns_control
             if (user_id == 0)
                 return true;
             return status_model_.BatchStatus(user_id, numbers, out);
+        }
+        // 首页"热门标签"：题库内存快照里每道题的 tags 是逗号分隔串，
+        // 这里聚合计数（不查库）。按出现次数降序，次数相同按标签名升序，取前 limit 个。
+        bool HotTags(int limit, std::vector<std::pair<std::string, int>> *out)
+        {
+            out->clear();
+            std::vector<Question> all;
+            if (!model_.GeyAllQuestions(&all))
+                return false;
+            std::map<std::string, int> counts;
+            for (size_t i = 0; i < all.size(); i++)
+            {
+                const std::string &tags = all[i].tags;
+                size_t begin = 0;
+                while (begin <= tags.size())
+                {
+                    size_t end = tags.find(',', begin);
+                    std::string name = tags.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+                    // 去掉首尾空白，空标签直接丢弃（历史数据里出现过 ",,数组" 这种脏值）
+                    size_t l = name.find_first_not_of(" \t");
+                    size_t r = name.find_last_not_of(" \t");
+                    if (l != std::string::npos)
+                        counts[name.substr(l, r - l + 1)]++;
+                    if (end == std::string::npos)
+                        break;
+                    begin = end + 1;
+                }
+            }
+            for (std::map<std::string, int>::const_iterator it = counts.begin(); it != counts.end(); ++it)
+                out->push_back(*it);
+            std::sort(out->begin(), out->end(), [](const std::pair<std::string, int> &a,
+                                                   const std::pair<std::string, int> &b) {
+                if (a.second != b.second)
+                    return a.second > b.second;
+                return a.first < b.first;
+            });
+            if (limit > 0 && static_cast<int>(out->size()) > limit)
+                out->resize(limit);
+            return true;
         }
         // 首页"练习推荐"：随机挑几道题，尽量覆盖不同难度。
         // 每次请求都重新洗牌，所以首页会"换一批"；难度均衡是为了别一上来全是困难题。
