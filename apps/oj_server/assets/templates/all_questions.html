@@ -12,8 +12,10 @@
         .idcol { width: 92px; }
         .levelcol { width: 120px; }
         .tagcol { width: 250px; }
-        .board td { height: auto; padding-top: 9px; padding-bottom: 9px; vertical-align: middle; }
-        .tags { display: flex; flex-wrap: wrap; gap: 6px 4px; align-items: center; }
+        .board td { height: auto; padding-top: 10px; padding-bottom: 10px; vertical-align: middle; }
+        .board tbody tr { border-bottom: 1px solid #edf0f6; }
+        .board tbody tr:last-child { border-bottom: 0; }
+        .tags { display: flex; flex-wrap: wrap; gap: 6px 5px; align-items: center; }
         .qlink { font-weight: 650; }
         .qlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
         .sort-control { display: inline-flex; align-items: center; gap: 8px; }
@@ -80,7 +82,7 @@
                 <div class="table-wrap" role="region" aria-label="题目列表" tabindex="0">
                     <table>
                         <colgroup>
-                            <col class="idcol"><col><col class="levelcol"><col class="tagcol">
+                            <col class="idcol"><col><col class="levelcol"><col class="statuscol"><col class="tagcol">
                         </colgroup>
                         <thead>
                             <tr>
