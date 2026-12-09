@@ -1,6 +1,6 @@
 # 上线路线图（ROADMAP）
 
-> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX
+> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），2026-12-09 修复 MySQL 重启导致的长连接失效；M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX
 >
 > 本文是执行计划，不是完成态文档。项目现状见 [`README.md`](../README.md)，
 > 架构与接口见 [`architecture.md`](architecture.md)、[`api.md`](api.md)。
@@ -425,3 +425,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-07 | M3-1 重判 | 40ac92b / 0288ccf | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 35/admin 162/forum 154/email 34/account 44） | 单条/按题重判；同步模式与队列积压拒绝；审计含原结论；详情页/用例页按钮；API 文档 |
 | 2026-12-08 | 导航栏「管理」标签闪跳修复 | e6dfe8d / 5551649 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/email 34/account 44） | 提示 Cookie + `navboot.js` 首屏同步渲染；`navbar.js` 降级兜底；6 个静态页与导航 partial 统一；顺带修 S2d 路径双前缀、回归验证码冷却 |
 | 2026-12-08 | 验证分级 + 测试数据保留约定 | fb7d5ac | 文档/runner 改动；`--unit-only` 与 `--help` 验证 | 小改针对性回归，大模块后才全量；runner 默认不清理测试数据（`--cleanup` 显式）；增量编译优先 |
+| 2026-12-09 | MySQL 重启后页面 500 修复（DB 看护自愈） | bf4e757 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/email 34/account 44） | 根因：unattended-upgrades 升级 mysql-server 重启 mysqld，进程内长连接全部失效且无重连；新增 `libs/common/DbWatchdog.hpp` + 6 个 model `Ping()` 注册，断链且 DB 恢复可达后 exit(1) 由 systemd 重建；真实重启 mysqld / 人工 KILL 连接均验证 5–15s 自愈；README 运维说明 |
