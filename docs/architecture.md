@@ -27,6 +27,7 @@
 | `model/user_model.hpp` / `control/user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
 | `control/user_home_control.hpp` / `view/user_home_view.hpp` | 用户主页：统计/最近提交/365 天热力图数据编排与 SVG 渲染（公开页，Banned 返回 404） |
 | `model/problem_set_model.hpp` / `control/problem_set_control.hpp` / `view/problem_set_view.hpp` | 题单：管理员维护的题目集合（公开/私有、条目排序）与每日一题；公开页含登录用户完成度 |
+| `model/problem_status_model.hpp` | 题目三态（M4-4b）只读查询：按用户批量聚合 `submission` 的 AC/在途/非 AC 与 `user_draft` 是否存在，统一计算 通过/尝试中/未通过；题单完成数只算 AC，`TESTQ` 一律排除 |
 | `model/email_model.hpp` / `infra/mail_sender.hpp` | 验证码令牌与发信 |
 | `infra/mail_queue.hpp` | 发信失败的后台重试队列 |
 | `model/admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |
@@ -204,6 +205,8 @@ DB 连接看护；`draft_control.hpp` 负责 JWT 鉴权、题号/64KB/200 份配
 `routes/draft_routes.hpp` 提供 `GET/POST/DELETE /api/draft/{题号}`，只从 HttpOnly Cookie 取 `user_id`，
 不接受客户端传用户；作答页 `one_question.html` 在恢复决策完成前暂停自动保存，输入 1.2s 防抖保存、
 本地 `localStorage` 400ms 缓冲，失焦/隐藏/离开用 `sendBeacon` 兜底，提交成功与"恢复初始代码"删除草稿。
+
+M4-4b 题目三态：`problem_status_model.hpp` 集中口径（通过 = 有 AC；尝试中 = 无 AC 但有 pending/judging 提交或草稿；未通过 = 有已判完的非 AC；都没有则不展示"未开始"），由 `oj_control`/`problem_set_control` 注入题库、题目页、题单与首页 JSON；视图层只渲染 `st-pass/st-trying/st-failed` 胶囊，不重复判断业务条件。
 
 M4-2 题单/每日一题：`problem_set_model.hpp` 维护 `problem_set` / `problem_set_item`，加题时校验题目存在且在架，条目用 `position` 排序（上移/下移交换相邻 position）；`problem_set_control.hpp` 负责管理员校验、公开页完成度（按当前用户 AC 的题号集合）与每日一题取模（本地日期 `days % 在架题数`）；`problem_set_view.hpp` 渲染公开列表/详情与管理端表单，题单页面只在模板内展示，不改全站导航；每日一题与题单入口通过 `/api/daily`、`/api/problem_sets` 注入静态首页。
 

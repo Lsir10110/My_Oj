@@ -422,6 +422,10 @@ th:first-child, td:first-child { padding-left: 20px; }
 .pill.medium, .pill.warn, .pill.v-CE, .pill.v-TLE, .pill.v-MLE { background: #fff4db; color: var(--oj-warn); }
 .pill.hard, .pill.bad, .pill.v-WA, .pill.v-RE, .pill.v-SE { background: #fdecef; color: var(--oj-bad); }
 .pill.soft, .pill.v-PENDING { background: var(--oj-soft); color: var(--oj-accent); }
+/* M4-4b 题目三态：通过绿 / 尝试中黄 / 未通过红，与判题结论色系一致 */
+.pill.st-pass { background: #e8f7ee; color: var(--oj-good); }
+.pill.st-trying { background: #fff4db; color: var(--oj-warn); }
+.pill.st-failed { background: #fdecef; color: var(--oj-bad); }
 .pill.plain::before, .pill.v-PENDING::before { display: none; }
 
 /* 难度胶囊按 data-level 上色：服务端模板直接复用，不依赖页面脚本 */

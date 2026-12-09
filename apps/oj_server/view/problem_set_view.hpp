@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "problem_set_model.hpp"
+#include "problem_status_model.hpp"
 #include "oj_view.hpp"
 #include "common_view.hpp"
 #include "../../../libs/common/Log.hpp"
@@ -18,7 +19,8 @@ namespace ns_problem_set_view
     {
     public:
         // 公开题单列表
-        bool SetsExpandHtml(const std::vector<ProblemSet> &rows, bool logged_in, std::string *html)
+        bool SetsExpandHtml(const std::vector<ProblemSet> &rows, bool logged_in,
+                            const std::map<uint64_t, int> &solved, std::string *html)
         {
             ctemplate::TemplateDictionary root("problem_sets");
             root.SetValue("NAV", ns_view::NavHtml());
@@ -31,6 +33,17 @@ namespace ns_problem_set_view
                 sub->SetValue("description", ns_view::HtmlEscape(s.description));
                 sub->SetValue("count", std::to_string(s.item_count));
                 sub->SetValue("updated", ns_view::HtmlEscape(s.update_time));
+                if (logged_in)
+                {
+                    std::map<uint64_t, int>::const_iterator it = solved.find(s.id);
+                    const int done = (it == solved.end()) ? 0 : it->second;
+                    sub->SetValue("done_count", std::to_string(done));
+                    sub->AddSectionDictionary("has_progress");
+                }
+                else
+                {
+                    sub->AddSectionDictionary("anonymous");
+                }
             }
             if (rows.empty())
                 root.AddSectionDictionary("empty_list");
@@ -39,7 +52,7 @@ namespace ns_problem_set_view
 
         // 公开题单详情（solved 是当前用户已 AC 的题号，未登录时为空）
         bool SetDetailExpandHtml(const ProblemSet &s, const std::vector<SetItem> &items, bool logged_in,
-                                 const std::vector<std::string> &solved, std::string *html)
+                                 const std::map<std::string, int> &statuses, std::string *html)
         {
             ctemplate::TemplateDictionary root("problem_set_detail");
             root.SetValue("NAV", ns_view::NavHtml());
@@ -49,14 +62,14 @@ namespace ns_problem_set_view
             root.SetValue("updated", ns_view::HtmlEscape(s.update_time));
             if (logged_in)
             {
+                // 完成度只算 AC（与"已完成 X/Y"口径一致）
                 int done = 0;
                 for (const auto &it : items)
-                    for (const auto &num : solved)
-                        if (std::to_string(it.number) == num)
-                        {
-                            ++done;
-                            break;
-                        }
+                {
+                    std::map<std::string, int>::const_iterator st = statuses.find(std::to_string(it.number));
+                    if (st != statuses.end() && st->second == ns_problem_status_model::kStatusPass)
+                        ++done;
+                }
                 root.SetValue("solved", std::to_string(done));
                 root.SetValue("total", std::to_string(items.size()));
                 root.SetValue("percent", std::to_string(items.empty() ? 0 : done * 100 / static_cast<int>(items.size())));
@@ -73,16 +86,34 @@ namespace ns_problem_set_view
                 sub->SetValue("title", ns_view::HtmlEscape(it.title.empty() ? "（题目已删除）" : it.title));
                 sub->SetValue("star", ns_view::HtmlEscape(it.star));
                 if (it.status != 0)
+                {
                     sub->AddSectionDictionary("offline");
+                }
                 else
+                {
                     sub->AddSectionDictionary("online");
-                if (logged_in)
-                    for (const auto &num : solved)
-                        if (std::to_string(it.number) == num)
+                    if (logged_in)
+                    {
+                        std::map<std::string, int>::const_iterator st =
+                            statuses.find(std::to_string(it.number));
+                        const int sval = (st == statuses.end()) ? ns_problem_status_model::kStatusNone
+                                                                : st->second;
+                        if (sval == ns_problem_status_model::kStatusNone)
                         {
-                            sub->AddSectionDictionary("done");
-                            break;
+                            sub->AddSectionDictionary("status_none");
                         }
+                        else
+                        {
+                            ctemplate::TemplateDictionary *st_d = sub->AddSectionDictionary("status_known");
+                            st_d->SetValue("status_class", ns_problem_status_model::CssClass(sval));
+                            st_d->SetValue("status_text", ns_problem_status_model::Text(sval));
+                        }
+                    }
+                    else
+                    {
+                        sub->AddSectionDictionary("status_anon");
+                    }
+                }
             }
             return Expand("problem_set_detail.html", &root, html);
         }

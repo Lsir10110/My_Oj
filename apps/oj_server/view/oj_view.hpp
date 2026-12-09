@@ -6,6 +6,7 @@
 #include "../../../libs/common/Log.hpp"
 #include "oj_model.hpp"
 #include "submission_model.hpp"
+#include "problem_status_model.hpp"
 #include "admin_model.hpp"
 #include "user_model.hpp"
 #include "admin_log_model.hpp"
@@ -197,7 +198,9 @@ namespace ns_view
         void AllExpandHtml(const std::vector<Question> &rows,
                            const std::string &keyword, const std::string &star, const std::string &tag,
                            int page, int max_page, int total,
-                           const std::vector<std::string> &all_tags, std::string *html)
+                           const std::vector<std::string> &all_tags,
+                           bool logged_in, const std::map<std::string, int> &statuses,
+                           std::string *html)
         {
             std::string src_html = template_path + "all_questions.html";
             ctemplate::TemplateDictionary root("all_questions");
@@ -235,6 +238,28 @@ namespace ns_view
                 sub->SetValue("number", q.number);
                 sub->SetValue("title", q.title);
                 sub->SetValue("star", q.star);
+                // M4-4b：登录用户展示三态；未登录给"—"（不显示"未开始"字样）
+                if (logged_in)
+                {
+                    std::map<std::string, int>::const_iterator it = statuses.find(q.number);
+                    const int st = (it == statuses.end())
+                                       ? ns_problem_status_model::kStatusNone
+                                       : it->second;
+                    if (st == ns_problem_status_model::kStatusNone)
+                    {
+                        sub->AddSectionDictionary("status_none");
+                    }
+                    else
+                    {
+                        ctemplate::TemplateDictionary *st_d = sub->AddSectionDictionary("status_known");
+                        st_d->SetValue("status_class", ns_problem_status_model::CssClass(st));
+                        st_d->SetValue("status_text", ns_problem_status_model::Text(st));
+                    }
+                }
+                else
+                {
+                    sub->AddSectionDictionary("status_anon");
+                }
                 std::vector<std::string> ts;
                 StringUtil::SplitString(q.tags, &ts, ",");
                 for (size_t i = 0; i < ts.size(); i++)
@@ -942,7 +967,7 @@ namespace ns_view
             tpl->Expand(html, &root);
             return true;
         }
-        void OneExpandHtml(const Question &q, std::string *html)
+        void OneExpandHtml(const Question &q, bool logged_in, int status, std::string *html)
         {
             std::string src_html = template_path + "one_question.html";
             ctemplate::TemplateDictionary root("one_question");
@@ -950,6 +975,13 @@ namespace ns_view
             root.SetValue("number", q.number);
             root.SetValue("title", q.title);
             root.SetValue("star", q.star);
+            // M4-4b：登录且已有记录时在难度旁展示三态；未尝试/匿名不展示
+            if (logged_in && status != ns_problem_status_model::kStatusNone)
+            {
+                ctemplate::TemplateDictionary *st_d = root.AddSectionDictionary("status_badge");
+                st_d->SetValue("status_class", ns_problem_status_model::CssClass(status));
+                st_d->SetValue("status_text", ns_problem_status_model::Text(status));
+            }
             root.SetValue("desc_html", q.desc_html);
             root.SetValue("pre_code", q.hander);
             root.SetValue("cpu_limit", std::to_string(q.cpu_limit));

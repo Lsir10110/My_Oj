@@ -128,11 +128,12 @@ grep -q '登录后可以查看完成度' "$PAGE" || ITEM_BAD=1
 finish
 
 # ---------- 8) 登录详情：完成度与通过标记 ----------
-item "登录详情：完成度 1 / 2 与已通过标记"
+item "登录详情：完成度 1 / 2 与三态通过标记"
 code=$(curl -s -m 5 -b "$UJAR" -o "$PAGE" -w '%{http_code}' "$BASE/problem_set/$SET_ID")
 sub "状态码" "$code" "200"
 grep -q '1 / 2' "$PAGE" || ITEM_BAD=1
-grep -q '✓ 已通过' "$PAGE" || ITEM_BAD=1
+grep -q 'st-pass' "$PAGE" || ITEM_BAD=1
+grep -q '>通过<' "$PAGE" || ITEM_BAD=1
 finish
 
 # ---------- 9) 每日一题：确定性 ----------

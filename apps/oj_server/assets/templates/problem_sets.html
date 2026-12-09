@@ -11,6 +11,7 @@
         .set-card:hover { border-color: var(--oj-accent); box-shadow: 0 6px 18px rgba(81, 65, 161, .08); }
         .set-card h3 { margin: 0 0 6px; font-size: 16px; }
         .set-card p { margin: 0; color: var(--oj-muted); font-size: 13px; line-height: 1.6; }
+        .set-done { color: #0f9d58; font-weight: 650; }
         .set-meta { display: flex; gap: 14px; margin-top: 12px; color: var(--oj-muted); font-size: 12px; }
         .set-meta strong { color: var(--oj-accent); }
         .empty { margin-top: 16px; }
@@ -47,6 +48,7 @@
                     <p>{{description}}</p>
                     <div class="set-meta">
                         <span>共 <strong>{{count}}</strong> 题</span>
+                        {{#has_progress}}<span class="set-done">已完成 {{done_count}} / {{count}}</span>{{/has_progress}}
                         <span>更新于 {{updated}}</span>
                     </div>
                 </a>

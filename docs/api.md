@@ -25,14 +25,15 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/` | 首页：题目推荐、最近提交 |
-| GET | `/all_questions?q=&star=&tag=&p=` | 题库列表，服务端筛选与分页 |
-| GET | `/question/{题号}` | 作答页（ACE 编辑器；登录后自动保存草稿） |
+| GET | `/all_questions?q=&star=&tag=&p=` | 题库列表，服务端筛选与分页；登录用户多一列三态状态（匿名"—"） |
+| GET | `/question/{题号}` | 作答页（ACE 编辑器；登录后自动保存草稿；难度旁展示该用户三态徽标） |
 | GET | `/submissions?q=&star=&p=` | 提交记录，服务端分页 |
 | GET | `/submission/{id}` | 提交详情：代码、输出、耗时、内存、失败原因 |
-| GET | `/problem_sets` | 公开题单列表（匿名可访问；登录后详情页显示完成度） |
+| GET | `/problem_sets` | 公开题单列表（匿名可访问；登录后列表与详情显示完成度） |
 | GET | `/problem_set/{id}` | 题单详情：题目列表、登录用户完成度与每题通过标记；不存在或私有返回 404 |
-| GET | `/api/daily` | 每日一题 JSON：`{status:0,data:{number,title,star,done}}`，按本地日期确定性选取 |
-| GET | `/api/problem_sets` | 首页题单入口 JSON：最新 6 个公开题单 |
+| GET | `/api/recommend?count=3` | 首页练习推荐 JSON：每条含 `number/title/star/status/status_text/status_class`（匿名 status=0） |
+| GET | `/api/daily` | 每日一题 JSON：`{status:0,data:{number,title,star,done,status,status_text,status_class,logged_in}}`，按本地日期确定性选取 |
+| GET | `/api/problem_sets` | 首页题单入口 JSON：最新 6 个公开题单，每条含 `id/title/description/item_count/done_count/logged_in` |
 | GET | `/user/{username}` | 用户主页：做题数、已解决、通过率、最近提交、最近 365 天提交热力图；用户不存在或已封禁返回 404 |
 | GET | `/login.html` / `/register.html` | 登录 / 注册页 |
 | GET | `/reset.html` / `/account_password.html` | 找回密码 / 修改密码页 |

@@ -328,6 +328,7 @@ if [ "$NO_RESTART" = 1 ]; then
         run_phase profile lsir bash "$ROOT/scripts/test/profile_regression.sh"
         run_phase problemlist lsir bash "$ROOT/scripts/test/problemlist_regression.sh"
         run_phase draft lsir bash "$ROOT/scripts/test/draft_regression.sh"
+        run_phase problem_status lsir bash "$ROOT/scripts/test/problem_status_regression.sh"
         if [ "$LOG_BACKEND" = "log" ] || [ "${OJ_MAIL_BACKEND:-}" = "log" ]; then
             run_phase email lsir bash "$ROOT/scripts/test/email_regression.sh"
             run_phase account lsir bash "$ROOT/scripts/test/account_regression.sh"
@@ -458,8 +459,8 @@ stop_manual_oj
 pkill -f "fake_compile_server.py" 2>/dev/null || true
 restore_service_machine_conf
 
-# ---------- 异步相位：async + admin + forum + profile + problemlist + draft + email + account ----------
-info "阶段 E：异步模式（async / admin / forum / profile / problemlist / draft / email / account）"
+# ---------- 异步相位：async + admin + forum + profile + problemlist + draft + problem_status + email + account ----------
+info "阶段 E：异步模式（async / admin / forum / profile / problemlist / draft / problem_status / email / account）"
 start_oj 1
 run_phase async lsir bash "$ROOT/scripts/test/async_regression.sh"
 run_phase admin lsir bash "$ROOT/scripts/test/admin_regression.sh"
@@ -467,6 +468,7 @@ run_phase forum lsir bash "$ROOT/scripts/test/forum_regression.sh"
 run_phase profile lsir bash "$ROOT/scripts/test/profile_regression.sh"
 run_phase problemlist lsir bash "$ROOT/scripts/test/problemlist_regression.sh"
 run_phase draft lsir bash "$ROOT/scripts/test/draft_regression.sh"
+run_phase problem_status lsir bash "$ROOT/scripts/test/problem_status_regression.sh"
 run_phase email lsir bash "$ROOT/scripts/test/email_regression.sh"
 run_phase account lsir bash "$ROOT/scripts/test/account_regression.sh"
 stop_manual_oj

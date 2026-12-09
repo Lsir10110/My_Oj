@@ -68,8 +68,12 @@
                                 <td><a class="qlink" href="/question/{{number}}">{{title}}</a></td>
                                 <td><span class="pill level" data-level="{{star}}">{{star}}</span></td>
                                 <td>
-                                    {{#done}}<span class="done-mark">✓ 已通过</span>{{/done}}
-                                    {{#offline}}<span class="pill">已下线</span>{{/offline}}
+                                    {{#offline}}<span class="pill plain">已下线</span>{{/offline}}
+                                    {{#online}}
+                                    {{#status_known}}<span class="pill {{status_class}}">{{status_text}}</span>{{/status_known}}
+                                    {{#status_none}}<span class="pill plain">—</span>{{/status_none}}
+                                    {{#status_anon}}<span class="pill plain">—</span>{{/status_anon}}
+                                    {{/online}}
                                 </td>
                                 <td>{{#online}}<a class="link" href="/question/{{number}}">去做 →</a>{{/online}}</td>
                             </tr>

@@ -63,6 +63,7 @@
                 <h1>{{title}}</h1>
                 <div class="meta">
                     <span class="pill level" data-level="{{star}}">{{star}}</span>
+                    {{#status_badge}}<span class="pill {{status_class}}">{{status_text}}</span>{{/status_badge}}
                     <span>{{mode_text}}</span>
                     {{#tags}}<a class="tag" href="{{href}}">{{name}}</a>{{/tags}}
                     <a class="tag" href="/forum/q/{{number}}">讨论区</a>

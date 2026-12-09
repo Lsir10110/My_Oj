@@ -7,7 +7,8 @@
     <title>题库 · OnlineJudge</title>
     <style>
         .hero { min-height: 198px; }
-        .board table { min-width: 520px; }
+        .board table { min-width: 620px; }
+        .statuscol { width: 96px; }
         .idcol { width: 92px; }
         .levelcol { width: 120px; }
         .morecol { width: 50px; }
@@ -88,6 +89,7 @@
                                 <th scope="col">编号</th>
                                 <th scope="col">题名</th>
                                 <th scope="col">难度</th>
+                                <th scope="col">状态</th>
                                 <th scope="col">标签</th>
                                 <th scope="col" class="morecol"><span class="sr">操作</span></th>
                             </tr>
@@ -98,6 +100,11 @@
                                 <td class="mono">{{number}}</td>
                                 <td><a class="qlink" href="/question/{{number}}">{{title}}</a></td>
                                 <td><span class="pill level" data-level="{{star}}">{{star}}</span></td>
+                                <td>
+                                    {{#status_known}}<span class="pill {{status_class}}">{{status_text}}</span>{{/status_known}}
+                                    {{#status_none}}<span class="pill plain">—</span>{{/status_none}}
+                                    {{#status_anon}}<span class="pill plain" title="登录后查看做题状态">—</span>{{/status_anon}}
+                                </td>
                                 <td class="tags">
                                     {{#tags}}<span class="tag">{{name}}</span>{{/tags}}
                                 </td>

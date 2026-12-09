@@ -22,9 +22,19 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
 {
     using namespace httplib;
     using namespace ns_control;
+    // 公开页面允许匿名访问；带有效登录态时返回 uid，否则 0。
+    auto login_uid = [&user_ctrl](const Request &req) -> uint64_t
+    {
+        Json::Value payload;
+        if (!req.has_header("Cookie"))
+            return 0;
+        if (!user_ctrl.CheckToken(req.get_header_value("Cookie"), &payload))
+            return 0;
+        return static_cast<uint64_t>(payload["sub"].asInt64());
+    };
     // 获取全部题目
 
-    svr.Get("/all_questions", [&ctrl](const Request &req, Response &res)
+    svr.Get("/all_questions", [&ctrl, login_uid](const Request &req, Response &res)
             {
         // 筛选与分页全部走查询串，刷新/分享 URL 都能复现同一屏
         std::string keyword = req.has_param("q") ? req.get_param_value("q") : "";
@@ -33,7 +43,8 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
         if (page < 1) page = 1;
         std::string html;
-        if (!ctrl.AllQuestions(keyword, star, tag, page, &html))
+        // M4-4b：登录用户展示三态（匿名显示"—"）
+        if (!ctrl.AllQuestions(keyword, star, tag, page, login_uid(req), &html))
         {
             res.status = 500;
             res.set_content("题库加载失败，请稍后重试。", "text/plain; charset=utf-8");
@@ -42,11 +53,11 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         res.set_content(html, "text/html;charset=utf-8"); });
 
     // 获取指定题目
-    svr.Get(R"(/question/(\d+))", [&ctrl](const Request &req, Response &res)
+    svr.Get(R"(/question/(\d+))", [&ctrl, login_uid](const Request &req, Response &res)
             {
         std::string number = req.matches[1];
         std::string html;
-        if (!ctrl.OneQuestion(number, &html))
+        if (!ctrl.OneQuestion(number, login_uid(req), &html))
         {
             res.status = 404;
             res.set_content("<h2>404</h2><p>题目不存在或已下线。</p>", "text/html;charset=utf-8");
@@ -55,7 +66,7 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         res.set_content(html,"text/html;charset=utf-8"); });
 
     // 首页"练习推荐"（公开接口）：每次请求重新洗牌，前端定时换一批
-    svr.Get("/api/recommend", [&ctrl](const Request &req, Response &res)
+    svr.Get("/api/recommend", [&ctrl, login_uid](const Request &req, Response &res)
             {
                 int count = 3;
                 if (req.has_param("count"))
@@ -71,6 +82,19 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                     res.set_content("{\"code\":1,\"msg\":\"暂无可用题目\"}", "application/json;charset=utf-8");
                     return;
                 }
+                // M4-4b：登录用户带上三态；匿名 status=0 前端不展示
+                std::map<std::string, int> statuses;
+                {
+                    std::vector<std::string> numbers;
+                    for (size_t i = 0; i < picked.size(); i++)
+                        numbers.push_back(picked[i].number);
+                    if (!ctrl.QuestionStatuses(login_uid(req), numbers, &statuses))
+                    {
+                        res.status = 500;
+                        res.set_content("{\"code\":1,\"msg\":\"状态读取失败\"}", "application/json;charset=utf-8");
+                        return;
+                    }
+                }
                 Json::Value data(Json::arrayValue);
                 for (size_t i = 0; i < picked.size(); i++)
                 {
@@ -78,6 +102,11 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                     item["number"] = picked[i].number;
                     item["title"] = picked[i].title;
                     item["star"] = picked[i].star;
+                    std::map<std::string, int>::const_iterator it = statuses.find(picked[i].number);
+                    const int st = (it == statuses.end()) ? 0 : it->second;
+                    item["status"] = st;
+                    item["status_text"] = ns_problem_status_model::Text(st);
+                    item["status_class"] = ns_problem_status_model::CssClass(st);
                     data.append(item);
                 }
                 Json::Value root;
@@ -143,17 +172,6 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                 res.set_content(html, "text/html;charset=utf-8"); });
 
     // ==================== M4-2 题单 / 每日一题 ====================
-    // 公开页面允许匿名访问；带有效登录态时显示"已完成 X / Y"。
-    auto login_uid = [&user_ctrl](const Request &req) -> uint64_t
-    {
-        Json::Value payload;
-        if (!req.has_header("Cookie"))
-            return 0;
-        if (!user_ctrl.CheckToken(req.get_header_value("Cookie"), &payload))
-            return 0;
-        return static_cast<uint64_t>(payload["sub"].asInt64());
-    };
-
     svr.Get("/problem_sets", [&ps_ctrl, login_uid](const Request &req, Response &res)
             {
         std::string html;
@@ -188,7 +206,8 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         int number = 0;
         std::string title, star;
         bool done = false;
-        if (!ps_ctrl.Daily(login_uid(req), &number, &title, &star, &done))
+        int status = ns_problem_status_model::kStatusNone;
+        if (!ps_ctrl.Daily(login_uid(req), &number, &title, &star, &done, &status))
         {
             res.status = 404;
             res.set_content("{\"status\":404,\"data\":null}", "application/json;charset=utf-8");
@@ -199,6 +218,10 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         data["title"] = title;
         data["star"] = star;
         data["done"] = done;
+        data["status"] = status;
+        data["status_text"] = ns_problem_status_model::Text(status);
+        data["status_class"] = ns_problem_status_model::CssClass(status);
+        data["logged_in"] = (login_uid(req) != 0);
         Json::Value out;
         out["status"] = 0;
         out["data"] = data;
@@ -209,6 +232,20 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
             {
         std::vector<ns_problem_set_model::ProblemSet> rows;
         ps_ctrl.RecentSets(6, &rows);
+        const uint64_t uid = login_uid(req);
+        std::map<uint64_t, int> solved;
+        if (uid != 0)
+        {
+            std::vector<uint64_t> ids;
+            for (size_t i = 0; i < rows.size(); i++)
+                ids.push_back(rows[i].id);
+            if (!ps_ctrl.SolvedCounts(uid, ids, &solved))
+            {
+                res.status = 500;
+                res.set_content("{\"status\":500,\"data\":null}", "application/json;charset=utf-8");
+                return;
+            }
+        }
         Json::Value list(Json::arrayValue);
         for (const auto &s : rows)
         {
@@ -217,6 +254,9 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
             item["title"] = s.title;
             item["description"] = s.description;
             item["item_count"] = s.item_count;
+            std::map<uint64_t, int>::const_iterator it = solved.find(s.id);
+            item["done_count"] = (it == solved.end()) ? 0 : it->second;
+            item["logged_in"] = (uid != 0);
             list.append(item);
         }
         Json::Value out;

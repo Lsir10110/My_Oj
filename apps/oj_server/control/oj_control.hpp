@@ -20,6 +20,7 @@
 #include "oj_model.hpp"
 #include "oj_view.hpp"
 #include "submission_model.hpp"
+#include "problem_status_model.hpp"
 #include "../../../libs/common/JudgeToken.hpp"
 
 namespace ns_control
@@ -528,7 +529,7 @@ namespace ns_control
         // N5：题库页服务端筛选 + 分页。参数都来自查询串，非法值一律当"不过滤"，
         // 不要让用户随手改 URL 就 500。
         bool AllQuestions(const std::string &keyword, const std::string &star,
-                          const std::string &tag, int page, std::string *html)
+                          const std::string &tag, int page, uint64_t user_id, std::string *html)
         {
             std::vector<Question> rows;
             std::vector<std::string> tags;
@@ -538,14 +539,35 @@ namespace ns_control
             if (!model_.DistinctTags(&tags))
                 tags.clear(); // 标签下拉取不到不影响列表本身
 
+            // M4-4b：登录用户按题号批量取三态，匿名保持空 map（页面显示"—"）
+            std::map<std::string, int> statuses;
+            if (user_id != 0)
+            {
+                std::vector<std::string> numbers;
+                for (size_t i = 0; i < rows.size(); i++)
+                    numbers.push_back(rows[i].number);
+                if (!status_model_.BatchStatus(user_id, numbers, &statuses))
+                    return false;
+            }
+
             const int max_page = total == 0 ? 1 : (total + kAllPageSize - 1) / kAllPageSize;
             int cur = page;
             if (cur < 1)
                 cur = 1;
             if (cur > max_page)
                 cur = max_page;
-            view_.AllExpandHtml(rows, keyword, star, tag, cur, max_page, total, tags, html);
+            view_.AllExpandHtml(rows, keyword, star, tag, cur, max_page, total, tags,
+                                user_id != 0, statuses, html);
             return true;
+        }
+        // M4-4b：给首页推荐/每日一题等 JSON 接口批量取三态（匿名返回空 map）。
+        bool QuestionStatuses(uint64_t user_id, const std::vector<std::string> &numbers,
+                              std::map<std::string, int> *out)
+        {
+            out->clear();
+            if (user_id == 0)
+                return true;
+            return status_model_.BatchStatus(user_id, numbers, out);
         }
         // 首页"练习推荐"：随机挑几道题，尽量覆盖不同难度。
         // 每次请求都重新洗牌，所以首页会"换一批"；难度均衡是为了别一上来全是困难题。
@@ -673,13 +695,16 @@ namespace ns_control
                 << "）超过上限 " << kRejudgeQueueLimit << "，请等队列消化后再重判";
             return oss.str();
         }
-        bool OneQuestion(std::string &number, std::string *html)
+        bool OneQuestion(std::string &number, uint64_t user_id, std::string *html)
         {
             bool ret = true;
             Question q;
             if (model_.GetOneQuestion(number, &q))
             {
-                view_.OneExpandHtml(q, html);
+                int status = ns_problem_status_model::kStatusNone;
+                if (user_id != 0 && !status_model_.OneStatus(user_id, number, &status))
+                    return false;
+                view_.OneExpandHtml(q, user_id != 0, status, html);
             }
             else
             {
@@ -1312,6 +1337,7 @@ namespace ns_control
 
         LoadBlance loadblance_;
         ns_submission_model::SubmissionModel submission_model_;
+        ns_problem_status_model::ProblemStatusModel status_model_;
         bool async_ = false;
         std::atomic<bool> worker_running_{false};
         std::thread worker_;

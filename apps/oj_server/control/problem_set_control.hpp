@@ -8,6 +8,7 @@
 #include <ctime>
 #include <jsoncpp/json/json.h>
 #include "problem_set_model.hpp"
+#include "problem_status_model.hpp"
 #include "problem_set_view.hpp"
 
 namespace ns_problem_set_control
@@ -110,8 +111,22 @@ namespace ns_problem_set_control
             std::vector<ProblemSet> rows;
             if (!model_.ListPublic(100, &rows))
                 return false;
-            return view_.SetsExpandHtml(rows, user_id != 0, html);
+            // M4-4b：题单列表显示"已完成 X / Y"（只算 AC）
+            std::map<uint64_t, int> solved;
+            if (user_id != 0)
+            {
+                std::vector<uint64_t> ids;
+                for (size_t i = 0; i < rows.size(); i++)
+                    ids.push_back(rows[i].id);
+                if (!status_model_.SolvedCounts(user_id, ids, &solved))
+                    return false;
+            }
+            return view_.SetsExpandHtml(rows, user_id != 0, solved, html);
         }
+
+        // 首页题单接口用：返回各题单当前用户的 AC 数（匿名返回空）。
+        bool SolvedCounts(uint64_t user_id, const std::vector<uint64_t> &ids,
+                          std::map<uint64_t, int> *out) { return status_model_.SolvedCounts(user_id, ids, out); }
 
         // 返回 false 且 *not_found=true 表示题单不存在或未公开
         bool OneSet(uint64_t id, uint64_t user_id, std::string *html, bool *not_found)
@@ -126,14 +141,21 @@ namespace ns_problem_set_control
             std::vector<SetItem> items;
             if (!model_.Items(id, &items))
                 return false;
-            std::vector<std::string> solved;
-            if (user_id != 0 && !model_.SolvedNumbers(user_id, id, &solved))
-                return false;
-            return view_.SetDetailExpandHtml(s, items, user_id != 0, solved, html);
+            // M4-4b：详情页每题展示三态（离线题单独显示"已下线"）
+            std::map<std::string, int> statuses;
+            if (user_id != 0)
+            {
+                std::vector<std::string> numbers;
+                for (size_t i = 0; i < items.size(); i++)
+                    numbers.push_back(std::to_string(items[i].number));
+                if (!status_model_.BatchStatus(user_id, numbers, &statuses))
+                    return false;
+            }
+            return view_.SetDetailExpandHtml(s, items, user_id != 0, statuses, html);
         }
 
-        // 每日一题：按本地日期取模在架题号；done=当前用户今天是否已 AC 这道题。
-        bool Daily(uint64_t user_id, int *number, std::string *title, std::string *star, bool *done)
+        // 每日一题：按本地日期取模在架题号；done=当前用户今天是否已 AC 这道题，status 为三态。
+        bool Daily(uint64_t user_id, int *number, std::string *title, std::string *star, bool *done, int *status)
         {
             std::vector<int> numbers;
             if (!model_.PublishedNumbers(&numbers) || numbers.empty())
@@ -146,13 +168,18 @@ namespace ns_problem_set_control
             *title = "";
             *star = "";
             *done = false;
+            *status = ns_problem_status_model::kStatusNone;
             ProblemSet dummy;
             (void)dummy;
             // 标题/难度直接从 problem 表取（题号已确定）
             if (!TitleOf(*number, title, star))
                 return false;
-            if (user_id != 0 && !SolvedToday(user_id, *number, done))
-                return false;
+            if (user_id != 0)
+            {
+                if (!status_model_.OneStatus(user_id, std::to_string(*number), status))
+                    return false;
+                *done = (*status == ns_problem_status_model::kStatusPass);
+            }
             return true;
         }
 
@@ -174,11 +201,7 @@ namespace ns_problem_set_control
             return model_.ProblemTitle(number, title, star);
         }
 
-        bool SolvedToday(uint64_t user_id, int number, bool *done)
-        {
-            return model_.SolvedNumber(user_id, number, done);
-        }
-
+        ns_problem_status_model::ProblemStatusModel status_model_;
         bool Validate(const std::string &title, const std::string &description, std::string *err)
         {
             if (title.empty())
