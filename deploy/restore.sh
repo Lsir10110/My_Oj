@@ -6,7 +6,7 @@
 #   1. 归档完整性（sha256、解压、必需文件齐全）
 #   2. db/l_oj.sql 的 sha256 与 MANIFEST 一致
 #   3. questions 目录文件数与总哈希与 MANIFEST 一致
-#   4. 导入临时库后，13 张业务表的行数与 MANIFEST 完全一致
+#   4. 导入临时库后，14 张业务表的行数与 MANIFEST 完全一致
 #   5. 题库文件可读（抽查 desc.txt / 用例文件）
 #
 # 用法：

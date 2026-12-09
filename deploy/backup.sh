@@ -169,7 +169,7 @@ Q_SHA=$(cd "$WORK" && find questions -type f -print0 | sort -z | xargs -0 sha256
     echo "questions_count=$Q_COUNT"
     echo "questions_sha256=$Q_SHA"
     echo "table_counts:"
-    for t in problem user submission forum_post forum_reply forum_like forum_report admin_log email_token revoked_token user_identity forum_board schema_migration; do
+    for t in problem user submission forum_post forum_reply forum_like forum_report admin_log email_token revoked_token user_identity forum_board schema_migration user_draft; do
         n=$(mysql --defaults-extra-file="$CNF" -N -B -e "SELECT COUNT(*) FROM \`$OJ_DB_NAME\`.\`$t\`" 2>/dev/null || echo -1)
         echo "  $t=$n"
     done

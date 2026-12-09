@@ -118,6 +118,7 @@ DELETE FROM forum_like WHERE user_id IN ($UID_LIST)
    ${REPLY_LIST:+OR (target_type=2 AND target_id IN ($REPLY_LIST))};
 DELETE FROM forum_reply WHERE $REPLY_WHERE;
 DELETE FROM forum_post WHERE author_id IN ($UID_LIST);
+DELETE FROM user_draft WHERE $USER_WHERE;
 DELETE FROM submission WHERE $USER_WHERE OR question_number='TESTQ';
 DELETE FROM email_token WHERE $USER_WHERE OR $EMAIL_COND;
 DELETE FROM admin_log WHERE admin_id IN ($UID_LIST);
@@ -136,6 +137,7 @@ info "== 校验 =="
 BAD=0
 for expr in \
     "user:$([ -n "$UID_LIST" ] && q "SELECT COUNT(*) FROM user WHERE id IN ($UID_LIST)")" \
+    "user_draft:$([ -n "$UID_LIST" ] && q "SELECT COUNT(*) FROM user_draft WHERE $USER_WHERE")" \
     "submission:$([ -n "$UID_LIST" ] && q "SELECT COUNT(*) FROM submission WHERE $USER_WHERE")" \
     "forum_post:$([ -n "$UID_LIST" ] && q "SELECT COUNT(*) FROM forum_post WHERE author_id IN ($UID_LIST)")" \
     "admin_log:$([ -n "$UID_LIST" ] && q "SELECT COUNT(*) FROM admin_log WHERE admin_id IN ($UID_LIST)")"; do
