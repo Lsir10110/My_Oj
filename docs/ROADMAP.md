@@ -35,7 +35,7 @@
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
 - [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
-- [x] 全量回归（当前约 591 项）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
+- [x] 全量回归（当前约 605 项，11 个脚本）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
 - [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（开发库已清理，`admin` 已改强口令；回归测试数据按约定默认保留，上线前用 `--cleanup` 清理）；数据库口令非默认值（已外置到 `/etc/my-oj/db.env`，值仍为开发默认，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
@@ -46,10 +46,10 @@
 - 多语言判题：作为 M3-2，不阻塞上线。
 - 论坛 v2 的花哨功能（引用回复、标签聚合、精华页等）。
 
-## 2. 现状基线（更新 2026-12-08）
+## 2. 现状基线（更新 2026-12-09）
 
-- **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）已在线。
-- **回归**：10 个脚本约 591 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、queue 8、seccomp 3、markdown 54）。
+- **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）已在线。
+- **回归**：11 个脚本约 605 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、profile 14、queue 8、seccomp 3、markdown 54；另 scale 12、judge --offline +80 仅在 `--with-offline` 时计入运行）。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
-当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M3-2、M2、M4 未启动。下一步建议：M4-1 用户主页（小、用户可见）→ UI/UX 统一 → M2-2/M2-1 上线可观测最小集；M3-2 Python 与 SPJ 按需立项。
+当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页完成（2026-12-09）；M3-2、M2、M4-2/M4-3 未启动。下一步建议：UI/UX 统一 → M2-2/M2-1 上线可观测最小集；M4-2 题单按需立项。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -326,6 +326,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | M4-2 | 题单/每日一题：管理员维护题单、首页入口、完成度 | ≤600 行，1–2 commit |
 | M4-3 | SPJ/交互题：评估后单独立项 | ≥1000 行，必须拆分 |
 
+**M4-1 实现记录（2026-12-09）**：设计见（未入库的）`docs/M4-1-user-home-design.md`。实现：`db02bec`（M4-1a：统计/最近提交/公开路由）、`1dc455c`（导航操作图标资产化 + 下拉「个人主页」入口）、`cb61002`（M4-1b：365 天提交热力图 SVG）；`36856a4` 修复作答页用户名无法展开下拉（移除 `NAVBAR_QUIET` 安静模式，全站导航行为一致）。M4-1c（提交记录用户名入口 + 文档 + runner 收录）见 §9。
+
 比赛系统、站内通知、图片、RSS 等在用户量/需求明确前不排期。
 
 ## 5. 回归矩阵
@@ -426,3 +428,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-08 | 导航栏「管理」标签闪跳修复 | e6dfe8d / 5551649 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/email 34/account 44） | 提示 Cookie + `navboot.js` 首屏同步渲染；`navbar.js` 降级兜底；6 个静态页与导航 partial 统一；顺带修 S2d 路径双前缀、回归验证码冷却 |
 | 2026-12-08 | 验证分级 + 测试数据保留约定 | fb7d5ac | 文档/runner 改动；`--unit-only` 与 `--help` 验证 | 小改针对性回归，大模块后才全量；runner 默认不清理测试数据（`--cleanup` 显式）；增量编译优先 |
 | 2026-12-09 | MySQL 重启后页面 500 修复（DB 看护自愈） | bf4e757 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 79/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/email 34/account 44） | 根因：unattended-upgrades 升级 mysql-server 重启 mysqld，进程内长连接全部失效且无重连；新增 `libs/common/DbWatchdog.hpp` + 6 个 model `Ping()` 注册，断链且 DB 恢复可达后 exit(1) 由 systemd 重建；真实重启 mysqld / 人工 KILL 连接均验证 5–15s 自愈；README 运维说明 |
+| 2026-12-09 | M4-1a 用户主页（统计/最近提交） | db02bec | 针对性验证：/user/{username} 200、统计与 SQL 一致、空态/404、隐私/XSS 检查 | 公开路由 `/user/{username}`；`submission_model` 加 `UserHomeStats`/`ListRecentByUser`；`control/user_home_control.hpp` + `view/user_home_view.hpp` + `user_home.html` |
+| 2026-12-09 | 导航操作图标资产化 + 个人主页入口 | 1dc455c | 静态资源全 200、`node --check` 通过 | 新增 `assets/static/icons/`（4 个 SVG + 预览页）；`navbar.js` 取消 emoji、改 currentColor+mask；下拉新增「个人主页」；frontend-style 增图标规范 |
+| 2026-12-09 | M4-1b 365 天提交热力图 | cb61002 | `profile_regression.sh` PASS=14 FAIL=0；`/user/lsir` 200 | `submission_model.ListDailyCounts`（修 only_full_group_by）；`WindowDates` 365 天窗口；`BuildHeatmap` 53×7 SVG/5 级色阶/月份与星期标签；模板与样式；新增 `scripts/test/profile_regression.sh`（自造数+自清理） |
+| 2026-12-09 | 作答页下拉修复（移除安静模式） | 36856a4 | `/question/13` 200；页面与 navbar.js 无 NAVBAR_QUIET；`node --check` 通过 | 删除 `one_question.html` 的 `window.NAVBAR_QUIET=true` 与 `navbar.js` 安静分支；frontend-style 规则同步：全站导航行为一致 |

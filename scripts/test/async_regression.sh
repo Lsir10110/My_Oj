@@ -299,31 +299,49 @@ printf '%s' "$audit_detail" | grep -q "原结论" && ok "审计 detail 带原结
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '' "$OJ/admin/rejudge/submission/$rid")
 [ "$code" = "401" ] && ok "无登录调用重判接口返回 401" || bad "无登录调用返回 $code（期望 401）"
 
-# 7.5 按题批量重判：本题已判完的记录全部回队列
-id_b1=$(submit 1 ac.json | pick submission_id)
-id_b2=$(submit 1 ac.json | pick submission_id)
-for _ in $(seq 1 40); do
-    st_b=$(sql "select count(*) from submission where id in ($id_b1,$id_b2) and state='done'")
-    [ "$st_b" = "2" ] && break
-    sleep 0.5
-done
-rb=$(curl -s -X POST -d '' "$OJ/admin/rejudge/problem/1" -b "$COOKIE")
-rb_count=$(printf '%s' "$rb" | pick count)
-if [ "$(printf '%s' "$rb" | pick status)" = "0" ] && [ "${rb_count:-0}" -ge 2 ]; then
-    ok "按题批量重判已入队（count=$rb_count）$(printf '%s' "$rb" | pick detail)"
+# 7.5 按题批量重判：用临时题，避免把第 1 题历史提交全部重新入队（回归次数越多队列越长）
+BULK_TITLE="批量重判用例_$$"
+BULK_TAIL="int main(){return 0;}"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE" -X POST "$OJ/admin/problems/create" \
+    --data-urlencode "title=$BULK_TITLE" --data-urlencode "star=简单" \
+    --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30000" \
+    --data-urlencode "mode=func" --data-urlencode "desc=批量重判临时题目" \
+    --data-urlencode "header=// 批量重判临时题编辑模板" \
+    --data-urlencode "tail=$BULK_TAIL")
+BULK_NUM=$(sql "SELECT number FROM problem WHERE title='$BULK_TITLE'")
+if [ "$code" = "302" ] && [ -n "$BULK_NUM" ]; then
+    python3 -c 'import json,sys; json.dump({"code": "// 批量重判临时提交"}, open(sys.argv[1],"w"))' "$TMPD/bulk.json"
+    id_b1=$(submit "$BULK_NUM" bulk.json | pick submission_id)
+    id_b2=$(submit "$BULK_NUM" bulk.json | pick submission_id)
+    for _ in $(seq 1 40); do
+        st_b=$(sql "select count(*) from submission where id in ($id_b1,$id_b2) and state='done'")
+        [ "$st_b" = "2" ] && break
+        sleep 0.5
+    done
+    rb=$(curl -s -X POST -d '' "$OJ/admin/rejudge/problem/$BULK_NUM" -b "$COOKIE")
+    rb_count=$(printf '%s' "$rb" | pick count)
+    if [ "$(printf '%s' "$rb" | pick status)" = "0" ] && [ "${rb_count:-0}" -ge 2 ]; then
+        ok "按题批量重判已入队（count=$rb_count）$(printf '%s' "$rb" | pick detail)"
+    else
+        bad "按题批量重判失败：$rb"
+    fi
+    bq_pending=$(sql "select count(*) from submission where question_number='$BULK_NUM' and state in ('pending','judging')")
+    [ "${bq_pending:-0}" -ge 2 ] && ok "临时题有 $bq_pending 条排在队列里" \
+        || bad "临时题队列里只有 ${bq_pending:-0} 条"
+    for _ in $(seq 1 120); do
+        vb=$(sql "select group_concat(verdict order by id) from submission where id in ($id_b1,$id_b2) and state='done'")
+        [ "$vb" = "AC,AC" ] && break
+        sleep 0.5
+    done
+    [ "$vb" = "AC,AC" ] && ok "批量重判后两条 AC 重新判完（临时题队列已清空）" || bad "批量重判后结论不对：$vb"
+    # 清理临时题：目录 + 提交 + problem 行，再让 oj_server 重载
+    rm -rf "apps/oj_server/questions/$BULK_NUM"
+    sql "DELETE FROM submission WHERE question_number='$BULK_NUM'" >/dev/null 2>&1
+    sql "DELETE FROM problem WHERE number=$BULK_NUM" >/dev/null 2>&1
+    curl -s -o /dev/null -b "$COOKIE" -X POST "$OJ/admin/reload" -d ''
 else
-    bad "按题批量重判失败：$rb"
+    bad "批量重判临时题创建失败（HTTP $code）"
 fi
-q1_pending=$(sql "select count(*) from submission where question_number='1' and state in ('pending','judging')")
-[ "${q1_pending:-0}" -ge 2 ] && ok "第 1 题有 $q1_pending 条排在队列里" \
-    || bad "第 1 题队列里只有 ${q1_pending:-0} 条"
-for _ in $(seq 1 160); do
-    left=$(sql "select count(*) from submission where question_number='1' and state in ('pending','judging')")
-    [ "${left:-0}" = "0" ] && break
-    sleep 0.5
-done
-vb=$(sql "select group_concat(verdict order by id) from submission where id in ($id_b1,$id_b2) and state='done'")
-[ "$vb" = "AC,AC" ] && ok "批量重判后两条 AC 重新判完（整题队列已清空）" || bad "批量重判后结论不对：$vb"
 
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"

@@ -288,6 +288,16 @@ namespace ns_view
                 ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("submission_list");
                 sub->SetValue("id", std::to_string(r.id));
                 sub->SetValue("username", HtmlEscape(r.username));
+                // M4-1c：普通用户名可点进个人主页；已注销用户保持纯文本
+                if (!r.username.empty() && r.username != "已注销用户")
+                {
+                    sub->AddSectionDictionary("username_link")->SetValue(
+                        "username_url", HtmlEscape("/user/" + UrlEncode(r.username)));
+                }
+                else
+                {
+                    sub->AddSectionDictionary("no_username_link");
+                }
                 sub->SetValue("number", r.question_number);
                 // S11c：异步判题刚入队时库里没有 verdict，列表里显示"判题中"而不是空白
                 sub->SetValue("verdict", r.verdict.empty() ? std::string("判题中") : r.verdict);

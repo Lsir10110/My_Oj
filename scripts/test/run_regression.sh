@@ -6,7 +6,7 @@
 # 不必每次全量（约定见 docs/ROADMAP.md §0）。
 #
 # 把「同步/异步切换、log 邮件后端、日志落盘」固化成一条命令：
-#   sudo ./scripts/test/run_regression.sh                    # 全量（同步 judge + 异步 admin/forum/email/account）
+#   sudo ./scripts/test/run_regression.sh                    # 全量（同步 judge + 异步 admin/forum/profile/email/account）
 #   sudo ./scripts/test/run_regression.sh --with-offline     # 额外跑 judge --offline（判题机真下线）
 #   ./scripts/test/run_regression.sh --unit-only             # 只跑三个单测（不需要 root）
 #   ./scripts/test/run_regression.sh --no-restart --mode async
@@ -325,6 +325,7 @@ if [ "$NO_RESTART" = 1 ]; then
         run_phase async lsir bash "$ROOT/scripts/test/async_regression.sh"
         run_phase admin lsir bash "$ROOT/scripts/test/admin_regression.sh"
         run_phase forum lsir bash "$ROOT/scripts/test/forum_regression.sh"
+        run_phase profile lsir bash "$ROOT/scripts/test/profile_regression.sh"
         if [ "$LOG_BACKEND" = "log" ] || [ "${OJ_MAIL_BACKEND:-}" = "log" ]; then
             run_phase email lsir bash "$ROOT/scripts/test/email_regression.sh"
             run_phase account lsir bash "$ROOT/scripts/test/account_regression.sh"
@@ -455,12 +456,13 @@ stop_manual_oj
 pkill -f "fake_compile_server.py" 2>/dev/null || true
 restore_service_machine_conf
 
-# ---------- 异步相位：async + forum + email + account ----------
-info "阶段 E：异步模式（async / admin / forum / email / account）"
+# ---------- 异步相位：async + admin + forum + profile + email + account ----------
+info "阶段 E：异步模式（async / admin / forum / profile / email / account）"
 start_oj 1
 run_phase async lsir bash "$ROOT/scripts/test/async_regression.sh"
 run_phase admin lsir bash "$ROOT/scripts/test/admin_regression.sh"
 run_phase forum lsir bash "$ROOT/scripts/test/forum_regression.sh"
+run_phase profile lsir bash "$ROOT/scripts/test/profile_regression.sh"
 run_phase email lsir bash "$ROOT/scripts/test/email_regression.sh"
 run_phase account lsir bash "$ROOT/scripts/test/account_regression.sh"
 stop_manual_oj

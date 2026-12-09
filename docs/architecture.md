@@ -25,12 +25,13 @@
 | `model/oj_model.hpp` | 题库组装：元数据查库 + 正文读文件；启动时 `Reload()`，支持热加载 |
 | `model/submission_model.hpp` | 提交落库、列表/详情查询、异步队列（`ClaimPending` / `ResetStale`） |
 | `model/user_model.hpp` / `control/user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
+| `control/user_home_control.hpp` / `view/user_home_view.hpp` | 用户主页：统计/最近提交/365 天热力图数据编排与 SVG 渲染（公开页，Banned 返回 404） |
 | `model/email_model.hpp` / `infra/mail_sender.hpp` | 验证码令牌与发信 |
 | `infra/mail_queue.hpp` | 发信失败的后台重试队列 |
 | `model/admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |
 | `model/admin_log_model.hpp` / `control/admin_control.hpp` | 审计日志、管理端页面编排与权限判断 |
 | `control/oj_control.hpp` | 判题编排、判题机探活、负载均衡、异步 worker |
-| `view/oj_view.hpp` | ctemplate 渲染与 HTML 转义 |
+| `view/oj_view.hpp` | ctemplate 渲染与 HTML 转义；提交列表用户名输出个人主页链接 |
 | `view/forum_view.hpp` | 论坛页面、发帖表单与互动控件渲染 |
 | `view/markdown.hpp` | 题面 Markdown 渲染（header-only） |
 

@@ -101,7 +101,10 @@
                         {{#submission_list}}
                         <tr>
                             <td><a class="idlink" href="/submission/{{id}}">#{{id}}</a></td>
-                            <td>{{username}}</td>
+                            <td>
+                                {{#username_link}}<a class="link" href="{{username_url}}">{{username}}</a>{{/username_link}}
+                                {{#no_username_link}}{{username}}{{/no_username_link}}
+                            </td>
                             <td><a class="text-link" href="/question/{{number}}">#{{number}}</a></td>
                             <td><span class="pill {{verdict_class}}">{{verdict}}</span></td>
                             <td class="mono">{{limits}}</td>

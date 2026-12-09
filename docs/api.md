@@ -29,6 +29,7 @@
 | GET | `/question/{题号}` | 作答页（ACE 编辑器） |
 | GET | `/submissions?q=&star=&p=` | 提交记录，服务端分页 |
 | GET | `/submission/{id}` | 提交详情：代码、输出、耗时、内存、失败原因 |
+| GET | `/user/{username}` | 用户主页：做题数、已解决、通过率、最近提交、最近 365 天提交热力图；用户不存在或已封禁返回 404 |
 | GET | `/login.html` / `/register.html` | 登录 / 注册页 |
 | GET | `/reset.html` / `/account_password.html` | 找回密码 / 修改密码页 |
 | GET | `/logout` | 清 Cookie 并跳回首页 |
