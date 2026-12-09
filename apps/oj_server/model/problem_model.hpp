@@ -13,6 +13,7 @@
 #include <mysql/mysql.h>
 #include <algorithm>
 #include "../../../libs/common/Log.hpp"
+#include "../../../libs/common/DbWatchdog.hpp"
 #include "../../../libs/common/Util.hpp"
 #include "db_conf.hpp"
 
@@ -49,6 +50,15 @@ namespace ns_problem_model
             // 中文标题/难度要正确往返，连接字符集必须明确设成 utf8mb4
             mysql_set_character_set(&mysql_, "utf8mb4");
             LOG(INFO) << "连接MySQL成功(problem)\n";
+            // DB 自愈：注册本连接的存活探测，mysqld 重启后由 main 的看护线程重启进程
+            ns_db_guard::Registry::Add([this]() { return Ping(); });
+        }
+
+        // 供 DB 看护线程探测连接是否仍有效（mysql_ping 失效返回非 0，不自动重连）
+        bool Ping()
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            return mysql_ping(&mysql_) == 0;
         }
 
         ~ProblemModel()

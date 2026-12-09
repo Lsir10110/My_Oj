@@ -430,6 +430,10 @@ ExecStart=/path/to/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 - `/admin/metrics.json`：同一份数据的 JSON 版本，便于接监控；
 - `/admin/logs`：按动作、管理员、对象、日期筛选的操作审计。
 
+`oj_server` 内置数据库连接看护：每 5s 探测各 model 的 MySQL 长连接，mysqld 重启
+（例如系统自动升级）或连接超时断开后，会在数据库恢复可达时退出进程，由 systemd
+自动拉起并重建连接（约 5–15s），无需人工重启。
+
 ### 备份与恢复（M1-3）
 
 `backup.sh` 把 MySQL 逻辑导出、题库目录和判题机配置打成带 sha256 的归档，默认放在

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <mysql/mysql.h>
 #include "../../../libs/common/Log.hpp"
+#include "../../../libs/common/DbWatchdog.hpp"
 #include "db_conf.hpp"
 
 namespace ns_email_model
@@ -31,8 +32,17 @@ namespace ns_email_model
                 exit(1);
             }
             LOG(INFO) << "连接MySQL成功(email_token)\n";
+            // DB 自愈：注册本连接的存活探测，mysqld 重启后由 main 的看护线程重启进程
+            ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
         ~EmailTokenModel() { mysql_close(&mysql_); }
+
+        // 供 DB 看护线程探测连接是否仍有效（mysql_ping 失效返回非 0，不自动重连）
+        bool Ping()
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            return mysql_ping(&mysql_) == 0;
+        }
 
         bool Insert(uint64_t user_id, const std::string &email, const std::string &token_hash,
                     const std::string &purpose, long long ttl_sec, std::string *err)

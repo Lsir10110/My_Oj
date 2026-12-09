@@ -3,7 +3,10 @@
 #include <thread>
 #include <chrono>
 #include <signal.h>
+#include <mysql/mysql.h>
 #include <jsoncpp/json/json.h>
+#include "db_conf.hpp"
+#include "../../../libs/common/DbWatchdog.hpp"
 #include "routes/route_common.hpp"
 #include "routes/public_routes.hpp"
 #include "routes/user_routes.hpp"
@@ -28,6 +31,68 @@ void Recovery(int signal)
 
 // 用户系统全局对象（内部有互斥锁，多线程安全）
 UserControl user_ctrl;
+
+// ---------------------------------------------------------------------------
+// MySQL 连接自愈（2026-12-09）
+// 起因：unattended-upgrades 升级 mysql-server 会重启 mysqld；oj_server 各 model 的
+// 长连接随即失效（Lost connection ... during query），进程不会自己重连，导致题库/
+// 论坛/提交记录 500，直到人工重启。这里定期 mysql_ping 已注册的连接：发现断链后，
+// 等数据库恢复可达，主动退出，由 systemd（Restart=on-failure）拉起并重建全部连接。
+// ---------------------------------------------------------------------------
+
+// 用一条全新连接探测 MySQL 服务是否已恢复。不能只依赖它判断故障：mysqld 重启后
+// 新建连接是通的，失效的是进程里已有的旧连接（由 Registry 判定）。
+static bool DbServerReachable()
+{
+    MYSQL *conn = mysql_init(nullptr);
+    if (conn == nullptr)
+        return false;
+    unsigned int timeout_sec = 3;
+    mysql_options(conn, MYSQL_OPT_CONNECT_TIMEOUT, &timeout_sec);
+    const bool ok = mysql_real_connect(conn, ns_db::db_host.c_str(), ns_db::db_user.c_str(),
+                                       ns_db::db_passwd.c_str(), ns_db::db_name.c_str(),
+                                       ns_db::db_port, nullptr, 0) != nullptr;
+    mysql_close(conn);
+    return ok;
+}
+
+static void StartDbWatchdog()
+{
+    std::thread([]() {
+        // 等 main 完成全部 model 构造；本函数在控制对象构造完后调用，这里再稳一拍。
+        std::this_thread::sleep_for(std::chrono::seconds(5));
+        const size_t tracked = ns_db_guard::Registry::Count();
+        if (tracked == 0)
+        {
+            LOG(WARNING) << "MySQL 连接看护未找到可跟踪的连接，自愈未启用\n";
+            return;
+        }
+        LOG(INFO) << "MySQL 连接看护已启动，跟踪 " << tracked << " 条长连接\n";
+        bool broken = false;
+        while (true)
+        {
+            const int bad = ns_db_guard::Registry::CheckAll();
+            if (bad <= 0)
+            {
+                std::this_thread::sleep_for(std::chrono::seconds(5));
+                continue;
+            }
+            if (!broken)
+            {
+                broken = true;
+                LOG(WARNING) << "检测到 " << bad
+                             << " 条 MySQL 长连接失效（mysqld 重启或空闲超时），等待数据库恢复后重启进程\n";
+            }
+            if (DbServerReachable())
+            {
+                LOG(WARNING) << "MySQL 已恢复可达，退出进程重建连接（systemd 会自动拉起）\n";
+                ::exit(1);
+            }
+            std::this_thread::sleep_for(std::chrono::seconds(3));
+        }
+    })
+        .detach();
+}
 
 int main()
 {
@@ -91,6 +156,9 @@ int main()
             LOG(INFO) << "审计日志留存策略：保留 " << retain_days << " 天\n";
         }
     }
+
+    // MySQL 连接自愈看护：必须在所有 model 构造完成后启动（见 StartDbWatchdog 注释）。
+    StartDbWatchdog();
 
     // 静态资源（assets/static 下放 index.html / login.html / register.html）
     svr.set_base_dir("./assets/static");
