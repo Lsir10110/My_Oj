@@ -1,9 +1,9 @@
 #!/bin/bash
 # M4-4b 题目三态回归（自包含；只造两个临时账号与两份临时题单，结束时清理）
 #
-# 覆盖：匿名"—"、登录三态（通过/尝试中/未通过）、AC 优先、草稿/在途算"尝试中"、
-#       TESTQ 排除、账号隔离、题单完成度（只算 AC）、已下线条目、题库/题目页/题单页/首页接口、
-#       分页状态、无"未开始"文案。
+# 覆盖：匿名"—"、登录三态（通过/尝试中/未通过）、AC 优先、仅有草稿才"尝试中"、
+#       提交过（含在途）即"未通过"、草稿不覆盖已有提交结果、TESTQ 排除、账号隔离、
+#       题单完成度（只算 AC）、已下线条目、题库/题目页/题单页/首页接口、分页状态、无"未开始"文案。
 # 用法：bash scripts/test/problem_status_regression.sh
 # 前提：oj_server 在 $OJ_BASE（默认 http://127.0.0.1:8080），数据库连接见 db_env.sh。
 set -u
@@ -172,6 +172,17 @@ code=$(page "/question/$P3" "$J1" "$PAGE")
 sub "题目页徽标" "$(has 'st-trying' "$PAGE" && has '尝试中' "$PAGE" && echo yes || echo no)" "yes"
 finish
 
+# ---------- 8b) 已有非 AC 提交的题：草稿不改变"未通过" ----------
+code=$(curl -s -m 5 -b "$J1" -X POST -H 'Content-Type: application/json' \
+    -d '{"code":"int main(){return 0;}"}' -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P2")
+item "已判非 AC 的题有草稿仍显示未通过"
+sub "保存草稿" "$code" "200"
+code=$(page "/all_questions" "$J1" "$PAGE")
+sub "P2 状态" "$(row_status "$P2" "$PAGE")" "未通过"
+code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P2")
+sub "清理草稿" "$code" "200"
+finish
+
 # ---------- 9) 删除草稿 → 恢复未尝试 ----------
 code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P3")
 item "删草稿后无历史提交恢复为—"
@@ -180,11 +191,11 @@ code=$(page "/all_questions" "$J1" "$PAGE")
 sub "P3 状态" "$(row_status "$P3" "$PAGE")" "—"
 finish
 
-# ---------- 10) 在途提交 → 尝试中；判完 WA → 未通过 ----------
+# ---------- 10) 提交过（含在途）即未通过；判完 WA 仍为未通过 ----------
 add_pending "$U1_ID" "$P3"
-item "在途提交算尝试中，判完非 AC 转未通过"
+item "在途提交即未通过，判完非 AC 仍为未通过"
 code=$(page "/all_questions" "$J1" "$PAGE")
-sub "P3 状态（pending）" "$(row_status "$P3" "$PAGE")" "尝试中"
+sub "P3 状态（pending）" "$(row_status "$P3" "$PAGE")" "未通过"
 mysql_oj -N -B -e "UPDATE submission SET state='done',verdict='WA',status=1,judge_time=NOW(),finish_time=NOW() WHERE user_id=$U1_ID AND question_number='$P3'" 2>/dev/null
 code=$(page "/all_questions" "$J1" "$PAGE")
 sub "P3 状态（WA）" "$(row_status "$P3" "$PAGE")" "未通过"

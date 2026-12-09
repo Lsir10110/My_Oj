@@ -27,7 +27,7 @@
 | `model/user_model.hpp` / `control/user_control.hpp` | 用户、身份、注册登录、会话、改密、验证码 |
 | `control/user_home_control.hpp` / `view/user_home_view.hpp` | 用户主页：统计/最近提交/365 天热力图数据编排与 SVG 渲染（公开页，Banned 返回 404） |
 | `model/problem_set_model.hpp` / `control/problem_set_control.hpp` / `view/problem_set_view.hpp` | 题单：管理员维护的题目集合（公开/私有、条目排序）与每日一题；公开页含登录用户完成度 |
-| `model/problem_status_model.hpp` | 题目三态（M4-4b）只读查询：按用户批量聚合 `submission` 的 AC/在途/非 AC 与 `user_draft` 是否存在，统一计算 通过/尝试中/未通过；题单完成数只算 AC，`TESTQ` 一律排除 |
+| `model/problem_status_model.hpp` | 题目三态（M4-4b）只读查询：按用户批量聚合 `submission` 的 AC/提交数与 `user_draft` 是否存在，统一计算 通过/未通过/尝试中（仅有草稿才尝试中，提交过即通过/未通过）；题单完成数只算 AC，`TESTQ` 一律排除 |
 | `model/email_model.hpp` / `infra/mail_sender.hpp` | 验证码令牌与发信 |
 | `infra/mail_queue.hpp` | 发信失败的后台重试队列 |
 | `model/admin_model.hpp` | 题库一致性自检、用例管理、题目写盘事务 |

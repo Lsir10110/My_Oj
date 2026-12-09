@@ -3,8 +3,8 @@
 //
 // 三态统一在 C++ 里计算，前端只负责渲染，避免题库、题单、题目页、首页各自实现一套口径：
 //   - 通过（PASS）  ：该用户在这道题上有 state=done 且 verdict=AC 的提交；
-//   - 尝试中（TRYING）：没有 AC，但存在 pending/judging 的提交，或存在未提交的草稿；
-//   - 未通过（FAILED）：没有 AC、没有在途/草稿，但至少有一条已判完的非 AC 提交；
+//   - 未通过（FAILED）：没有 AC，但已有任意一条提交（含在途/未判完，提交即离开"尝试中"）；
+//   - 尝试中（TRYING）：没有 AC、没有任何提交，但存在未提交的草稿；
 //   - 未尝试（NONE） ：以上都不满足（页面按需求不展示"未开始"文案）。
 //
 // 完成度口径只认 AC（题单"已完成 X/Y"与答题页一致），TESTQ 为批量重判临时题，一律排除。
@@ -90,17 +90,16 @@ namespace ns_problem_status_model
             if (in.empty())
                 return true;
 
-            // ac：是否有 AC；pending：是否有未判完的提交；subs：总提交数
+            // ac：是否有 AC；subs：总提交数（含在途）——有提交即不再算"尝试中"
             std::string sql =
                 "SELECT question_number, "
                 "MAX(CASE WHEN state='done' AND verdict='AC' THEN 1 ELSE 0 END) AS ac, "
-                "SUM(CASE WHEN state<>'done' THEN 1 ELSE 0 END) AS pending, "
                 "COUNT(*) AS subs "
                 "FROM submission WHERE user_id=" + std::to_string(user_id) +
                 " AND question_number IN (" + in + ") AND question_number<>'TESTQ' "
                 "GROUP BY question_number";
-            std::map<std::string, int> ac, pending, subs;
-            if (!QueryAgg(sql, &ac, &pending, &subs))
+            std::map<std::string, int> ac, subs;
+            if (!QueryAgg(sql, &ac, &subs))
                 return false;
 
             std::string draft_sql =
@@ -114,7 +113,6 @@ namespace ns_problem_status_model
             {
                 const std::string &num = numbers[i];
                 const int a = ac.count(num) ? ac[num] : 0;
-                const int p = pending.count(num) ? pending[num] : 0;
                 const int n = subs.count(num) ? subs[num] : 0;
                 bool has_draft = false;
                 for (size_t j = 0; j < drafts.size(); j++)
@@ -124,10 +122,10 @@ namespace ns_problem_status_model
                 int status = kStatusNone;
                 if (a > 0)
                     status = kStatusPass;
-                else if (p > 0 || has_draft)
-                    status = kStatusTrying;
                 else if (n > 0)
                     status = kStatusFailed;
+                else if (has_draft)
+                    status = kStatusTrying;
                 if (status != kStatusNone)
                     (*out)[num] = status;
             }
@@ -210,9 +208,9 @@ namespace ns_problem_status_model
             return in;
         }
 
-        // 聚合结果：ac/pending/subs 三张表按题号并列写回
+        // 聚合结果：ac/subs 两张表按题号并列写回
         bool QueryAgg(const std::string &sql, std::map<std::string, int> *ac,
-                      std::map<std::string, int> *pending, std::map<std::string, int> *subs)
+                      std::map<std::string, int> *subs)
         {
             std::lock_guard<std::mutex> lock(mtx_);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -230,8 +228,7 @@ namespace ns_problem_status_model
                 if (num.empty())
                     continue;
                 (*ac)[num] = row[1] ? std::atoi(row[1]) : 0;
-                (*pending)[num] = row[2] ? std::atoi(row[2]) : 0;
-                (*subs)[num] = row[3] ? std::atoi(row[3]) : 0;
+                (*subs)[num] = row[2] ? std::atoi(row[2]) : 0;
             }
             mysql_free_result(res);
             return true;

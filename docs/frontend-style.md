@@ -110,7 +110,7 @@
 | 空状态 | `.empty` | `<strong>` 一句结论 + `<p>` 一句建议 + 可选清除按钮 |
 | 底栏 | `.board-foot` `.pager` `.reset` | 左侧统计，右侧翻页/重置 |
 | 状态胶囊 | `.pill` + `.easy/.medium/.hard/.good/.warn/.bad/.soft/.plain` + `.v-AC/.v-WA/...` | 结论色沿用判题枚举 |
-| 题目三态 | `.pill.st-pass` / `.st-trying` / `.st-failed` | 通过绿 / 尝试中黄 / 未通过红；只用文案"通过/尝试中/未通过"，未尝试显示"—"，不得写"未开始" |
+| 题目三态 | `.pill.st-pass` / `.st-trying` / `.st-failed` | 通过绿 / 尝试中黄 / 未通过红；仅有草稿且从未提交才是"尝试中"，提交过（含在途）即"通过/未通过"；未尝试显示"—"，不得写"未开始" |
 | 草稿状态 | `.draft-state` + `.ok/.saving/.error` | 作答页编辑器操作区右侧，只显示"保存中/已保存 HH:MM:SS/失败"，不阻塞编辑 |
 | 草稿选择条 | `.draft-choice` | 本地缓冲与服务端草稿冲突时出现，两个按钮：恢复本地内容 / 使用服务端草稿；默认 `hidden` |
 | 表单 | `.fields` `.field-row` `.hint` `.err` `.notice` | 出错时在按钮上方给 `.err`，不要用 `alert()` |

@@ -34,6 +34,8 @@
 | GET | `/api/recommend?count=3` | 首页练习推荐 JSON：每条含 `number/title/star/status/status_text/status_class`（匿名 status=0） |
 | GET | `/api/daily` | 每日一题 JSON：`{status:0,data:{number,title,star,done,status,status_text,status_class,logged_in}}`，按本地日期确定性选取 |
 | GET | `/api/problem_sets` | 首页题单入口 JSON：最新 6 个公开题单，每条含 `id/title/description/item_count/done_count/logged_in` |
+
+三态字段说明（`/api/recommend`、`/api/daily` 及页面状态胶囊共用）：`status` 取 `1` 通过（有 AC）、`3` 未通过（无 AC 但已有任意提交，含在途）、`2` 尝试中（无提交、仅有草稿）、`0` 无记录或匿名；匿名接口只返回 `0` 且 status 文案为"—"。
 | GET | `/user/{username}` | 用户主页：做题数、已解决、通过率、最近提交、最近 365 天提交热力图；用户不存在或已封禁返回 404 |
 | GET | `/login.html` / `/register.html` | 登录 / 注册页 |
 | GET | `/reset.html` / `/account_password.html` | 找回密码 / 修改密码页 |

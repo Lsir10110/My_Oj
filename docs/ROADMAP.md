@@ -49,7 +49,7 @@
 ## 2. 现状基线（更新 2026-12-09）
 
 - **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）、草稿自动保存（M4-4a）已在线。
-- **回归**：14 个脚本约 660 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、profile 14、problemlist 20、draft 15、problem_status 20、queue 8、seccomp 3、markdown 54；另 scale 12、judge --offline +80 仅在 `--with-offline` 时计入运行）。
+- **回归**：14 个脚本约 661 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、profile 14、problemlist 20、draft 15、problem_status 21、queue 8、seccomp 3、markdown 54；另 scale 12、judge --offline +80 仅在 `--with-offline` 时计入运行）。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -331,7 +331,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 
 **M4-4 实现记录（2026-12-09）**：方案见（未入库的）`docs/M4-4-draft-and-status-plan.md`。M4-4a 草稿自动保存：`c1385a8`（迁移 018 `user_draft`、`user_draft_model` / `draft_control` / `draft_routes`、`/api/draft/{题号}` GET/POST/DELETE、限频/配额/64KB、备份恢复与清理脚本纳入新表、`draft_regression.sh` 15 项并入 runner）、`d22185a`（作答页恢复决策、1.2s 服务端防抖 + 400ms 本地缓冲、失焦/隐藏/离开 sendBeacon、提交成功与恢复初始代码清除、README/api/architecture/frontend-style 文档）。全量 `--with-offline` EXIT=0、0 失败 0 跳过（13 相位；draft 15 项）。
 
-**M4-4b 实现记录（2026-12-09）**：`8e602f8` 题目三态统一标识。新增 `model/problem_status_model.hpp`（批量聚合 `submission` 的 AC/在途/非 AC 与 `user_draft` 是否存在的只读口径，`TESTQ` 一律排除）与查询接口 `BatchStatus`/`OneStatus`/`SolvedCounts`；`oj_control`（`/all_questions`、`/question/{n}`、`/api/recommend`）与 `problem_set_control`（题单列表/详情、`/api/daily`、`/api/problem_sets`）注入当前 uid；视图层新增 `st-pass/st-trying/st-failed` 胶囊与"—"匿名态，`problem_set_detail` 完成度只算 AC、离线条目显示"已下线"；首页每日一题/推荐/题单区块同步；新增 `problem_status_regression.sh`（20 项，自造账号与题单并自清理）接入 runner（14 相位），`problemlist_regression` 的旧"✓ 已通过"断言改为三态胶囊；README/api/architecture/frontend-style 同步。全量 `--with-offline` 两次执行，最终 EXIT=0、0 失败 0 跳过（14 相位约 660 项）。
+**M4-4b 实现记录（2026-12-09）**：`8e602f8` 题目三态统一标识。新增 `model/problem_status_model.hpp`（批量聚合 `submission` 的 AC/提交数与 `user_draft` 是否存在的只读口径，`TESTQ` 一律排除；口径修订：仅有草稿才"尝试中"，提交过（含在途）即"未通过"）与查询接口 `BatchStatus`/`OneStatus`/`SolvedCounts`；`oj_control`（`/all_questions`、`/question/{n}`、`/api/recommend`）与 `problem_set_control`（题单列表/详情、`/api/daily`、`/api/problem_sets`）注入当前 uid；视图层新增 `st-pass/st-trying/st-failed` 胶囊与"—"匿名态，`problem_set_detail` 完成度只算 AC、离线条目显示"已下线"；首页每日一题/推荐/题单区块同步；新增 `problem_status_regression.sh`（21 项，自造账号与题单并自清理）接入 runner（14 相位），`problemlist_regression` 的旧"✓ 已通过"断言改为三态胶囊；README/api/architecture/frontend-style 同步。全量 `--with-offline` 两次执行，最终 EXIT=0、0 失败 0 跳过（14 相位约 660 项）。2026-12-09 用户验收后修订口径：只要提交过（含在途/编译错误等）即"通过/未通过"，不再算"尝试中"；"尝试中"仅限从未提交但保存过草稿。`problem_status_regression.sh` 增至 21 项（新增"已判非 AC 的题有草稿仍未通过"），模型聚合 SQL 移除 pending 维度，README/api/architecture/frontend-style/ROADMAP 同步。
 
 **M4-2 实现记录（2026-12-09）**：`ebbe1dd`（M4-2a：`problem_set` / `problem_set_item` 迁移、model/control/view）、`daf044f`（M4-2b：管理端题单 CRUD 与条目排序、公开列表/详情与完成度、`/api/daily` 与 `/api/problem_sets`、首页入口、20 项回归脚本）。每日一题不落表：按本地日期 `days % 在架题数` 从 `status=0` 题号升序确定性选取，全站同一天同一题；完成标记为当前用户是否已 AC 该题。题单不增加全站导航项（避免 21 个模板 + 6 个静态页同步），入口在首页与提交记录用户主页。
 
@@ -352,7 +352,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | `profile_regression.sh` | 任意 | 用户主页统计、最近提交、365 天热力图、空态/404、隐私/XSS | 用户主页/提交展示 |
 | `problemlist_regression.sh` | 任意（复用 `admin01`/`regress01`） | 题单公开页/完成度、管理端 CRUD 与排序、私有可见性、每日一题确定性、首页入口、审计 | 题单/每日一题 |
 | `draft_regression.sh` | 任意（复用 `admin01`/`regress01`） | 未登录 401、保存/读取/覆盖、限频 429、双账号隔离、删除幂等、64KB/128KB 边界、200 份配额、封禁 403、no-store | 草稿/作答页 |
-| `problem_status_regression.sh` | 任意（脚本自造账号与临时题单） | 匿名"—"、通过/尝试中/未通过、AC 优先、草稿与在途、TESTQ 排除、账号隔离、题单完成度、已下线、分页 | 三态展示/题单完成度 |
+| `problem_status_regression.sh` | 任意（脚本自造账号与临时题单） | 匿名"—"、通过/尝试中/未通过、AC 优先、仅草稿算尝试中、提交过（含在途）即未通过、TESTQ 排除、账号隔离、题单完成度、已下线、分页 | 三态展示/题单完成度 |
 | `queue_model_test` | 编译 | 队列数据层 | 队列 |
 | `seccomp_test` | 编译 | 网络沙箱 | 沙箱 |
 | `markdown_test` | 编译 | Markdown 渲染/XSS | 题面/论坛渲染 |
@@ -446,4 +446,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-09 | M4-1c 用户主页收口（提交列表入口/文档/runner） | aacdb09 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/email 34/account 44） | 提交记录用户名可点入 `/user/{username}`（已注销保持纯文本）；`profile_regression` 14 项并入 runner（主流程 + `--no-restart`）；README/api/architecture/ROADMAP 同步；async 批量重判改用临时题并自清理（避免历史提交越滚越多拖慢回归）；文档计数 11 个脚本约 605 项 |
 | 2026-12-09 | M4-2 题单/每日一题（管理端 + 公开页 + 首页入口） | daf044f（a: ebbe1dd） | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/email 34/account 44，约 652 项/12 脚本文档计数） | 新增 `problem_set`/`problem_set_item`（迁移 016）；管理端 `/admin/problem_sets` 列表/新建/编辑/条目管理/删除并写审计；公开 `/problem_sets`、`/problem_set/{id}`（登录完成度 + 每题通过标记）；`/api/daily` 按本地日期确定性取在架题、`/api/problem_sets` 供首页；静态首页加每日一题卡片与题单区块；修复公开路由 lambda 按引用捕获局部 lambda 的段错误；新增 `problemlist_regression.sh`（20 项）并入 runner；README/api/architecture 同步 |
 | 2026-12-09 | M4-4a 草稿自动保存（后端 + 前端） | c1385a8 / d22185a | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（13 相位；judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/email 34/account 44，约 640 项） | 迁移 018 `user_draft`；`/api/draft/{题号}` GET/POST/DELETE（JWT 取 user_id、64KB、200 份、同题 1 次/秒、no-store）；作答页恢复决策 + 1.2s 防抖 + 400ms 本地缓冲 + sendBeacon 离场；提交成功/恢复初始代码清除；备份恢复与清理脚本纳入新表并演练 14 张表一致；README/api/architecture/frontend-style 同步 |
-| 2026-12-09 | M4-4b 题目三态标识（题库/题单/题目页/首页） | 8e602f8 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位；unit/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 20/email 34/account 44，约 660 项） | 新增 `problem_status_model.hpp` 统一口径（通过=AC；尝试中=草稿或在途；未通过=已判非 AC；无记录不展示"未开始"；TESTQ 排除）；五处页面/接口接入，匿名显示"—"；题单完成度只算 AC，离线条目"已下线"；`problem_status_regression.sh` 20 项并入 runner（主流程 + `--no-restart`）；README/api/architecture/frontend-style/ROADMAP 同步 |
+| 2026-12-09 | M4-4b 题目三态标识（题库/题单/题目页/首页） | 8e602f8 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位；unit/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 20/email 34/account 44，约 660 项） | 新增 `problem_status_model.hpp` 统一口径（通过=AC；尝试中=仅有草稿且从未提交；未通过=无 AC 但已有任意提交（含在途）；无记录不展示"未开始"；TESTQ 排除）；五处页面/接口接入，匿名显示"—"；题单完成度只算 AC，离线条目"已下线"；`problem_status_regression.sh` 20 项并入 runner（主流程 + `--no-restart`）；README/api/architecture/frontend-style/ROADMAP 同步 |
