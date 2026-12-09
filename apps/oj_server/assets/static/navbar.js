@@ -1,6 +1,6 @@
 // wwwroot/navbar.js
 // 全站导航栏登录态的辅助脚本（首屏渲染由 /navboot.js 完成，这里只做菜单和兜底）：
-//   普通模式（首页/题库页）：点击用户名 → 下方弹出下拉菜单（退出登录）
+//   普通模式（首页/题库页）：点击用户名 → 下方弹出下拉菜单（个人主页/改密/换绑/退出）
 //   安静模式（题目作答页）：仅显示用户名标识，不可点击、无下拉
 // 用法（放在 </body> 前，jQuery 之后）：
 //   <script>window.NAVBAR_QUIET = true;</script>   ← 仅题目作答页需要这一行
@@ -13,11 +13,20 @@
         'padding:6px;animation:umFade .18s ease-out;}' +
         '.user-menu .um-head{padding:8px 14px;border-bottom:1px solid #e5e7f0;margin-bottom:6px;' +
         'font-size:12px;color:#62667b;word-break:break-all;}' +
-        '.user-menu a{display:block;line-height:40px;padding:0 14px;border-radius:7px;' +
-        'color:#171a31!important;font-size:14px;font-weight:500;text-decoration:none;}' +
+        '.user-menu a{display:flex;align-items:center;gap:10px;height:40px;padding:0 14px;' +
+        'border-radius:7px;color:#171a31!important;font-size:14px;font-weight:500;' +
+        'text-decoration:none;}' +
         '.user-menu a:hover{background:#f0ecff;color:#5741bd!important;}' +
-        '.user-menu a.um-link::before{content:"🔒";margin-right:6px;font-size:12px;}' +
-        '.user-menu a.um-quit::before{content:"⏻";margin-right:8px;}' +
+        // 操作图标统一在 /icons/ 下（24×24 / stroke 1.5 / currentColor）：
+        // 用 CSS mask 把 SVG 当作形状、用 currentColor 填色，图标才会跟随文字变主色。
+        '.user-menu a::before{content:"";flex:0 0 16px;width:16px;height:16px;' +
+        'background-color:currentColor;' +
+        '-webkit-mask:var(--um-icon) center/contain no-repeat;' +
+        'mask:var(--um-icon) center/contain no-repeat;}' +
+        '.user-menu a.um-profile{--um-icon:url(/icons/profile.svg);}' +
+        '.user-menu a.um-password{--um-icon:url(/icons/change-password.svg);}' +
+        '.user-menu a.um-email{--um-icon:url(/icons/change-email.svg);}' +
+        '.user-menu a.um-quit{--um-icon:url(/icons/logout.svg);}' +
         '.verify-bar{position:fixed;right:18px;bottom:18px;z-index:1000;max-width:340px;' +
         'background:#fff;border:1px solid #e5e7f0;border-left:3px solid #b45309;border-radius:10px;' +
         'box-shadow:0 12px 30px rgba(23,26,49,.14);padding:12px 14px;font-size:13px;' +
@@ -59,8 +68,9 @@
         var r = $entry[0].getBoundingClientRect();
         menu = $('<div class="user-menu">' +
                  '<div class="um-head">当前用户：' + fullName + '</div>' +
-                 '<a class="um-link" href="/account_password.html">修改密码</a>' +
-                '<a class="um-link" href="/account_email.html">换绑邮箱</a>' +
+                 '<a class="um-profile" href="/user/' + encodeURIComponent(fullName) + '">个人主页</a>' +
+                 '<a class="um-password" href="/account_password.html">修改密码</a>' +
+                 '<a class="um-email" href="/account_email.html">换绑邮箱</a>' +
                  '<a class="um-quit" href="/logout">退出登录</a>' +
                  '</div>');
         $('body').append(menu);

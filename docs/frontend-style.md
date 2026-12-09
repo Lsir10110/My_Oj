@@ -28,6 +28,17 @@
 视觉基调：浅色、低饱和、留白充足；紫色只用于强调（主按钮、当前页、链接、徽标），
 大面积色块只出现在 hero 渐变（`#faf8ff → #eee8ff`）和代码块（深色 `#0f172a`）。
 
+### 图标规范（2026-12-09 起）
+
+操作类图标统一放在 `apps/oj_server/assets/static/icons/`，预览页 `/icons/index.html`。
+新图标必须沿用同一套参数，不再使用 emoji 或文字符号充当操作图标：
+
+- 画布：`width="24" height="24" viewBox="0 0 24 24"`，显示尺寸 16px（菜单/按钮）/ 24px（页面大图标）；
+- 线条：`fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"`；
+- 颜色不写死，靠 `currentColor` 继承；前端用 CSS `mask`（见 `navbar.js` 的 `.user-menu a::before`）
+  把 SVG 当形状、用 `background-color: currentColor` 填色，这样 hover/当前项变色时图标自动跟随；
+- 新增图标直接加文件到 `icons/` 并补进预览页，不需要改构建脚本。
+
 ---
 
 ## 2. 页面骨架
