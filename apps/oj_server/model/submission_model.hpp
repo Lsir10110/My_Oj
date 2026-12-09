@@ -55,6 +55,14 @@ namespace ns_submission_model
         uint64_t solved = 0;    // 已解决（done 且 AC 的去重题数）
         uint64_t attempted = 0; // 尝试过的题数（done 的去重题数）
         uint64_t ac = 0;        // AC 提交次数
+        int active_days = 0;    // 热力图窗口内有提交的天数（由 control 用按日数据算出）
+    };
+
+    // M4-1：热力图用的"某天提交数"（只返回窗口内有提交的日期，行数 ≤ 365）。
+    struct DailyCount
+    {
+        std::string date; // YYYY-MM-DD
+        int count = 0;
     };
 
     // M4-1：用户主页"最近提交"一行。
@@ -685,6 +693,39 @@ namespace ns_submission_model
                 r.memory_kb = row[6] ? std::atoi(row[6]) : 0;
                 r.create_time = row[7] ? row[7] : "";
                 out->push_back(r);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        // 热力图：窗口内按日聚合的提交数，只返回有提交的日期（行数 ≤ 365）。
+        // start_time 由 control 按本地时区生成，格式 "YYYY-MM-DD 00:00:00"。
+        bool ListDailyCounts(uint64_t user_id, const std::string &start_time,
+                             std::vector<DailyCount> *out)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql =
+                "SELECT DATE(create_time), COUNT(*) "
+                "FROM submission WHERE user_id=" + std::to_string(user_id) +
+                " AND question_number <> 'TESTQ' "
+                "AND create_time >= '" + Escape(start_time) + "' "
+                "GROUP BY DATE(create_time) ORDER BY DATE(create_time)";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "查询用户热力图失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            out->clear();
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                DailyCount d;
+                d.date = row[0] ? row[0] : "";
+                d.count = row[1] ? std::atoi(row[1]) : 0;
+                out->push_back(d);
             }
             mysql_free_result(res);
             return true;

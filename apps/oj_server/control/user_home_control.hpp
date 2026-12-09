@@ -38,7 +38,21 @@ namespace ns_user_home_control
                 LOG(ERROR) << "加载用户最近提交失败: " << username << "\n";
                 return false;
             }
-            return view_.UserHomeExpandHtml(user, stats, recent, html);
+
+            // 热力图：窗口为"含今天往前 365 天"，起点按本地时区算好后交给 SQL（不依赖 MySQL 时区）。
+            const std::vector<std::string> dates = ns_view::UserHomeView::WindowDates();
+            std::vector<ns_submission_model::DailyCount> daily;
+            if (!submission_model_.ListDailyCounts(user.id, dates.front() + " 00:00:00", &daily))
+            {
+                LOG(ERROR) << "加载用户热力图失败: " << username << "\n";
+                return false;
+            }
+            for (const auto &d : daily)
+            {
+                if (d.count > 0 && d.date >= dates.front() && d.date <= dates.back())
+                    ++stats.active_days;
+            }
+            return view_.UserHomeExpandHtml(user, stats, recent, daily, dates, html);
         }
 
     private:
