@@ -81,7 +81,7 @@
 
 1. **全站只有一条导航栏**。管理端不另做导航样式，也不在导航项里塞管理子菜单：
    管理分区用导航栏下方的一条 `.admin-tabs` 细栏（管理后台｜题目管理｜用户管理｜操作日志）。
-   作答页需要安静导航时只能写 `window.NAVBAR_QUIET = true`，不允许换一套样式。
+   用户名/「管理」入口在各页面行为一致（都可点开下拉菜单），不再有“安静模式”，也不允许换一套导航样式。
 2. 导航栏登录态区（`#login_entry` / `#admin_entry`）由**首屏脚本** `/navboot.js` 负责：
    登录成功时服务端下发 `oj_nav_user` / `oj_nav_admin` 两个提示 Cookie（非 HttpOnly，只用于渲染，
    不承载权限——`/admin/*` 仍每次现查库），`navboot.js` 在 HTML 解析阶段同步 `document.write` 出用户名和

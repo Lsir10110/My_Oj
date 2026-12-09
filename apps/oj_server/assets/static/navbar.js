@@ -1,9 +1,7 @@
 // wwwroot/navbar.js
 // 全站导航栏登录态的辅助脚本（首屏渲染由 /navboot.js 完成，这里只做菜单和兜底）：
 //   普通模式（首页/题库页）：点击用户名 → 下方弹出下拉菜单（个人主页/改密/换绑/退出）
-//   安静模式（题目作答页）：仅显示用户名标识，不可点击、无下拉
 // 用法（放在 </body> 前，jQuery 之后）：
-//   <script>window.NAVBAR_QUIET = true;</script>   ← 仅题目作答页需要这一行
 //   <script src="/navbar.js"></script>
 (function () {
     // 注入下拉菜单样式（避免改动各页面 CSS）
@@ -147,13 +145,6 @@
                         alert(msg);
                     });
                 });
-            }
-
-            if (window.NAVBAR_QUIET) {
-                // 作答页：纯标识，不可点击
-                $entry.css('cursor', 'default')
-                      .on('click', function (e) { e.preventDefault(); });
-                return;
             }
 
             // 普通页：点击弹出/收起下拉菜单
