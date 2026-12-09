@@ -11,17 +11,15 @@
         .statuscol { width: 96px; }
         .idcol { width: 92px; }
         .levelcol { width: 120px; }
-        .morecol { width: 50px; }
-        .tagcol { width: 220px; }
-        .tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+        .tagcol { width: 250px; }
+        .board td { height: auto; padding-top: 9px; padding-bottom: 9px; vertical-align: middle; }
+        .tags { display: flex; flex-wrap: wrap; gap: 6px 4px; align-items: center; }
         .qlink { font-weight: 650; }
         .qlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
-        .go { color: #8b8ea6; text-align: center; }
         .sort-control { display: inline-flex; align-items: center; gap: 8px; }
         @media (max-width: 640px) {
             .idcol { width: 56px; }
             .levelcol { width: 76px; }
-            .morecol, .go { display: none; }
             th, td { padding-inline: 6px; }
         }
     </style>
@@ -82,7 +80,7 @@
                 <div class="table-wrap" role="region" aria-label="题目列表" tabindex="0">
                     <table>
                         <colgroup>
-                            <col class="idcol"><col><col class="levelcol"><col class="tagcol"><col class="morecol">
+                            <col class="idcol"><col><col class="levelcol"><col class="tagcol">
                         </colgroup>
                         <thead>
                             <tr>
@@ -91,7 +89,6 @@
                                 <th scope="col">难度</th>
                                 <th scope="col">状态</th>
                                 <th scope="col">标签</th>
-                                <th scope="col" class="morecol"><span class="sr">操作</span></th>
                             </tr>
                         </thead>
                         <tbody id="rows">
@@ -108,7 +105,6 @@
                                 <td class="tags">
                                     {{#tags}}<span class="tag">{{name}}</span>{{/tags}}
                                 </td>
-                                <td class="go">→</td>
                             </tr>
                             {{/question_list}}
                         </tbody>
