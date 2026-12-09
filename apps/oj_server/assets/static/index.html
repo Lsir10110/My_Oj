@@ -1,271 +1,224 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-
+<html lang="zh-CN" data-theme="dark">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>首页 · OnlineJudge</title>
-    <style>
-        .hero { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); align-items: center; gap: 36px; min-height: 318px; padding: 38px 40px; }
-        .demo { width: min(100%, 360px); justify-self: end; margin: 0; }
-        .demo .demo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px; min-height: 44px; border-bottom: 1px solid #e9e2fb; background: #f8f5ff; color: #5141a1; font-size: 12.5px; font-weight: 680; }
-        .demo .snippet { margin: 0; padding: 15px 16px; color: #e2e8f0; font: 13px/1.7 var(--oj-mono); white-space: pre-wrap; }
-        .demo .snippet .comment { color: #94a3b8; }
-        .demo .io { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 12px 14px 14px; }
-        .demo .io div { padding: 7px 10px; border: 1px solid var(--oj-line); border-radius: 7px; }
-        .demo .io dt { color: var(--oj-muted); font-size: 11px; }
-        .demo .io dd { margin: 2px 0 0; font: 650 13px/1.4 var(--oj-mono); }
-        .content { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; gap: 20px; margin-top: 26px; }
-        .problems, .steps { list-style: none; margin: 0; padding: 0; }
-        .problems li + li, .steps li + li { border-top: 1px solid #edf0f6; }
-        .problem { display: grid; grid-template-columns: 40px minmax(0, 1fr) max-content max-content 16px; align-items: center; gap: 10px; min-height: 62px; padding: 8px 16px; }
-        .problem:hover { background: #faf9ff; }
-        .problem .qid { color: var(--oj-muted); font: 12px var(--oj-mono); }
-        .problem .qname { font-weight: 680; overflow-wrap: anywhere; }
-        .problem .arrow { color: #777994; }
-        .problem .pill { white-space: nowrap; }
-        .problem.skeleton .qname, .problem.skeleton .qid { color: #c9ccdb; }
-        .steps li { display: flex; align-items: center; gap: 11px; min-height: 62px; padding: 8px 14px; }
-        .steps .step-icon { display: grid; place-items: center; flex: none; width: 31px; height: 31px; border-radius: 8px; background: var(--oj-soft); color: var(--oj-accent); font: 700 12px var(--oj-mono); }
-        .steps strong { display: block; font-size: 13px; }
-        .steps p { margin: 1px 0 0; color: var(--oj-muted); font-size: 12px; }
-        .refresh { display: inline-flex; align-items: center; gap: 6px; }
-        @media (max-width: 900px) { .hero { grid-template-columns: 1fr; min-height: 0; } .demo { justify-self: stretch; max-width: 460px; } .content { grid-template-columns: 1fr; } }
-        .daily { margin-top: 18px; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
-        .daily-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-        .daily-head .eyebrow { margin: 0; }
-        .daily-done { font-size: 12.5px; color: #0f9d58; font-weight: 650; }
-        .daily-done.st-trying { color: #b8860b; }
-        .daily-done.st-failed { color: #c0392b; }
-        .daily-problem { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: #f7f7fc; color: inherit; }
-        .daily-problem:hover { background: #f0effb; }
-        .daily-problem .qname { flex: 1; font-weight: 650; }
-        .sets { display: flex; flex-direction: column; }
-        .set-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-bottom: 1px solid #ececf4; color: inherit; }
-        .set-row:last-child { border-bottom: 0; }
-        .set-row:hover { background: #f7f7fc; }
-        .set-row .set-main { flex: 1; min-width: 0; }
-        .set-row .set-title { font-weight: 650; }
-        .set-row .set-desc { margin: 2px 0 0; color: var(--oj-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .set-row .set-count { color: var(--oj-muted); font-size: 13px; white-space: nowrap; }
-        @media (max-width: 900px) { .hero { grid-template-columns: 1fr; min-height: 0; } .demo { justify-self: stretch; max-width: 460px; } .content { grid-template-columns: 1fr; } }
-    </style>
-    <link rel="stylesheet" href="/oj.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>OnlineJudge · 首页</title>
+    <!-- 首屏前恢复主题，避免暗色页面闪白 -->
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
 </head>
-
 <body>
-    <header class="top">
-        <div class="wrap topbar">
-            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
-            <nav class="nav" aria-label="主导航">
-                <a class="nav-btn" href="/">首页</a>
-                <a class="nav-btn" href="/all_questions">题库</a>
-                <a class="nav-btn" href="/forum">论坛</a>
-                <a class="nav-btn" href="/submissions">提交记录</a>
-            </nav>
-            <script src="/navboot.js"></script>
-        </div>
-    </header>
+<a class="skip" href="#main">跳到主要内容</a>
 
-    <main class="wrap">
-        <section class="hero">
-            <div>
-                <p class="eyebrow">ONLINE JUDGE / HOME</p>
-                <h1>从一道题开始<span>练习</span></h1>
-                <p class="intro">在题库里挑一道题，提交代码后由系统编译运行，再根据评测结果检查解法。</p>
-                <div class="actions">
-                    <a class="btn primary" href="/all_questions">进入题库 →</a>
-                    <a class="btn" href="#practice">查看练习推荐</a>
-                </div>
+<header class="topbar">
+    <div class="shell topbar-inner">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>OnlineJudge</a>
+        <nav class="mainnav" id="mainnav" aria-label="主导航">
+            <a href="/" data-nav="home" aria-current="page">首页</a>
+            <a href="/all_questions" data-nav="problems">题库</a>
+            <a href="/forum" data-nav="forum">论坛</a>
+            <a href="/submissions" data-nav="submissions">提交记录</a>
+        </nav>
+        <div class="topbar-right">
+            <button type="button" class="theme-toggle" id="theme-toggle" aria-label="切换到亮色主题" title="切换到亮色主题">
+                <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z"></path></svg>
+                <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"></path></svg>
+            </button>
+            <div class="nav-auth" id="nav-auth">
+                <a class="btn btn-sm btn-ghost" href="/login.html">登录</a>
+                <a class="btn btn-sm btn-primary" href="/register.html">注册</a>
             </div>
-            <figure class="demo card">
-                <div class="demo-head"><span>题目示例</span><span class="mono">#13 · A+B 问题</span></div>
-                <pre class="snippet"><code><span class="comment">// 读入两个整数，输出它们的和</span>
-int a, b;
-std::cin &gt;&gt; a &gt;&gt; b;
-std::cout &lt;&lt; a + b &lt;&lt; '\n';</code></pre>
-                <dl class="io">
-                    <div><dt>示例输入</dt><dd>2 3</dd></div>
-                    <div><dt>预期输出</dt><dd>5</dd></div>
-                </dl>
-            </figure>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="shell page">
+    <section class="hero" aria-label="站点介绍">
+        <div class="panel hero-main">
+            <span class="micro hero-kicker">Online Judge</span>
+            <h1 class="hero-title">写下代码，<em>让评测机说话</em>。</h1>
+            <p class="hero-lede">从基础语法到算法专题，按难度循序练习；提交后即时反馈，记录每一次进步。</p>
+            <div class="hero-actions">
+                <a class="btn btn-primary btn-lg" href="/all_questions">开始刷题</a>
+                <a class="btn btn-lg" href="/submissions">看看大家的提交</a>
+            </div>
+        </div>
+        <div class="panel panel--flat">
+            <div class="panel-hd"><span class="panel-title">判题说明</span></div>
+            <div class="board">
+                <div><span class="micro">判题语言</span><span class="stat-num">C++<small>11</small></span></div>
+                <div><span class="micro">判题机</span><span class="stat-num">3<small>台</small></span></div>
+                <div><span class="micro">反馈</span><span class="stat-num">即时</span></div>
+                <div><span class="micro">题面</span><span class="stat-num">Markdown</span></div>
+            </div>
+        </div>
+    </section>
+
+    <div class="home-grid">
+        <!-- 今日推荐 -->
+        <section class="panel" aria-labelledby="rec-title">
+            <div class="panel-hd">
+                <h2 class="panel-title" id="rec-title">今日推荐</h2>
+                <span class="spacer"></span>
+                <button type="button" class="btn btn-sm btn-ghost" id="rec-refresh">换一批</button>
+            </div>
+            <div class="panel-body--tight rec-list" id="rec-list" aria-live="polite">
+                <div class="empty">加载中…</div>
+            </div>
+            <div class="panel-ft">按难度随机抽取，覆盖不同专题。</div>
         </section>
 
-        <section class="daily card" id="daily" aria-label="每日一题">
-            <div class="daily-head">
-                <p class="eyebrow">DAILY / 每日一题</p>
-                <span class="daily-done" id="daily-done"></span>
+        <!-- 题单 -->
+        <section class="panel" aria-labelledby="sets-title">
+            <div class="panel-hd">
+                <h2 class="panel-title" id="sets-title">题单</h2>
+                <span class="spacer"></span>
+                <a class="btn btn-sm btn-ghost" href="/problem_sets">全部题单</a>
             </div>
-            <a class="daily-problem" id="daily-link" href="/all_questions">
-                <span class="qid" id="daily-id">#--</span>
-                <span class="qname" id="daily-title">今天的一题正在准备…</span>
-                <span class="pill plain" id="daily-star">—</span>
-                <span class="arrow">→</span>
-            </a>
+            <div class="mini-list" id="sets" aria-live="polite">
+                <div class="empty">加载中…</div>
+            </div>
         </section>
 
-        <div class="content">
-            <section id="practice">
-                <div class="section-head">
-                    <h2>练习推荐</h2>
-                    <button type="button" class="text-link refresh" id="refresh">换一批 ↻</button>
+        <!-- 热门标签 -->
+        <section class="panel" aria-labelledby="tags-title">
+            <div class="panel-hd">
+                <h2 class="panel-title" id="tags-title">热门标签</h2>
+            </div>
+            <div class="panel-body">
+                <div class="tagcloud" id="hot-tags" aria-live="polite">
+                    <span class="hint">加载中…</span>
                 </div>
-                <ul class="card problems" id="recommend">
-                    <li class="problem skeleton"><span class="qid">#--</span><span class="qname">正在挑选题目…</span><span class="pill plain">—</span><span class="arrow">→</span></li>
-                    <li class="problem skeleton"><span class="qid">#--</span><span class="qname">正在挑选题目…</span><span class="pill plain">—</span><span class="arrow">→</span></li>
-                    <li class="problem skeleton"><span class="qid">#--</span><span class="qname">正在挑选题目…</span><span class="pill plain">—</span><span class="arrow">→</span></li>
-                </ul>
-            </section>
+            </div>
+            <div class="panel-ft">点击标签，查看同专题的题目。</div>
+        </section>
 
-            <section id="sets-section">
-                <div class="section-head">
-                    <h2>题单</h2>
-                    <a class="text-link" href="/problem_sets">全部题单 →</a>
-                </div>
-                <ul class="card sets" id="sets">
-                    <li class="set-row"><span class="set-main"><span class="set-title">题单正在加载…</span></span></li>
-                </ul>
-            </section>
+        <!-- 每日一题 -->
+        <section class="panel" aria-labelledby="daily-title">
+            <div class="panel-hd">
+                <h2 class="panel-title" id="daily-title">每日一题</h2>
+                <span class="spacer"></span>
+                <span class="micro">每天 0 点更新</span>
+            </div>
+            <div class="panel-body" id="daily" aria-live="polite">
+                <div class="empty">加载中…</div>
+            </div>
+            <div class="panel-ft">按本地日期确定性挑选，人人相同。</div>
+        </section>
+    </div>
+</main>
 
-            <section>
-                <div class="section-head"><h2>练习流程</h2></div>
-                <ol class="card steps">
-                    <li><span class="step-icon">1</span><div><strong>阅读题目</strong><p>先看输入输出格式和样例。</p></div></li>
-                    <li><span class="step-icon">2</span><div><strong>提交代码</strong><p>提交解法，由系统运行测试用例。</p></div></li>
-                    <li><span class="step-icon">3</span><div><strong>查看结果</strong><p>根据评测反馈检查解法，必要时重新提交。</p></div></li>
-                </ol>
-            </section>
-        </div>
-    </main>
+<footer class="foot">
+    <div class="shell foot-inner">
+        <span>OnlineJudge · 在线评测</span>
+        <nav aria-label="页脚导航">
+            <a href="/all_questions">题库</a>
+            <a href="/problem_sets">题单</a>
+            <a href="/forum">论坛</a>
+            <a href="/submissions">提交记录</a>
+        </nav>
+        <span class="spacer"></span>
+        <span>C++11 · 服务端渲染</span>
+    </div>
+</footer>
 
-    <footer class="wrap foot">
-        <span>OnlineJudge · 在线评测平台</span>
-        <span>题目持续更新 · C++11</span>
-    </footer>
+<script src="/ui/nav-arena.js"></script>
+<script>
+(function () {
+    'use strict';
 
-    <script>
-        (function () {
-            var box = document.getElementById('recommend');
-            var btn = document.getElementById('refresh');
-            var levelClass = { '简单': 'easy', '中等': 'medium', '困难': 'hard' };
-            var timer = null;
+    var DIFF = { '简单': 'easy', '中等': 'medium', '困难': 'hard' };
 
-            function load() {
-                btn.disabled = true;
-                fetch('/api/recommend?count=3', { headers: { 'Accept': 'application/json' } })
-                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-                    .then(function (data) {
-                        if (!data || data.code !== 0 || !data.data || !data.data.length) throw new Error('empty');
-                        var html = '';
-                        data.data.forEach(function (p) {
-                            var cls = levelClass[p.star] || 'plain';
-                            var statusPill = '';
-                            if (p.status && p.status_text) {
-                                statusPill = '<span class="pill ' + escapeHtml(p.status_class) + '">' + escapeHtml(p.status_text) + '</span>';
-                            }
-                            html += '<li><a class="problem" href="/question/' + encodeURIComponent(p.number) + '">' +
-                                '<span class="qid">#' + String(p.number).padStart(2, '0') + '</span>' +
-                                '<span class="qname">' + escapeHtml(p.title) + '</span>' +
-                                '<span class="pill ' + cls + '">' + escapeHtml(p.star) + '</span>' +
-                                statusPill +
-                                '<span class="arrow">→</span></a></li>';
-                        });
-                        box.innerHTML = html;
-                    })
-                    .catch(function () {
-                        box.innerHTML = '<li class="problem"><span class="qid">#--</span>' +
-                            '<span class="qname">题目暂时取不到，请稍后刷新</span>' +
-                            '<span class="pill plain">—</span><span class="arrow">→</span></li>';
-                    })
-                    .then(function () { btn.disabled = false; });
-            }
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
 
-            // M4-2：每日一题 + 最新公开题单（匿名也能看）
-            function loadDaily() {
-                var link = document.getElementById('daily-link');
-                var idEl = document.getElementById('daily-id');
-                var titleEl = document.getElementById('daily-title');
-                var starEl = document.getElementById('daily-star');
-                var doneEl = document.getElementById('daily-done');
-                if (!link) return;
-                fetch('/api/daily', { headers: { 'Accept': 'application/json' } })
-                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-                    .then(function (data) {
-                        if (!data || data.status !== 0 || !data.data) throw new Error('empty');
-                        var d = data.data;
-                        link.href = '/question/' + encodeURIComponent(d.number);
-                        idEl.textContent = '#' + String(d.number).padStart(2, '0');
-                        titleEl.textContent = d.title || '每日一题';
-                        starEl.textContent = d.star || '—';
-                        starEl.className = 'pill ' + ({ '简单': 'easy', '中等': 'medium', '困难': 'hard' }[d.star] || 'plain');
-                        if (d.status_text && d.status) {
-                            doneEl.textContent = d.status_text;
-                            doneEl.className = 'daily-done ' + (d.status_class || '');
-                        } else {
-                            doneEl.textContent = '';
-                            doneEl.className = 'daily-done';
-                        }
-                    })
-                    .catch(function () {
-                        link.href = '/all_questions';
-                        idEl.textContent = '#--';
-                        titleEl.textContent = '每日一题暂时取不到，去题库看看';
-                        starEl.textContent = '—';
-                        starEl.className = 'pill plain';
-                    });
-            }
+    function diffPill(star) {
+        var cls = DIFF[star] || '';
+        return cls ? '<span class="pill ' + cls + '">' + esc(star) + '</span>' : '';
+    }
 
-            function loadSets() {
-                var box = document.getElementById('sets');
-                if (!box) return;
-                fetch('/api/problem_sets', { headers: { 'Accept': 'application/json' } })
-                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-                    .then(function (data) {
-                        if (!data || data.status !== 0 || !data.data) throw new Error('empty');
-                        if (!data.data.length) {
-                            box.innerHTML = '<li class="set-row"><span class="set-main"><span class="set-title">还没有公开题单</span>' +
-                                '<p class="set-desc">管理员整理好题单后会出现在这里。</p></span></li>';
-                            return;
-                        }
-                        var html = '';
-                        data.data.forEach(function (s) {
-                            var desc = s.description ? '<p class="set-desc">' + escapeHtml(s.description) + '</p>' : '';
-                            var progress = (s.logged_in)
-                                ? '已完成 ' + (s.done_count || 0) + ' / ' + (s.item_count || 0)
-                                : (s.item_count || 0) + ' 题';
-                            html += '<li><a class="set-row" href="/problem_set/' + encodeURIComponent(s.id) + '">' +
-                                '<span class="set-main"><span class="set-title">' + escapeHtml(s.title) + '</span>' + desc + '</span>' +
-                                '<span class="set-count">' + escapeHtml(progress) + '</span><span class="arrow">→</span></a></li>';
-                        });
-                        box.innerHTML = html;
-                    })
-                    .catch(function () {
-                        box.innerHTML = '<li class="set-row"><span class="set-main"><span class="set-title">题单暂时取不到</span>' +
-                            '<p class="set-desc">稍后再试，或去题库直接练习。</p></span></li>';
-                    });
-            }
+    function statusPill(item) {
+        if (!item || !item.status || !item.status_text)
+            return '';
+        return '<span class="pill ' + esc(item.status_class || '') + '">' + esc(item.status_text) + '</span>';
+    }
 
-            function escapeHtml(s) {
-                return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-                    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-                });
-            }
+    function getJSON(url) {
+        return fetch(url, { credentials: 'same-origin' }).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        });
+    }
 
-            btn.addEventListener('click', load);
-            // 每 20 秒换一批；切到后台标签页就停，回来再继续（省请求）
-            timer = setInterval(function () {
-                if (document.visibilityState === 'visible') load();
-            }, 20000);
-            document.addEventListener('visibilitychange', function () {
-                if (document.visibilityState === 'visible') load();
-            });
-            loadDaily();
-            loadSets();
-            load();
-        })();
-    </script>
-    <script src="/vendor/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
+    function empty(box, text) {
+        box.innerHTML = '<div class="empty">' + esc(text) + '</div>';
+    }
+
+    /* ---------- 今日推荐 ---------- */
+    var recList = document.getElementById('rec-list');
+
+    function loadRecommend() {
+        recList.innerHTML = '<div class="empty">加载中…</div>';
+        getJSON('/api/recommend?count=6').then(function (res) {
+            var data = (res && res.data) || [];
+            if (!data.length) { empty(recList, '暂无推荐题目'); return; }
+            recList.innerHTML = data.map(function (q) {
+                return '<a class="rec" href="/question/' + encodeURIComponent(q.number) + '">' +
+                    '<span class="rec-no">#' + esc(q.number) + '</span>' +
+                    '<span class="rec-title">' + esc(q.title) + '</span>' +
+                    '<span class="rec-meta">' + diffPill(q.star) + statusPill(q) + '</span>' +
+                    '</a>';
+            }).join('');
+        }).catch(function () { empty(recList, '推荐加载失败，请稍后重试'); });
+    }
+    document.getElementById('rec-refresh').addEventListener('click', loadRecommend);
+
+    /* ---------- 题单 ---------- */
+    var setsBox = document.getElementById('sets');
+    getJSON('/api/problem_sets').then(function (res) {
+        var data = (res && res.data) || [];
+        if (!data.length) { empty(setsBox, '还没有公开题单'); return; }
+        setsBox.innerHTML = data.map(function (s) {
+            var meta = s.item_count + ' 题';
+            if (s.logged_in) meta += ' · 已完成 ' + (s.done_count || 0) + '/' + s.item_count;
+            return '<a class="mini-item" href="/problem_set/' + encodeURIComponent(s.id) + '">' +
+                '<span class="t">' + esc(s.title) + '</span>' +
+                '<span class="n">' + esc(meta) + '</span>' +
+                '<span class="go">去做题 →</span>' +
+                '</a>';
+        }).join('');
+    }).catch(function () { empty(setsBox, '题单加载失败，请稍后重试'); });
+
+    /* ---------- 热门标签 ---------- */
+    var tagBox = document.getElementById('hot-tags');
+    getJSON('/api/hot-tags?limit=18').then(function (res) {
+        var data = (res && res.data) || [];
+        if (!data.length) { tagBox.innerHTML = '<span class="hint">暂无标签</span>'; return; }
+        tagBox.innerHTML = data.map(function (t) {
+            return '<a class="tag" href="/all_questions?tag=' + encodeURIComponent(t.name) + '">' +
+                esc(t.name) + ' <span class="tag-num">' + esc(t.count) + '</span></a>';
+        }).join('');
+    }).catch(function () { tagBox.innerHTML = '<span class="hint">标签加载失败</span>'; });
+
+    /* ---------- 每日一题 ---------- */
+    var dailyBox = document.getElementById('daily');
+    getJSON('/api/daily').then(function (res) {
+        var q = (res && res.data) || null;
+        if (!q || !q.number) { empty(dailyBox, '今日暂未安排题目'); return; }
+        dailyBox.innerHTML =
+            '<span class="daily-no">#' + esc(q.number) + '</span>' +
+            '<div class="daily-title"><a href="/question/' + encodeURIComponent(q.number) + '" id="daily-link">' + esc(q.title) + '</a></div>' +
+            '<div class="daily-meta">' + diffPill(q.star) + statusPill(q) +
+            '<a class="btn btn-primary btn-sm" href="/question/' + encodeURIComponent(q.number) + '">' +
+            (q.done ? '再提交一次' : '去做这道题') + '</a></div>';
+    }).catch(function () { empty(dailyBox, '每日一题加载失败，请稍后重试'); });
+
+    loadRecommend();
+})();
+</script>
 </body>
-
 </html>
