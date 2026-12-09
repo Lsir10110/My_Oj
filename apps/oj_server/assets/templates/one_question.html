@@ -89,9 +89,15 @@
                     <div class="editor-actions">
                         <button class="btn primary" type="button" id="submit_btn">提交代码</button>
                         <button class="btn" type="button" id="reset_btn">恢复初始代码</button>
+                        <span class="draft-state" id="draft_state" aria-live="polite"></span>
                     </div>
                 </div>
-                <p class="editor-note">提交前请确认代码可以独立编译；评测结果会显示在下方，也可以在提交记录里回看。</p>
+                <p class="editor-note" id="draft_hint">提交前请确认代码可以独立编译；评测结果会显示在下方，也可以在提交记录里回看。</p>
+                <div class="draft-choice" id="draft_choice" hidden>
+                    <span>检测到本地有未同步的编辑：</span>
+                    <button class="btn" type="button" id="draft_use_local">恢复本地内容</button>
+                    <button class="btn" type="button" id="draft_use_server">使用服务端草稿</button>
+                </div>
                 <div class="result" id="result" role="status" aria-live="polite"></div>
             </section>
         </div>
@@ -182,8 +188,231 @@
             if (fallback) fallback.value = v;
         }
 
+        // ==================== 草稿自动保存（M4-4a） ====================
+        // 服务端草稿是权威数据；localStorage 只是同浏览器的未同步兜底。
+        // 恢复决策完成前 draft.ready=false，自动保存不启动，避免用初始代码覆盖草稿。
+        var DRAFT_KEY_PREFIX = 'oj_draft_v1:';
+        var draft = {
+            num: '', uid: null, logged: false, ready: false, lastSaved: '',
+            saveTimer: null, localTimer: null, saving: false
+        };
+
+        function draftStatus(text, cls) {
+            var el = document.getElementById('draft_state');
+            if (!el) return;
+            el.textContent = text || '';
+            el.className = 'draft-state' + (cls ? ' ' + cls : '');
+        }
+        function draftHint(text) { $('#draft_hint').text(text); }
+        function draftLocalKey() { return DRAFT_KEY_PREFIX + draft.uid + ':' + draft.num; }
+
+        function readLocalDraft() {
+            try {
+                var raw = localStorage.getItem(draftLocalKey());
+                if (!raw) return null;
+                var o = JSON.parse(raw);
+                if (!o || typeof o.code !== 'string' || typeof o.ts !== 'number') return null;
+                return o;
+            } catch (e) { return null; }
+        }
+        function writeLocalDraft() {
+            if (!draft.logged || !draft.uid) return;
+            try {
+                localStorage.setItem(draftLocalKey(), JSON.stringify({ code: getCode(), ts: Date.now() }));
+            } catch (e) { /* 隐私模式/配额满：本地兜底失败不影响服务端保存 */ }
+        }
+        function clearLocalDraft() {
+            try { localStorage.removeItem(draftLocalKey()); } catch (e) {}
+        }
+        function scheduleLocalDraft() {
+            clearTimeout(draft.localTimer);
+            draft.localTimer = setTimeout(writeLocalDraft, 400);
+        }
+        function scheduleServerSave(delay) {
+            clearTimeout(draft.saveTimer);
+            draft.saveTimer = setTimeout(flushServerDraft, typeof delay === 'number' ? delay : 1200);
+        }
+        function flushServerDraft() {
+            clearTimeout(draft.saveTimer);
+            if (!draft.ready || !draft.logged || draft.saving) return;
+            var code = getCode();
+            if (code === draft.lastSaved) return;
+            draft.saving = true;
+            draftStatus('保存中…', 'saving');
+            $.ajax({
+                method: 'POST',
+                url: '/api/draft/' + draft.num,
+                dataType: 'json',
+                contentType: 'application/json;charset=utf-8',
+                data: JSON.stringify({ code: code }),
+                success: function (res) {
+                    draft.saving = false;
+                    if (res && res.code === 0) {
+                        draft.lastSaved = code;
+                        var at = (res.data && res.data.saved_at) ? res.data.saved_at : '';
+                        draftStatus('已保存' + (at ? ' ' + at.slice(11, 19) : ''), 'ok');
+                        writeLocalDraft();
+                        if (getCode() !== code) scheduleServerSave(500); // 保存过程中继续写
+                    } else {
+                        draftStatus('保存失败，稍后重试', 'error');
+                        scheduleServerSave(3000);
+                    }
+                },
+                error: function (xhr) {
+                    draft.saving = false;
+                    if (xhr.status === 401) {
+                        draft.logged = false;
+                        draft.ready = false;
+                        draftHint('登录已失效：草稿自动保存已暂停，请重新登录');
+                        draftStatus('');
+                        return;
+                    }
+                    if (xhr.status === 429) {
+                        draftStatus('保存太频繁，稍后自动重试', 'saving');
+                        scheduleServerSave(1500);
+                        return;
+                    }
+                    draftStatus('保存失败，稍后重试', 'error');
+                    scheduleServerSave(3000);
+                }
+            });
+        }
+        function flushDraftOnHide() {
+            writeLocalDraft();
+            var code = getCode();
+            if (!draft.logged || !draft.ready || code === draft.lastSaved) return;
+            var url = '/api/draft/' + draft.num;
+            var body = JSON.stringify({ code: code });
+            try {
+                if (navigator.sendBeacon) {
+                    var blob = new Blob([body], { type: 'application/json' });
+                    if (navigator.sendBeacon(url, blob)) { draft.lastSaved = code; return; }
+                }
+            } catch (e) { /* 降级 fetch keepalive */ }
+            try {
+                fetch(url, {
+                    method: 'POST', keepalive: true, credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json;charset=utf-8' }, body: body
+                });
+                draft.lastSaved = code;
+            } catch (e) {}
+        }
+        function deleteServerDraft() {
+            $.ajax({ method: 'DELETE', url: '/api/draft/' + draft.num });
+        }
+        function clearDraftAfterSubmit() {
+            clearLocalDraft();
+            if (draft.logged) deleteServerDraft();
+            draft.lastSaved = '';
+        }
+        function applyDraft(code, msg) {
+            setCode(code || '');
+            draft.lastSaved = getCode();
+            draftStatus(msg || '已恢复草稿', 'ok');
+        }
+        function showDraftChoice(local, server) {
+            var box = document.getElementById('draft_choice');
+            if (!box) return;
+            box.hidden = false;
+            document.getElementById('draft_use_local').onclick = function () {
+                box.hidden = true;
+                setCode(local.code);
+                // 本地版本视为未同步：下一次自动保存会把本地内容推到服务端
+                draft.lastSaved = (server && server.exists) ? server.code : '';
+                draft.ready = true;
+                draftStatus('已恢复本地版本，正在同步…', 'saving');
+                scheduleServerSave(300);
+            };
+            document.getElementById('draft_use_server').onclick = function () {
+                box.hidden = true;
+                applyDraft(server.code, '已恢复服务端草稿');
+                draft.ready = true;
+            };
+        }
+        function markDraftReady() {
+            draft.ready = true;
+            if (editor) {
+                editor.session.on('change', onCodeChange);
+            } else if (fallback) {
+                fallback.addEventListener('input', onCodeChange);
+            }
+        }
+        function onCodeChange() {
+            if (!draft.ready || !draft.logged) return;
+            scheduleLocalDraft();
+            if (getCode() !== draft.lastSaved) scheduleServerSave();
+        }
+        function setupDraft() {
+            draft.num = $('#number').text().replace(/[^0-9]/g, '') || '';
+            if (!draft.num) return;
+            draftStatus('登录后自动保存草稿');
+            $.get('/me').done(function (me) {
+                if (!me || me.code !== 0 || !me.data) {
+                    draftHint('登录后自动保存草稿（当前内容不会上传）');
+                    draftStatus('未登录：草稿不会保存');
+                    return;
+                }
+                draft.logged = true;
+                draft.uid = me.data.id;
+                loadServerDraft();
+            }).fail(function () {
+                draftHint('登录后自动保存草稿（当前内容不会上传）');
+                draftStatus('未登录：草稿不会保存');
+            });
+        }
+        function loadServerDraft() {
+            var local = readLocalDraft();
+            $.ajax({ method: 'GET', url: '/api/draft/' + draft.num, dataType: 'json' })
+                .done(function (res) {
+                    if (!res || res.code !== 0) {
+                        draftStatus('草稿加载失败，本次修改不会自动保存', 'error');
+                        return;
+                    }
+                    var server = res.data || {};
+                    if (server.exists) {
+                        var serverTs = 0;
+                        try { serverTs = Date.parse(server.updated_at || '') || 0; } catch (e) {}
+                        if (local && local.code !== server.code && local.ts > serverTs + 2000) {
+                            showDraftChoice(local, server);
+                            draftHint('检测到本地有较新的未同步编辑，请选择恢复哪一份。');
+                            return;
+                        }
+                        applyDraft(server.code,
+                            '已恢复 ' + (server.updated_at ? server.updated_at.slice(11, 19) : '上次') + ' 保存的草稿');
+                        draftHint('自动保存已开启：停止输入约 1 秒后保存；提交成功后草稿会清除。');
+                        markDraftReady();
+                    } else if (local && local.code && local.code !== INIT_CODE &&
+                               local.ts > Date.now() - 7 * 24 * 3600 * 1000) {
+                        applyDraft(local.code, '已恢复本地未同步的草稿');
+                        draftHint('自动保存已开启：本地内容将同步到服务端。');
+                        markDraftReady();
+                        scheduleServerSave(300);
+                    } else {
+                        draftHint('自动保存已开启：停止输入约 1 秒后保存；提交成功后草稿会清除。');
+                        markDraftReady();
+                    }
+                })
+                .fail(function (xhr) {
+                    if (xhr.status === 401) {
+                        draft.logged = false;
+                        draftHint('登录已失效：草稿自动保存已暂停，请重新登录');
+                        draftStatus('');
+                    } else {
+                        draftStatus('草稿加载失败，本次修改不会自动保存', 'error');
+                    }
+                });
+        }
+
         function resetCode() {
+            clearTimeout(draft.saveTimer);
+            clearTimeout(draft.localTimer);
+            var changed = getCode() !== INIT_CODE || (draft.logged && draft.ready && draft.lastSaved !== INIT_CODE);
+            if (changed && !window.confirm('恢复初始代码会清除本题已保存的草稿，确定继续？')) return;
             setCode(INIT_CODE);
+            clearLocalDraft();
+            if (draft.logged) deleteServerDraft();
+            draft.lastSaved = getCode();
+            draftStatus('已恢复初始代码', 'ok');
             if (editor) editor.focus(); else if (fallback) fallback.focus();
         }
 
@@ -208,6 +437,8 @@
                 contentType: 'application/json;charset=utf-8',
                 data: JSON.stringify({ 'code': code, 'input': '' }),
                 success: function (data) {
+                    // 提交已受理：草稿与本地缓冲都清除（无论最终 AC/WA）
+                    clearDraftAfterSubmit();
                     // S11c：异步判题时后端只回 PENDING + submission_id，结果要自己轮询
                     if (data.verdict === 'PENDING' && data.submission_id) {
                         showPending(data.submission_id);
@@ -289,8 +520,15 @@
 
         // 事件绑定放在最后：脚本本身先跑起来，按钮不依赖内联 onclick，也不会被某个函数未定义拖死
         setupEditor();
+        setupDraft();
         document.getElementById('submit_btn').addEventListener('click', submit);
         document.getElementById('reset_btn').addEventListener('click', resetCode);
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'hidden') flushDraftOnHide();
+        });
+        window.addEventListener('pagehide', flushDraftOnHide);
+        window.addEventListener('blur', function () { flushServerDraft(); });
+        
     </script>
 </body>
 

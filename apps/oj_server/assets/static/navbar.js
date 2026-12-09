@@ -53,6 +53,20 @@
         setNavCookie('oj_nav_admin', '', 0);
     }
 
+    // M4-4a：退出登录/登录态失效时清掉本浏览器的草稿兜底副本。
+    // 服务端草稿是权威数据，退出登录不删除，下次登录仍可恢复；这里只清本地未同步副本，
+    // 避免同浏览器换账号时把上一个账号的代码带到新账号里。
+    function clearDraftLocalBuffers() {
+        try {
+            var keys = [];
+            for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf('oj_draft_v1:') === 0) keys.push(k);
+            }
+            for (var j = 0; j < keys.length; j++) localStorage.removeItem(keys[j]);
+        } catch (e) { /* 隐私模式 / localStorage 不可用：忽略 */ }
+    }
+
     function closeMenu() {
         if (menu) {
             menu.remove();
@@ -72,6 +86,7 @@
                  '<a class="um-quit" href="/logout">退出登录</a>' +
                  '</div>');
         $('body').append(menu);
+        menu.find('a.um-quit').on('click', clearDraftLocalBuffers);
         // 菜单贴在按钮正下方、右对齐（导航栏是 fixed 的，按钮位置固定，这样算一次即可）
         menu.css({
             top: r.bottom + 8,
@@ -104,9 +119,10 @@
         markCurrent();
         $.get('/me').done(function (data) {
             if (data.code !== 0) {
-                // Cookie 里的登录态已失效（过期/被踢/注销）：清掉导航提示 Cookie，
+                // Cookie 里的登录态已失效（过期/被踢/注销）：清掉导航提示 Cookie 与本地草稿兜底，
                 // 下一页会回到"登录"按钮。本页不重绘，避免打扰。
                 clearNavHints();
+                clearDraftLocalBuffers();
                 return;
             }
             var fullName = data.data.username;

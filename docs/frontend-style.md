@@ -110,6 +110,8 @@
 | 空状态 | `.empty` | `<strong>` 一句结论 + `<p>` 一句建议 + 可选清除按钮 |
 | 底栏 | `.board-foot` `.pager` `.reset` | 左侧统计，右侧翻页/重置 |
 | 状态胶囊 | `.pill` + `.easy/.medium/.hard/.good/.warn/.bad/.soft/.plain` + `.v-AC/.v-WA/...` | 结论色沿用判题枚举 |
+| 草稿状态 | `.draft-state` + `.ok/.saving/.error` | 作答页编辑器操作区右侧，只显示"保存中/已保存 HH:MM:SS/失败"，不阻塞编辑 |
+| 草稿选择条 | `.draft-choice` | 本地缓冲与服务端草稿冲突时出现，两个按钮：恢复本地内容 / 使用服务端草稿；默认 `hidden` |
 | 表单 | `.fields` `.field-row` `.hint` `.err` `.notice` | 出错时在按钮上方给 `.err`，不要用 `alert()` |
 | 元信息 | `.meta` + `<dl><dt><dd>` | 详情页摘要区 |
 | 代码/输出 | `.code` `.stdout` `.stderr` `.lang` | 代码块深色、输出浅色，最大高度内滚动 |
@@ -117,6 +119,13 @@
 | 管理分区 | `.admin-tabs` `.admin-tabs-inner` | 管理端专属细栏，当前项 `.current` |
 | 管理概览 | `.page-head` `.metrics` `.metric` `.columns` `.panel-head` `.list` `.entry` `.activity` | 后台首页与列表页 |
 | 登录/注册 | `.auth` `.auth-body` `.scene` `.steps-list` | 左表单右场景说明 |
+
+### 草稿交互（M4-4a）
+
+- 登录用户在作答页输入即自动保存，状态文字只做提示，**不弹窗、不阻塞**；
+- 恢复完成前禁止自动保存，避免初始代码覆盖草稿；恢复后标记为 clean，刷新不应重复弹冲突条；
+- 未登录不写服务端草稿，也不读写 `localStorage`，页面明确提示"登录后自动保存草稿"；
+- 提交受理成功、点击"恢复初始代码"（需确认）后删除草稿；退出登录清理本浏览器兜底副本。
 
 ### 状态与语义映射（判题结果）
 
@@ -203,4 +212,4 @@
 3. 有加载态/空态/错误态；
 4. 用户可控内容在 C++ 侧转义；
 5. 管理页面路由第一行就做 `CheckAdmin()` 守卫，401/403 分开返回；
-6. 更新 `DEVLOG.md`，跑 `scripts/test/admin_regression.sh` 与 `scripts/test/async_regression.sh`。
+6. 更新 README / 测试说明 / `docs/ROADMAP.md` 进度记录，跑针对性回归与全量回归。
