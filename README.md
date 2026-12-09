@@ -153,9 +153,14 @@ sudo mysql < db/migrations/001_create_l_oj.sql
 for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-5]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
+
+# 题库元数据：#14–#140 由题库生成器落库（127 道 ACM 题；全新库必须导入）
+mysql -uoj -poj123456 -D l_oj < scripts/tools/gen_bank/problems.sql
 ```
 
 > `db/migrations/007` 是历史时区数据的修正脚本、`008` 是初始标签种子，全新库执行不影响结果。
+> `scripts/tools/gen_bank/problems.sql` 可重复执行（按题号 `ON DUPLICATE KEY UPDATE` 幂等），题面与用例
+> 文件已在仓库 `apps/oj_server/questions/`，导入后启动 `oj_server` 会自动加载。
 > 连接参数由环境变量 `OJ_DB_*` 提供（默认 `127.0.0.1 / oj / oj123456 / l_oj`），生产写入
 > `/etc/my-oj/db.env`，见「配置 / 4. 数据库凭据」。
 
