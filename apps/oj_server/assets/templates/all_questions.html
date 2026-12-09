@@ -13,9 +13,9 @@
         .levelcol { width: 120px; }
         .tagcol { width: 250px; }
         .board td { height: auto; padding-top: 10px; padding-bottom: 10px; vertical-align: middle; }
-        .board tbody tr { border-bottom: 1px solid #edf0f6; }
-        .board tbody tr:last-child { border-bottom: 0; }
-        .tags { display: flex; flex-wrap: wrap; gap: 6px 5px; align-items: center; }
+        /* 行分隔线统一由 oj.css 的 td border-bottom 提供，这里不能再给 tr 加边框，否则每行会出现两条线 */
+        .tagcell { padding-top: 8px; padding-bottom: 8px; }
+        .tags { display: flex; flex-wrap: wrap; gap: 6px 5px; align-items: center; min-height: 22px; }
         .qlink { font-weight: 650; }
         .qlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
         .sort-control { display: inline-flex; align-items: center; gap: 8px; }
@@ -104,8 +104,8 @@
                                     {{#status_none}}<span class="pill plain">—</span>{{/status_none}}
                                     {{#status_anon}}<span class="pill plain" title="登录后查看做题状态">—</span>{{/status_anon}}
                                 </td>
-                                <td class="tags">
-                                    {{#tags}}<span class="tag">{{name}}</span>{{/tags}}
+                                <td class="tagcell">
+                                    <div class="tags">{{#tags}}<span class="tag">{{name}}</span>{{/tags}}</div>
                                 </td>
                             </tr>
                             {{/question_list}}
