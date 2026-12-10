@@ -297,7 +297,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "submissions.html";
             ctemplate::TemplateDictionary root("submissions");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("keyword", HtmlEscape(keyword));
             root.SetValue("verdict_value", HtmlEscape(verdict_filter));
             root.SetValue("total", std::to_string(total));
@@ -917,7 +917,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "submission.html";
             ctemplate::TemplateDictionary root("submission");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("id", std::to_string(s.id));
             root.SetValue("username", HtmlEscape(s.username));
             root.SetValue("number", s.question_number);
@@ -972,7 +972,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "one_question.html";
             ctemplate::TemplateDictionary root("one_question");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("number", q.number);
             root.SetValue("title", q.title);
             root.SetValue("star", q.star);

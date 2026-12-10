@@ -1,156 +1,164 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>提交 #{{id}} · OnlineJudge</title>
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
     <style>
-        .hero { min-height: 170px; }
-        .heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-        .hero .limits { margin-left: auto; color: var(--oj-muted); font: 12.5px var(--oj-mono); white-space: nowrap; }
-        .judging-banner { margin: 0 0 16px; padding: 11px 14px; border: 1px solid #ded5fa; border-radius: 9px; background: #fbf9ff; color: #5141a1; font-size: 13px; }
-        .summary h2 { margin: 0; padding: 16px 18px 4px; font-size: 15px; }
-        .review { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 16px; margin-top: 16px; align-items: start; }
-        .source-card .code { border-radius: 0 0 13px 13px; }
-        .outputs { display: grid; gap: 16px; }
-        .output pre { border-radius: 0 0 13px 13px; }
-        .output .hint { margin: 0; padding: 16px 18px; }
+        .review { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 16px; align-items: start; }
+        .codeblock pre, .output pre { max-height: 520px; }
+        .output pre { max-height: 240px; }
         @media (max-width: 980px) { .review { grid-template-columns: 1fr; } }
     </style>
-    <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body data-judge-state="{{judge_state}}">
-    {{NAV}}
+<a class="skip" href="#main">跳到主要内容</a>
+{{NAV}}
 
-    <main class="wrap">
-        <a class="back" href="/submissions">← 返回提交记录</a>
+<main id="main" class="shell page">
+    <div class="page-head">
+        <div>
+            <p class="micro">SUBMISSION</p>
+            <h1 class="page-title">提交 #{{id}}</h1>
+            <p class="page-sub">代码、运行输出与评测摘要。</p>
+        </div>
+        <span class="spacer"></span>
+        <div style="display:flex;align-items:center;gap:10px">
+            <span class="pill {{verdict_class}}">{{verdict}}</span>
+            <a class="btn btn-sm" href="/submissions">← 返回记录</a>
+        </div>
+    </div>
 
-        {{#judging_banner}}
-        <p class="judging-banner">这条提交还在判题队列里，页面会自动刷新显示结果。</p>
-        {{/judging_banner}}
+    {{#judging_banner}}
+    <p class="alert alert--info" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="judging-banner">这条提交还在判题队列里，页面会自动刷新显示结果。</span>
+    </p>
+    {{/judging_banner}}
 
-        <section class="hero">
-            <div>
-                <p class="eyebrow">ONLINE JUDGE / SUBMISSION</p>
-                <div class="heading">
-                    <h1>提交 #{{id}}</h1>
-                    <span class="pill {{verdict_class}}">{{verdict}}</span>
-                </div>
-                <p class="desc">代码、运行输出与评测摘要。</p>
-            </div>
-            <span class="limits">{{time}}</span>
-        </section>
-
-        <section class="card summary">
-            <h2>提交摘要</h2>
-            <dl class="meta">
-                <div><dt>用户</dt><dd>{{username}}</dd></div>
-                <div><dt>题目</dt><dd><a class="text-link" href="/question/{{number}}">#{{number}}</a></dd></div>
-                <div><dt>状态码</dt><dd class="mono">{{status}}</dd></div>
-                <div><dt>时间 / 内存限制</dt><dd class="mono">{{limits}}</dd></div>
-                <div><dt>运行耗时 / 峰值内存</dt><dd class="mono">{{runtime}}</dd></div>
-                <div><dt>提交时间</dt><dd class="mono">{{time}}</dd></div>
+    <section class="panel">
+        <div class="panel-hd"><h2 class="panel-title">提交摘要</h2></div>
+        <div class="panel-body">
+            <dl class="kv">
+                <div><dt class="label">用户</dt><dd>{{username}}</dd></div>
+                <div><dt class="label">题目</dt><dd><a href="/question/{{number}}">#{{number}}</a></dd></div>
+                <div><dt class="label">状态码</dt><dd>{{status}}</dd></div>
+                <div><dt class="label">时间 / 内存限制</dt><dd>{{limits}}</dd></div>
+                <div><dt class="label">运行耗时 / 峰值内存</dt><dd>{{runtime}}</dd></div>
+                <div><dt class="label">提交时间</dt><dd>{{time}}</dd></div>
             </dl>
-        </section>
+        </div>
+    </section>
 
-        {{#admin_actions}}
-        <section class="card summary" style="margin-top:16px">
-            <h2>管理员操作</h2>
-            <p class="hint" style="padding:0 18px">题目用例更新或判题机修复后，可把这条提交重新排队判一次；原结论会写入操作日志。</p>
-            <div style="padding:8px 18px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
-                <button class="btn" type="button" id="rejudge-one">重判这条提交</button>
-                <span id="rejudge-msg" class="hint"></span>
-            </div>
-            <script>
-                (function () {
-                    var btn = document.getElementById('rejudge-one');
-                    if (!btn) return;
-                    var msg = document.getElementById('rejudge-msg');
-                    btn.addEventListener('click', function () {
-                        if (!confirm('把这条提交重新排队判一次？')) return;
-                        btn.disabled = true;
-                        msg.textContent = '提交中…';
-                        fetch('/admin/rejudge/submission/{{id}}', {method: 'POST'})
-                            .then(function (r) { return r.json(); })
-                            .then(function (d) {
-                                msg.textContent = d.status === 0 ? '已入队，页面即将刷新' : (d.reason || '重判失败');
-                                if (d.status === 0) setTimeout(function () { location.reload(); }, 800);
-                                else btn.disabled = false;
-                            })
-                            .catch(function () { msg.textContent = '网络错误'; btn.disabled = false; });
-                    });
-                })();
-            </script>
-        </section>
-        {{/admin_actions}}
-
-        {{#has_reason}}
-        <p class="notice">{{reason}}</p>
-        {{/has_reason}}
-
-        <div class="review">
-            <section class="card source-card">
-                <div class="card-head">
-                    <h2>提交的代码</h2>
-                    <span class="lang">C++</span>
-                </div>
-                <pre class="code"><code>{{code}}</code></pre>
-            </section>
-
-            <div class="outputs">
-                <section class="card output">
-                    <div class="card-head"><h2>运行输出</h2></div>
-                    {{#stdout_block}}
-                    <pre class="stdout">{{stdout}}</pre>
-                    {{#has_truncated}}
-                    <p class="hint">输出过长，这里只保留了开头部分（判题机单次回传上限 1 MB，落库再截到 16 KB）。</p>
-                    {{/has_truncated}}
-                    {{/stdout_block}}
-                    {{#no_stdout}}
-                    <p class="hint">{{hint}}</p>
-                    {{/no_stdout}}
-                </section>
-
-                <section class="card output">
-                    <div class="card-head"><h2>错误输出</h2></div>
-                    {{#stderr_block}}
-                    <pre class="stderr">{{stderr}}</pre>
-                    {{/stderr_block}}
-                    {{#no_stderr}}
-                    <p class="hint">{{hint}}</p>
-                    {{/no_stderr}}
-                </section>
+    {{#admin_actions}}
+    <section class="panel" style="margin-top:16px">
+        <div class="panel-hd"><h2 class="panel-title">管理员操作</h2></div>
+        <div class="panel-body">
+            <p class="hint">题目用例更新或判题机修复后，可把这条提交重新排队判一次；原结论会写入操作日志。</p>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <button class="btn btn-primary" type="button" id="rejudge-one">重判这条提交</button>
+                <span id="rejudge-msg" class="hint" role="status" aria-live="polite"></span>
             </div>
         </div>
-    </main>
+    </section>
+    {{/admin_actions}}
 
-    <footer class="wrap foot">
+    {{#has_reason}}
+    <p class="alert alert--wa" style="margin-top:16px">
+        <span class="alert-msg">{{reason}}</span>
+    </p>
+    {{/has_reason}}
+
+    <div class="review" style="margin-top:16px">
+        <section class="panel" aria-labelledby="src-title">
+            <div class="panel-hd">
+                <h2 class="panel-title" id="src-title">提交的代码</h2>
+                <span class="spacer"></span>
+                <span class="badge badge--mode">C++</span>
+            </div>
+            <div class="codeblock"><pre class="code"><code>{{code}}</code></pre></div>
+        </section>
+
+        <div style="display:grid;gap:16px">
+            <section class="panel output">
+                <div class="panel-hd"><h2 class="panel-title">运行输出</h2></div>
+                {{#stdout_block}}
+                <div class="codeblock"><pre class="stdout">{{stdout}}</pre></div>
+                {{#has_truncated}}
+                <p class="hint" style="padding:0 14px 12px">输出过长，这里只保留了开头部分（判题机单次回传上限 1 MB，落库再截到 16 KB）。</p>
+                {{/has_truncated}}
+                {{/stdout_block}}
+                {{#no_stdout}}
+                <div class="empty">{{hint}}</div>
+                {{/no_stdout}}
+            </section>
+
+            <section class="panel output">
+                <div class="panel-hd"><h2 class="panel-title">错误输出</h2></div>
+                {{#stderr_block}}
+                <div class="codeblock"><pre class="stderr">{{stderr}}</pre></div>
+                {{/stderr_block}}
+                {{#no_stderr}}
+                <div class="empty">{{hint}}</div>
+                {{/no_stderr}}
+            </section>
+        </div>
+    </div>
+</main>
+
+<footer class="foot">
+    <div class="shell foot-inner">
         <span>OnlineJudge · 提交详情</span>
+        <span class="spacer"></span>
         <span>C++11 · GNU G++</span>
-    </footer>
+    </div>
+</footer>
 
-    <script src="/vendor/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
-    <script>
-        // 判题中：每 2 秒问一次状态，判完就整页刷新（结论、耗时、内存、输出、配色都要变）
-        (function () {
-            if (document.body.dataset.judgeState !== '1') return;
-            var timer = setInterval(function () {
-                if (document.visibilityState !== 'visible') return;
-                fetch('/submission/{{id}}/status', { headers: { 'Accept': 'application/json' } })
-                    .then(function (r) { return r.json(); })
-                    .then(function (d) {
-                        if (d && d.state === 'done') {
-                            clearInterval(timer);
-                            location.reload();
-                        }
-                    })
-                    .catch(function () { /* 网络抖动就等下一轮 */ });
-            }, 2000);
-        })();
-    </script>
+<script src="/ui/nav-arena.js"></script>
+<script>
+    // 判题中：每 2 秒问一次状态，判完就整页刷新（结论、耗时、内存、输出、配色都要变）
+    (function () {
+        if (document.body.dataset.judgeState !== '1') return;
+        var timer = setInterval(function () {
+            if (document.visibilityState !== 'visible') return;
+            fetch('/submission/{{id}}/status', { headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (d && d.state === 'done') {
+                        clearInterval(timer);
+                        location.reload();
+                    }
+                })
+                .catch(function () { /* 网络抖动就等下一轮 */ });
+        }, 2000);
+    })();
+</script>
+
+{{#admin_actions}}
+<script>
+    (function () {
+        var btn = document.getElementById('rejudge-one');
+        if (!btn) return;
+        var msg = document.getElementById('rejudge-msg');
+        btn.addEventListener('click', function () {
+            if (!confirm('把这条提交重新排队判一次？')) return;
+            btn.disabled = true;
+            msg.textContent = '提交中…';
+            fetch('/admin/rejudge/submission/{{id}}', { method: 'POST' })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    msg.textContent = d.status === 0 ? '已入队，页面即将刷新' : (d.reason || '重判失败');
+                    if (d.status === 0) setTimeout(function () { location.reload(); }, 800);
+                    else btn.disabled = false;
+                })
+                .catch(function () { msg.textContent = '网络错误'; btn.disabled = false; });
+        });
+    })();
+</script>
+{{/admin_actions}}
 </body>
 
 </html>
