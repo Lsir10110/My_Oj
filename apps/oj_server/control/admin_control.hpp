@@ -506,7 +506,10 @@ namespace ns_admin_control
             const std::string raw = metrics_json_ ? metrics_json_() : std::string();
             MetricsData d;
             if (!ParseMetricsJson(raw, &d))
+            {
+                LOG(WARNING) << "指标采样：无法解析实时指标 JSON，本轮跳过\n";
                 return false;
+            }
 
             ns_metric_model::MetricSample s;
             s.pending = d.pending;

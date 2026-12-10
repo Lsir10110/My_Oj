@@ -1,5 +1,6 @@
 #include "../../../libs/vendor/httplib.h"
 #include <iostream>
+#include <cstdlib>
 #include <thread>
 #include <chrono>
 #include <signal.h>
@@ -174,11 +175,21 @@ int main()
     // 首次延迟 5 秒，等判题机探活/连接就绪；采样/清理失败只记日志，不影响判题。
     {
         const char *interval_env = getenv("OJ_METRIC_SAMPLE_INTERVAL_SEC");
-        int interval = (interval_env != nullptr && interval_env[0] != '\0')
-                           ? std::atoi(interval_env)
-                           : 60;
-        if (interval < 0)
-            interval = 60;
+        int interval = 60;
+        if (interval_env != nullptr && interval_env[0] != '\0')
+        {
+            char *end = nullptr;
+            long n = std::strtol(interval_env, &end, 10);
+            if (end == nullptr || *end != '\0' || n < 0 || n > 86400)
+            {
+                LOG(WARNING) << "环境变量 OJ_METRIC_SAMPLE_INTERVAL_SEC=" << interval_env
+                             << " 无效，使用默认 60 秒\n";
+            }
+            else
+            {
+                interval = static_cast<int>(n);
+            }
+        }
         if (interval > 0)
         {
             if (interval < 10)
