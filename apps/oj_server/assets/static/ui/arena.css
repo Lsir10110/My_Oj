@@ -816,6 +816,7 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
   text-align: center;
 }
 .pg-go {
+  flex: 0 0 auto;
   height: 30px;
   padding: 0 11px;
   border: 1px solid var(--accent);
@@ -825,6 +826,7 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
   font: inherit;
   font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 .pg-go:hover { background: var(--accent-hi); }
