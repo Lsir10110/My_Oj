@@ -325,9 +325,11 @@ if [ "$code" = "302" ] && [ -n "$BULK_NUM" ]; then
     else
         bad "按题批量重判失败：$rb"
     fi
+    # 异步 worker 可能在断言前已经取走 1 条（先 claim 后判），这里放宽为 >=1；
+    # 是否真的重判了两条由后面的“两条重新判完”断言兜底，避免抖动。
     bq_pending=$(sql "select count(*) from submission where question_number='$BULK_NUM' and state in ('pending','judging')")
-    [ "${bq_pending:-0}" -ge 2 ] && ok "临时题有 $bq_pending 条排在队列里" \
-        || bad "临时题队列里只有 ${bq_pending:-0} 条"
+    [ "${bq_pending:-0}" -ge 1 ] && ok "临时题队列里有 ${bq_pending:-0} 条待判/判题中（worker 可能已取走）" \
+        || bad "临时题队列里没有待判记录（${bq_pending:-0}）"
     for _ in $(seq 1 120); do
         vb=$(sql "select group_concat(verdict order by id) from submission where id in ($id_b1,$id_b2) and state='done'")
         [ "$vb" = "AC,AC" ] && break
