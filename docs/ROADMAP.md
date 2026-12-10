@@ -49,12 +49,12 @@
 ## 2. 现状基线（更新 2026-12-09）
 
 - **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）、草稿自动保存（M4-4a）已在线。
-- **回归**：14 个脚本约 753 项（unit 65 = queue 8 + seccomp 3 + markdown 54；judge 80、scale 12、judge_offline 80、offline 12、async 35、admin 167、forum 154、profile 14、problemlist 20、draft 15、problem_status 21、email 34、account 44）。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；旧文档把 unit 记作 62（漏 seccomp 3），2026-12-10 起按 753 口径记录。
+- **回归**：14 个脚本约 771 项（unit 80 = queue 8 + seccomp 3 + markdown 54 + metric_alert 15；judge 80、scale 12、judge_offline 80、offline 12、async 35、admin 170、forum 154、profile 14、problemlist 20、draft 15、problem_status 21、email 34、account 44）。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；2026-12-10 起按 753 口径记录，M2-1 增加 metric_alert 15 项与 admin 3 项后为 771。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
   - P0：无 HTTPS/TLS、Cookie 无 `Secure`、无 CSRF token（M1-1 待域名，上线前实施）；数据库备份已完成（M1-3）；邮件失败可见性已补（M1-6）；提交频控按 D4 暂缓。
-  - P1：重判已完成（M3-1）；单语言（M3-2 未排期）；指标不落库、无历史曲线/告警（M2-1 未启动）；异步队列单 worker（现状，量小可接受）。
+  - P1：重判已完成（M3-1）；单语言（M3-2 未排期）；指标已落库并有趋势/最小告警（M2-1 完成）；异步队列单 worker（现状，量小可接受）。
   - 安全治理：数据库口令硬编码、service 未加固、判题机监听 `0.0.0.0`（M1-5a/M1-5b 已解决：`OJ_DB_*` 外置、单元加固、判题机默认回环）。
   - 数据：测试账号/提交/帖已清理（M1-4）；2026-12-08 起回归数据默认保留以加速回归，上线前用 `scripts/tools/cleanup_test_data.sh` 清理。
   - 工程：仓库曾跟踪编译产物与第三方 zip（M0-2 已处理）；无 CI；回归脚本依赖 `backend=log` + `/tmp/oj.log`，与 systemd 运行方式不一致（M0-4 已用 runner 统一解决）。
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
-当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M2、M4-3 未启动。UI/UX 改版 P0–P4 已完成（2026-12-10，全站换 arena 壳，管理后台以 `.admin-page` 兼容层迁移），P5 文档/前端收尾已完成（2026-12-10，旧壳删除、页脚片段统一）；下一步：M2-2/M2-1 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
+当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M2-2/M2-3、M4-3 未启动；M2-1 指标采样与最小告警已完成（2026-12-10）。UI/UX 改版 P0–P4 已完成（2026-12-10，全站换 arena 壳，管理后台以 `.admin-page` 兼容层迁移），P5 文档/前端收尾已完成（2026-12-10，旧壳删除、页脚片段统一）；下一步：M2-2/M2-3 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -264,11 +264,18 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 #### M2-1 指标采样落库 + 最小告警
 
 - **目标**：有历史曲线，异常能主动发现（至少邮件/日志告警）。
-- **改动**：`db/migrations/019_create_metrics.sql`（如 `metric_sample`）；后台定时采样（如 60s）：队列长度、判题机在线数、近 1 小时平均/最大耗时、提交失败率；`/admin/metrics` 增加趋势（表格或内联 SVG 即可）；阈值配置化，触发写审计/发邮件（复用 mail queue）。
+- **改动**：`db/migrations/019_create_metrics.sql`（如 `metric_sample`）；后台定时采样（如 60s）：队列长度、判题机在线数、近 1 小时平均/最大耗时、提交失败率；`/admin/metrics` 增加趋势（表格或内联 SVG 即可）；阈值配置化，触发写审计/发邮件（告警邮件同步发送，避免 mail queue 按收件人去重顶掉验证码）。
 - **边界**：不引入 Prometheus/Grafana；采样表按天/周清理；采样失败不影响主流程。
 - **提交拆分**：M2-1a 表+采样+清理（≤400 行）；M2-1b 页面趋势+告警（≤400 行）。
 - **回归**：metrics 回归更新；模拟判题机离线/队列堆积触发告警；采样任务不阻塞请求。
 - **验收**：24 小时数据连续；告警可查；重启后采样恢复。
+
+**实现记录（2026-12-10，`26928d2`）**：
+
+- **M2-1a**：新增 `db/migrations/019_create_metrics.sql`（`metric_sample`，带 `(sample_time,id)` 索引）；`model/metric_model.hpp` 负责采样插入/最近 N 条/按天清理；`app/main.cc` 在 `StartDbWatchdog()` 后起独立线程，启动 5 秒后首采、默认 60 秒一条、每 6 小时清理，`OJ_METRIC_SAMPLE_INTERVAL_SEC=0` 关闭；采样/清理失败只记日志。
+- **M2-1b**：`submission_model.hpp` 增加 `FailureStats()`（近 1 小时 `SE/已判完` 口径）；`infra/metric_alert.hpp` 纯函数判断堆积/离线/SE 率，同一次故障只报一次；`admin_control.hpp` 采样、阈值配置、写 `admin_log(action=metric_alert)`、同步告警邮件；`oj_view.hpp`/`admin_metrics.html` 增加 SE 失败卡、内联 SVG 趋势、告警列表；`metrics.json` 增加 `failed/fail_pct/machines_online/machines_total`。
+- **验证**：迁移 019 已应用；clean build 通过；unit 80（新增 `metric_alert_test` 15 项）全绿；admin 170 全绿；async 35 全绿；`metric_sample` 按 60 秒连续落库（重启后从 5 秒后恢复）；临时在 `service_machine.conf` 加一台离线机，采样线程成功写 `metric_alert` 审计并在 `/admin/metrics` 显示，随后恢复 conf、清理告警与异常样本，3 台判题机均在线。
+- **未覆盖**：24 小时连续数据需长期观察；全量 managed 回归需 root，本机未跑；告警邮件未做真实 SMTP/收件实测（未配置 `OJ_METRIC_ALERT_EMAILS`），只验证到告警审计与页面链路。
 
 #### M2-2 日志与审计运维
 
@@ -466,4 +473,5 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-10 | P2 认证/账号页 + 用户主页换新壳 | bfb548d | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（约 750 项；profile 14/14，email 34、account 44 接口行为不变） | 登录/注册/重置/改密/换绑静态页改 arena 壳（保留表单 id/接口/校验/冷却/next 安全）；`user_home.html` 换 profile-head+统计卡+热力图图例+`.tbl`，导航改 `ArenaNavHtml()`；arena.css 补 toast/role-badge；README 迁移清单更新 |
 | 2026-12-10 | P3 论坛 + 题单公开页换新壳 | 65d8a61 | 针对性回归 `forum_regression` 154/154、`problemlist_regression` 20/20；全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项） | 9 个模板统一 arena 壳；`forum_view`/`problem_set_view` 导航改 `ArenaNavHtml()`；arena.css 补论坛/题单组件；保留 post-row/post-title/pager/写回复/已采纳/举报、登录完成度/1 / 2/st-pass/>通过</已下线 等契约；README/ROADMAP 同步；管理后台留 P4（先 HTML 演示）；同日 `4b7f418` async 回归去抖动（批量重判队列断言允许 worker 已取走） |
 | 2026-12-10 | P4 管理后台换新壳（arena 兼容层 + 双主题） | f32b9aa | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位 750 项旧口径：unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44）；13 个管理端模板对应页面 curl 200、无旧资源引用 | 13 个 admin 模板换 arena 壳（首屏主题恢复/shell/page/admin-page/sticky 管理导航/统一页脚），移除 oj.css+jQuery+navbar.js；`arena.css` 增约 340 行 `.admin-page` 兼容层映射旧类名，`.board`/`.entry` 不污染公开页；`oj_view` 10 处 NAV 改 `ArenaNavHtml()`，修正重复 `current`；旧壳文件保留未删；P0–P4 收口 |
+| 2026-12-10 | M2-1 指标采样落库 + 最小告警 | 26928d2 | unit 80（新增 metric_alert 15）、admin 170（新增趋势/失败率/采样 3 项）、async 35 全绿；迁移 019 应用；临时离线机触发 `metric_alert` 审计并页面显示，随后恢复 | `metric_sample` 表 + 后台 60s 采样/6h 清理；`/admin/metrics` SE 失败卡/内联 SVG 趋势/告警区；阈值化 `metric_alert` 审计 + 同步告警邮件；`metrics.json` 新字段；README/api/architecture 同步 |
 | 2026-12-10 | P5 文档/前端收尾（审计 0.1–0.4 + 第 1/2 步） | 7d02081 | clean build；unit 65、admin 167、forum 154、profile 14、problemlist 20、draft 15、problem_status 21 全绿；13 个管理页 curl 200；备份 MANIFEST 16 张表含题单两表；全量 `--no-restart` 的 email/account 因 systemd 服务非 log 后端失败（环境限制，非 UI 回归） | README 迁移 002–018/Boost/目录树；architecture 三态+DbWatchdog；api 草稿错误码域；backup/restore 16 表；frontend-style 按 Arena 重写；`partials/footer.html`+27 页 `{{FOOT}}`；论坛作者链 `/user/{name}`；删除 oj.css/navbar.js/navboot.js/nav.html；补 search/chevron-down/login 图标 |
