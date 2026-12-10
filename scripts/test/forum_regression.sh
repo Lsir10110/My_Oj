@@ -227,6 +227,7 @@ else
 fi
 code=$(get_as /tmp/f2_ver.jar "/forum/p/$pid")
 grep -q '<strong>加粗</strong>' /tmp/forum_as.html && ok "帖子正文 Markdown 渲染" || bad "帖子正文 Markdown 未渲染"
+grep -q 'class="md">{' /tmp/forum_as.html && bad "帖子正文渲染多出一个 { 字符" || ok "帖子正文无多余 {"
 grep -q "写回复" /tmp/forum_as.html && ok "作者看到回复框" || bad "作者看不到回复框"
 grep -q "/forum/p/$pid/edit" /tmp/forum_as.html && ok "作者看到编辑入口" || bad "作者看不到编辑入口"
 
@@ -280,6 +281,7 @@ code=$(post_as /tmp/f2_ver.jar "/forum/p/$rpid/replies" --data-urlencode "body=�
 [ "$code" = "302" ] && ok "回复成功 = 302" || bad "回复返回 $code"
 get_as /tmp/f2_ver.jar "/forum/p/$rpid" >/dev/null
 grep -q '<strong>回复</strong>' /tmp/forum_as.html && ok "回复 Markdown 渲染" || bad "回复未渲染"
+grep -q 'reply-body md">{' /tmp/forum_as.html && bad "回复正文渲染多出一个 { 字符" || ok "回复正文无多余 {"
 grep -q "写回复" /tmp/forum_as.html && ok "回复后仍显示回复框" || bad "回复后回复框消失"
 
 code=$(post_as /tmp/f2_ver.jar "/forum/p/$rpid/replies" --data-urlencode "body=第二条回复")
@@ -422,7 +424,9 @@ code=$(curl -s -o /dev/null -w "%{http_code}" "$OJ/forum/mine?tab=posts")
 echo "== 11. F4 搜索 / 举报 / 管理端 =="
 
 # --- 搜索 ---
-code=$(get "/forum/search?q=%E6%95%B0%E7%BB%84")
+# 用 fixture 的完整标题搜索，避免真实论坛内容命中通用的“数组”关键词。
+search_q=$(python3 -c 'import urllib.parse; print(urllib.parse.quote("数组越界为什么有时不报错"))')
+code=$(get "/forum/search?q=$search_q")
 [ "$code" = "200" ] && ok "搜索中文关键词 = 200" || bad "搜索返回 $code"
 grep -q "数组越界为什么有时不报错" /tmp/forum_body.html && ok "搜索命中标题" || bad "搜索没有命中标题"
 grep -q "共 1 个主题" /tmp/forum_body.html && ok "搜索结果显示总数" || bad "搜索结果总数不对"
