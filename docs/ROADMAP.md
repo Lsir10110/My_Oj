@@ -1,6 +1,6 @@
 # 上线路线图（ROADMAP）
 
-> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），2026-12-09 修复 MySQL 重启导致的长连接失效；M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX（P0/P1/P2/P3 改版已完成：首页/题库/题目页/提交列表与详情/认证与账号页/用户主页/论坛/题单已换新壳）
+> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），2026-12-09 修复 MySQL 重启导致的长连接失效；M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX（P0–P4 改版已完成：首页/题库/题目页/提交列表与详情/认证与账号页/用户主页/论坛/题单/管理后台已换新壳，2026-12-10）
 >
 > 本文是执行计划，不是完成态文档。项目现状见 [`README.md`](../README.md)，
 > 架构与接口见 [`architecture.md`](architecture.md)、[`api.md`](api.md)。
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
-当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M2、M4-3 未启动。下一步：UI/UX 统一（P0/P1/P2/P3 已完成：首页/题库/题目/提交/认证/账号/用户主页/论坛/题单已换新壳；仅管理后台待迁移，先出 HTML 演示）；M2-2/M2-1 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
+当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M2、M4-3 未启动。UI/UX 改版 P0–P4 已完成（2026-12-10，全站换 arena 壳，管理后台以 `.admin-page` 兼容层迁移）；下一步：M2-2/M2-1 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -343,6 +343,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 
 **UI/UX 改版 P3 实现记录（2026-12-10）**：论坛与题单公开页换新壳（管理后台留 P4）。`forum_index/forum_board/forum_search/forum_problem/forum_post/forum_form/forum_mine` 七个模板与 `problem_sets/problem_set_detail` 两个模板统一改为 `arena.css` + `nav-arena.html` 壳层；`forum_view.hpp`（7 处）与 `problem_set_view.hpp`（5 处）的 `NAV` 来源改为 `ArenaNavHtml()`。保留既有回归契约：帖子列表 `class="post-row"`/`class="post-title"`、服务端分页 `class="pager"`/`pg-input`、详情页"写回复"、`/forum/p/{id}/edit`、已采纳/改为采纳、举报文案、Markdown 渲染、`/question/{n}` 链接；题单 `登录后可以查看完成度`、`1 / 2`、`st-pass`、`>通过<`、`#$AC_NUM`、"已下线"。arena.css 追加论坛/题单组件（`.post-row/.post-heading`、`.forum-toolbar/.forum-tab`、`.reply-form`、`.mine-reply*`、`.progress*`、`.set-grid/.set-meta`、`.danger-zone` 等）；`forum_view` 为"我的主题"补 `tab_posts_class/tab_replies_class`，避免 ctemplate 不支持反向 section。针对性回归 `forum_regression` 154/154、`problemlist_regression` 20/20；全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项）。
 
+**UI/UX 改版 P4 实现记录（2026-12-10）**：`f32b9aa` 管理后台换新壳，P0–P4 收口。`admin.html`、`admin_problems/admin_problem_form/admin_cases`、`admin_problem_sets/admin_problem_set_form/admin_problem_set_items`、`admin_users`、`admin_forum_posts/admin_forum_reports`、`admin_logs`、`admin_metrics`、`admin_mail` 共 13 个模板统一为 `arena.css` + `nav_arena.html` 壳层：`<html data-theme>` + 首屏主题恢复、`main.shell.page.admin-page`、sticky `.admin-tabs`、统一页脚，移除 `oj.css`/jQuery/`navbar.js`；`oj_view` 10 处管理端 `NAV` 改 `ArenaNavHtml()`，并修正题目/用例页“题单管理”误标 `current`。为避免重排管理端布局，`arena.css` 末尾追加约 340 行 `.admin-page` 作用域兼容层，把 `wrap/hero/board/table-wrap/field-row/badge/pill/notice` 等旧语义类名映射到 Arena 令牌（`.board`/`.entry` 等同名组件不污染公开页）；旧 `oj.css`/`partials/nav.html`/`navbar.js`/`navboot.js` 已无页面引用（文件保留便于回滚）。验收：全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位 750 项：unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44）；13 个管理端模板对应页面 curl 200，无未解析变量/旧资源引用。注：`docs/frontend-style.md` 仍按旧 `oj.css` 口径描述，待单独一轮文档同步（不阻塞 P4）。
+
 比赛系统、站内通知、图片、RSS 等在用户量/需求明确前不排期。
 
 ## 5. 回归矩阵
@@ -461,3 +463,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-10 | P1 高频页换新壳（题目页 + 提交记录列表/详情） | d61f0d1 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项；unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44） | `one_question.html` `.split` 双栏（保留 ACE/草稿自动保存/三态/讨论区）；`submissions.html` filterbar+`.tbl`+分页+结果配色；`submission.html` `.kv`+codeblock+判题中刷新+重判入口；`oj_view` 三处导航改 `ArenaNavHtml()`；保留 idlink/pill/stdout/data-judge-state/judging-banner/#rejudge-one 契约 |
 | 2026-12-10 | P2 认证/账号页 + 用户主页换新壳 | bfb548d | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（约 750 项；profile 14/14，email 34、account 44 接口行为不变） | 登录/注册/重置/改密/换绑静态页改 arena 壳（保留表单 id/接口/校验/冷却/next 安全）；`user_home.html` 换 profile-head+统计卡+热力图图例+`.tbl`，导航改 `ArenaNavHtml()`；arena.css 补 toast/role-badge；README 迁移清单更新 |
 | 2026-12-10 | P3 论坛 + 题单公开页换新壳 | 65d8a61 | 针对性回归 `forum_regression` 154/154、`problemlist_regression` 20/20；全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项） | 9 个模板统一 arena 壳；`forum_view`/`problem_set_view` 导航改 `ArenaNavHtml()`；arena.css 补论坛/题单组件；保留 post-row/post-title/pager/写回复/已采纳/举报、登录完成度/1 / 2/st-pass/>通过</已下线 等契约；README/ROADMAP 同步；管理后台留 P4（先 HTML 演示）；同日 `4b7f418` async 回归去抖动（批量重判队列断言允许 worker 已取走） |
+| 2026-12-10 | P4 管理后台换新壳（arena 兼容层 + 双主题） | f32b9aa | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位 750 项：unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44）；13 个管理端模板对应页面 curl 200、无旧资源引用 | 13 个 admin 模板换 arena 壳（首屏主题恢复/shell/page/admin-page/sticky 管理导航/统一页脚），移除 oj.css+jQuery+navbar.js；`arena.css` 增约 340 行 `.admin-page` 兼容层映射旧类名，`.board`/`.entry` 不污染公开页；`oj_view` 10 处 NAV 改 `ArenaNavHtml()`，修正重复 `current`；旧壳文件保留未删；P0–P4 收口 |
