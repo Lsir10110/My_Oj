@@ -13,7 +13,7 @@
 #include "submission_model.hpp"
 #include "user_model.hpp"
 #include "oj_view.hpp"      // HtmlEscape / template_path
-#include "common_view.hpp"  // NavHtml
+#include "common_view.hpp"  // ArenaNavHtml
 
 namespace ns_view
 {
@@ -168,7 +168,7 @@ namespace ns_view
         {
             const std::string src_html = template_path + "user_home.html";
             ctemplate::TemplateDictionary root("user_home");
-            root.SetValue("NAV", NavHtml());
+            root.SetValue("NAV", ArenaNavHtml());
             root.SetValue("username", HtmlEscape(u.username));
             root.SetValue("role_text", u.role == 1 ? "管理员" : "普通用户");
             root.SetValue("joined", u.create_time.size() >= 10 ? u.create_time.substr(0, 10)

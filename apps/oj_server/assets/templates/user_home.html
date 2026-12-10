@@ -1,171 +1,158 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{username}} 的主页 · OnlineJudge</title>
+    <script>try { var t = localStorage.getItem('oj-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { }</script>
+    <link rel="stylesheet" href="/ui/arena.css">
     <style>
-        .role-badge {
-            display: inline-block;
-            vertical-align: middle;
-            margin-left: 12px;
-            padding: 4px 12px;
-            border-radius: 999px;
-            border: 1px solid var(--oj-line);
-            background: var(--oj-soft);
-            color: var(--oj-accent);
-            font-size: 12px;
-            font-weight: 680;
-            letter-spacing: 0;
-        }
-        .profile-stats {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 12px;
-            margin-top: 18px;
-        }
-        .stat { padding: 16px 18px; }
-        .stat .label { margin: 0; color: var(--oj-muted); font-size: 12px; font-weight: 650; }
-        .stat .num {
+        .profile-stats .stat { padding: 16px 18px 17px; }
+        .profile-stats .num {
             margin: 8px 0 0;
-            font: 740 30px/1.1 var(--oj-mono);
+            font: 740 30px/1.1 var(--mono);
             font-variant-numeric: tabular-nums;
             letter-spacing: -.03em;
         }
-        .stat .sub { margin: 6px 0 0; color: var(--oj-muted); font-size: 12px; }
-        .heatmap-card { padding: 18px 18px 14px; }
-        .heatmap-scroll { overflow-x: auto; padding-bottom: 4px; }
-        .heatmap-svg { display: block; }
-        .heatmap-svg .hm-label { fill: #8f95a8; font-size: 10px; }
-        .heatmap-svg rect:hover { stroke: var(--oj-accent); stroke-width: 1.4px; }
-        .h-l0 { fill: #eef0f4; } .h-l1 { fill: #cde7d8; } .h-l2 { fill: #95cdb0; }
-        .h-l3 { fill: #57a982; } .h-l4 { fill: #226442; } .h-pad { fill: #f4f5f8; }
-        .heatmap-legend { display: flex; align-items: center; gap: 6px; margin-top: 14px;
-            color: var(--oj-muted); font-size: 12px; }
-        .heatmap-legend i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
-        .heatmap-legend .hm-note { margin-left: auto; }
-        .recent { margin-top: 8px; }
-        .recent table { min-width: 660px; }
-        .cid { width: 110px; } .cproblem { width: 300px; } .cverdict { width: 110px; }
-        .cruntime { width: 180px; } .ctime { width: 180px; }
-        .idlink { font-family: var(--oj-mono); font-weight: 650; }
-        .idlink:hover { color: var(--oj-accent); text-decoration: underline; text-underline-offset: 3px; }
-        @media (max-width: 900px) {
-            .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
-        @media (max-width: 640px) {
-            .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            .cruntime { display: none; }
-        }
+        .profile-stats .sub { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+        .idlink { font-family: var(--mono); font-weight: 650; }
+        .idlink:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+        @media (max-width: 640px) { .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     </style>
-    <link rel="stylesheet" href="/oj.css">
 </head>
 
 <body>
-    {{NAV}}
+<a class="skip" href="#main">跳到主要内容</a>
+{{NAV}}
 
-    <main class="wrap">
-        <section class="hero">
-            <div>
-                <p class="eyebrow">ONLINE JUDGE / PROFILE</p>
-                <h1>{{username}}<span class="role-badge">{{role_text}}</span></h1>
-                <p class="desc">加入于 {{joined}}{{#has_last_submit}} · 最近提交 {{last_submit}}{{/has_last_submit}}</p>
+<main id="main" class="shell page">
+    <section class="panel profile-head">
+        <span class="profile-avatar" aria-hidden="true">
+            <svg viewBox="0 0 16 16"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 1.5c-2.7 0-5 1.5-5 3.2V15h10v-2.3c0-1.7-2.3-3.2-5-3.2Z"></path></svg>
+        </span>
+        <div class="profile-id">
+            <h1 class="profile-name">{{username}}<span class="role-badge">{{role_text}}</span></h1>
+            <div class="profile-sub">
+                <span>加入于 <b class="num">{{joined}}</b></span>
+                {{#has_last_submit}}<span>最近提交 <b class="num">{{last_submit}}</b></span>{{/has_last_submit}}
             </div>
-        </section>
+        </div>
+        <div class="profile-actions">
+            <a class="btn btn-sm" href="/submissions">全部提交记录</a>
+            <a class="btn btn-sm btn-ghost" href="/all_questions">去题库</a>
+        </div>
+    </section>
 
-        <section class="profile-stats" aria-label="做题统计">
-            <div class="card stat">
-                <p class="label">已解决</p>
+    <section class="sec" aria-labelledby="stats-h">
+        <div class="sec-hd">
+            <h2 id="stats-h">解题统计</h2>
+            <span class="micro">按题目去重 · 不含题目通过率</span>
+        </div>
+        <div class="grid grid-4 profile-stats">
+            <div class="panel stat stat--ok">
+                <span class="micro stat-label">已解决</span>
                 <p class="num">{{solved}}</p>
                 <p class="sub">尝试过 {{attempted}} 道题</p>
             </div>
-            <div class="card stat">
-                <p class="label">通过率</p>
+            <div class="panel stat stat--accent">
+                <span class="micro stat-label">通过率</span>
                 <p class="num">{{pass_rate}}</p>
                 <p class="sub">已解决 ÷ 尝试过的题</p>
             </div>
-            <div class="card stat">
-                <p class="label">提交次数</p>
+            <div class="panel stat stat--info">
+                <span class="micro stat-label">提交次数</span>
                 <p class="num">{{total}}</p>
                 <p class="sub">其中 AC {{ac}} 次</p>
             </div>
-            <div class="card stat">
-                <p class="label">最近 365 天活跃</p>
+            <div class="panel stat stat--warn">
+                <span class="micro stat-label">最近 365 天活跃</span>
                 <p class="num">{{active_days}}</p>
                 <p class="sub">365 天中有提交的天数</p>
             </div>
-        </section>
+        </div>
+    </section>
 
+    <section class="panel" style="margin-top:18px">
+        <div class="panel-hd">
+            <h2 class="panel-title">提交热力图</h2>
+            <span class="micro">最近 365 天</span>
+            <span class="spacer"></span>
+            <span class="hm-legend" aria-label="图例：颜色越亮表示当天提交越多">
+                <span>少</span>
+                <i class="h-l0"></i><i class="h-l1"></i><i class="h-l2"></i><i class="h-l3"></i><i class="h-l4"></i>
+                <span>多</span>
+            </span>
+        </div>
+        <div class="panel-body">
+            <div class="heatmap-scroll">{{heatmap_svg}}</div>
+            <p class="hint" style="margin-top:10px">最近 365 天每日提交数；窗口外更早的提交仍计入上方统计，但不出现在热力图里。</p>
+        </div>
+    </section>
 
-        <section class="section heatmap">
-            <div class="section-head">
-                <h2>提交热力图</h2>
-                <span class="count">最近 365 天</span>
+    <section class="panel" style="margin-top:18px">
+        <div class="panel-hd">
+            <h2 class="panel-title">最近提交</h2>
+            <span class="micro">最近 10 条</span>
+            <span class="spacer"></span>
+            <a class="btn btn-sm btn-ghost" href="/submissions">查看全部</a>
+        </div>
+        {{#has_recent}}
+        <div class="table-scroll">
+            <table class="tbl">
+                <thead>
+                    <tr>
+                        <th scope="col">提交号</th>
+                        <th scope="col">题目</th>
+                        <th scope="col">结论</th>
+                        <th scope="col">耗时 / 内存</th>
+                        <th scope="col">时间</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#recent_list}}
+                    <tr>
+                        <td class="c-id"><a class="idlink" href="/submission/{{id}}">#{{id}}</a></td>
+                        <td class="c-title">
+                            {{#has_title}}<a href="/question/{{number}}">{{title}}</a>{{/has_title}}
+                            {{#no_title}}<span class="mono">题目 {{number}}</span>{{/no_title}}
+                        </td>
+                        <td class="c-tight"><span class="pill {{verdict_class}}">{{verdict}}</span></td>
+                        <td class="num">{{runtime}}</td>
+                        <td class="num">{{time}}</td>
+                    </tr>
+                    {{/recent_list}}
+                </tbody>
+            </table>
+        </div>
+        {{/has_recent}}
+        {{#empty_recent}}
+        <div class="panel-body">
+            <div class="empty">
+                <strong>还没有提交过</strong>
+                <p>去题库里挑一道题试试？</p>
+                <a class="btn" href="/all_questions">去题库</a>
             </div>
-            <div class="card heatmap-card">
-                <div class="heatmap-scroll">{{heatmap_svg}}</div>
-                <div class="heatmap-legend" aria-label="图例：颜色越深提交越多">
-                    <span>少</span>
-                    <i style="background:#eef0f4"></i>
-                    <i style="background:#cde7d8"></i>
-                    <i style="background:#95cdb0"></i>
-                    <i style="background:#57a982"></i>
-                    <i style="background:#226442"></i>
-                    <span>多</span>
-                    <span class="hm-note">最近 365 天每日提交数</span>
-                </div>
-            </div>
-        </section>
-        <section class="section recent">
-            <div class="section-head">
-                <h2>最近提交</h2>
-                <span class="count">最近 10 条</span>
-            </div>
-            <div class="board">
-                {{#has_recent}}
-                <div class="table-wrap" role="region" aria-label="最近提交" tabindex="0">
-                    <table>
-                        <colgroup>
-                            <col class="cid"><col class="cproblem"><col class="cverdict">
-                            <col class="cruntime"><col class="ctime">
-                        </colgroup>
-                        <thead>
-                            <tr>
-                                <th scope="col">提交号</th>
-                                <th scope="col">题目</th>
-                                <th scope="col">结论</th>
-                                <th scope="col">耗时 / 内存</th>
-                                <th scope="col">时间</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {{#recent_list}}
-                            <tr>
-                                <td><a class="idlink" href="/submission/{{id}}">#{{id}}</a></td>
-                                <td>
-                                    {{#has_title}}<a class="link" href="/question/{{number}}">{{title}}</a>{{/has_title}}
-                                    {{#no_title}}<span class="mono">题目 {{number}}</span>{{/no_title}}
-                                </td>
-                                <td><span class="pill {{verdict_class}}">{{verdict}}</span></td>
-                                <td class="mono">{{runtime}}</td>
-                                <td class="mono">{{time}}</td>
-                            </tr>
-                            {{/recent_list}}
-                        </tbody>
-                    </table>
-                </div>
-                {{/has_recent}}
-                {{#empty_recent}}
-                <div class="empty">
-                    <strong>还没有提交过</strong>
-                    <p>去题库里挑一道题试试？</p>
-                    <a class="btn" href="/all_questions">去题库</a>
-                </div>
-                {{/empty_recent}}
-            </div>
-        </section>
-    </main>
+        </div>
+        {{/empty_recent}}
+    </section>
+</main>
+
+<footer class="foot">
+    <div class="shell foot-inner">
+        <span>OnlineJudge · 在线评测</span>
+        <nav aria-label="页脚导航">
+            <a href="/all_questions">题库</a>
+            <a href="/problem_sets">题单</a>
+            <a href="/forum">论坛</a>
+            <a href="/submissions">提交记录</a>
+        </nav>
+        <span class="spacer"></span>
+        <span>C++11 · 服务端渲染</span>
+    </div>
+</footer>
+
+<script src="/ui/nav-arena.js"></script>
 </body>
 
 </html>
