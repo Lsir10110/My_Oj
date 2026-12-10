@@ -1,10 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>题单条目 · OnlineJudge</title>
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
     <style>
         .board table { min-width: 720px; }
         .cpos { width: 64px; } .cnum { width: 84px; } .cstar { width: 90px; } .cops { width: 190px; }
@@ -12,10 +14,11 @@
         .add-box { display: flex; gap: 10px; align-items: center; margin: 14px 0 4px; }
         .add-box input { width: 150px; }
     </style>
-    <link rel="stylesheet" href="/oj.css">
+
 </head>
 
 <body>
+<a class="skip" href="#main">跳到主要内容</a>
     {{NAV}}
 
     <div class="admin-tabs">
@@ -31,7 +34,7 @@
         </nav>
     </div>
 
-    <main class="wrap">
+    <main id="main" class="shell page admin-page">
         <div class="page-head">
             <div>
                 <p class="kicker">ADMIN / PROBLEM SETS</p>
@@ -109,13 +112,13 @@
         </section>
     </main>
 
-    <footer class="wrap foot">
-        <span>OnlineJudge · 管理端</span>
-        <span>题单条目</span>
-    </footer>
-
-    <script src="/vendor/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
+    <footer class="foot">
+    <div class="shell foot-inner">
+        <span>OnlineJudge · 管理后台</span>
+        <span class="spacer"></span>
+        <span>仅管理员可见</span>
+    </div>
+</footer>
 </body>
 
 </html>

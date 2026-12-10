@@ -357,7 +357,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "admin_problem_form.html";
             ctemplate::TemplateDictionary root("admin_problem_form");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", is_edit ? ("编辑题目 #" + number) : "新增题目");
             root.SetValue("head_title", is_edit ? ("编辑题目 #" + number) : "新增题目");
             root.SetValue("form_action", is_edit ? ("/admin/problems/" + number + "/update") : "/admin/problems/create");
@@ -426,7 +426,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "admin_users.html";
             ctemplate::TemplateDictionary root("admin_users");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", "用户管理");
             root.SetValue("keyword", HtmlEscape(keyword));
             root.SetValue("total", std::to_string(total));
@@ -490,7 +490,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "admin_cases.html";
             ctemplate::TemplateDictionary root("admin_cases");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", "用例管理 #" + number);
             root.SetValue("head_title", "用例管理 #" + number);
             root.SetValue("number", HtmlEscape(number));
@@ -545,7 +545,7 @@ namespace ns_view
                                        const std::string &error, std::string *html)
         {
             ctemplate::TemplateDictionary root("admin_forum_posts");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", "论坛管理");
             root.SetValue("f_q", HtmlEscape(keyword));
             root.SetValue("total", std::to_string(total));
@@ -619,7 +619,7 @@ namespace ns_view
                                          const std::string &error, std::string *html)
         {
             ctemplate::TemplateDictionary root("admin_forum_reports");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", "论坛管理");
             root.SetValue("total", std::to_string(total));
             root.SetValue("page", std::to_string(page));
@@ -687,7 +687,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "admin_logs.html";
             ctemplate::TemplateDictionary root("admin_logs");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", "操作日志");
             root.SetValue("f_action", HtmlEscape(q.action));
             root.SetValue("f_admin", HtmlEscape(q.admin_name));
@@ -744,7 +744,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "admin_problems.html";
             ctemplate::TemplateDictionary root("admin_problems");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", "题目管理");
 
             int issue_count = 0;
@@ -852,7 +852,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "admin_metrics.html";
             ctemplate::TemplateDictionary root("admin_metrics");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", "运行指标");
             root.SetValue("server_time", HtmlEscape(d.server_time));
             // 统计失败时控制层填 -1，页面上显示 "—"，别把"没查到"渲染成 0
@@ -900,7 +900,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "admin.html";
             ctemplate::TemplateDictionary root("admin");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", HtmlEscape(title));
             root.SetValue("hint", HtmlEscape(hint));
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
@@ -1021,7 +1021,7 @@ namespace ns_view
         {
             std::string src_html = template_path + "admin_mail.html";
             ctemplate::TemplateDictionary root("admin_mail");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", "邮件自检");
             root.SetValue("backend", HtmlEscape(m.backend));
             root.SetValue("url", HtmlEscape(m.url.empty() ? "(未配置)" : m.url));

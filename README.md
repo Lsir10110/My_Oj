@@ -498,13 +498,14 @@ systemctl list-timers my-oj-backup.timer
 排查：`systemctl status my-oj-backup` / `journalctl -u my-oj-backup`；脚本失败打印 `[backup][ERROR]`
 并以非 0 退出；同一备份目录用 flock 串行化，手动备份与 timer 重叠时会提示"已有备份任务在运行"。
 
-## UI/UX 改版（P0–P3，管理后台待迁移）
+## UI/UX 改版（P0–P4）
 
 2026-12-09 起按设计评估文档（`docs/ui-redesign-evaluation.md`，按约定**不入 Git**）实施新前端：
 先做 P0 基础层，再按页面分批迁移。当前状态：
 
-- **已迁移（P0/P1/P2/P3）**：首页（`/`）、题库列表（`/all_questions`）、题目页（`/question/{n}`）、提交记录列表（`/submissions`）、提交详情（`/submission/{id}`）、登录/注册/找回密码/修改密码/换绑邮箱（静态页）、用户主页（`/user/{username}`）、论坛（`/forum` 首页/版块/题目讨论/搜索/帖子详情/发帖编辑/我的主题）、题单（`/problem_sets`、`/problem_set/{id}`）使用新壳 `assets/templates/partials/nav_arena.html` + `assets/static/ui/arena.css` + `assets/static/ui/nav-arena.js`。
-- **未迁移**：管理后台（`/admin/*`）仍用旧壳（`partials/nav.html` + `oj.css` + `navbar.js`），先出 HTML 演示再整体换肤；两套样式并存、互不影响。
+- **已迁移（P0–P4）**：首页（`/`）、题库列表（`/all_questions`）、题目页（`/question/{n}`）、提交记录列表（`/submissions`）、提交详情（`/submission/{id}`）、登录/注册/找回密码/修改密码/换绑邮箱（静态页）、用户主页（`/user/{username}`）、论坛（`/forum` 首页/版块/题目讨论/搜索/帖子详情/发帖编辑/我的主题）、题单（`/problem_sets`、`/problem_set/{id}`）、管理后台全部页面（`/admin/*`）均使用新壳 `assets/templates/partials/nav_arena.html` + `assets/static/ui/arena.css` + `assets/static/ui/nav-arena.js`。
+- **管理后台样式隔离**：管理端沿用旧版语义类名，`arena.css` 末尾有 `.admin-page` 作用域兼容层，把旧组件映射到 Arena 设计令牌，不污染公开页同名组件（如 `.board`/`.entry`）；旧 `oj.css`、`partials/nav.html`、`navbar.js`、`navboot.js` 已不再被任何页面引用（文件保留便于回滚）。
+- **前端路由约定**：公开静态页与模板页统一首屏主题恢复脚本 + `/ui/nav-arena.js` 渲染登录态与管理入口；管理端顶栏下增加 sticky 的 `.admin-tabs` 导航，`current` 只标记当前页。
 - **双主题**：暗色为默认，顶栏日/月按钮切换亮色；偏好写 `localStorage["oj-theme"]`，页面 `<head>` 内联脚本在首屏前恢复，避免闪白。导航登录态由提示 Cookie（`oj_nav_user` / `oj_nav_admin`）同步渲染，不产生"先登录后用户名"的闪跳。
 - **新增接口**：`GET /api/hot-tags?limit=`（题库标签聚合，首页热门标签用，见 `docs/api.md`）。
 - **约定**：`docs/` 下的设计/评估文档不入 Git（本地用 `.git/info/exclude` 忽略，不写进仓库 `.gitignore`）。

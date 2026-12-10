@@ -1,10 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>操作日志 · OnlineJudge</title>
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
     <style>
         .board table { min-width: 940px; }
         .clid { width: 64px; } .cltime { width: 160px; } .cladmin { width: 110px; }
@@ -13,10 +15,11 @@
         .filterbar .field-row { gap: 4px; }
         .filterbar input, .filterbar select { min-width: 130px; }
     </style>
-    <link rel="stylesheet" href="/oj.css">
+
 </head>
 
 <body>
+<a class="skip" href="#main">跳到主要内容</a>
     {{NAV}}
 
     <div class="admin-tabs">
@@ -32,7 +35,7 @@
         </nav>
     </div>
 
-    <main class="wrap">
+    <main id="main" class="shell page admin-page">
         <div class="page-head">
             <div>
                 <p class="kicker">ADMIN / LOGS</p>
@@ -116,13 +119,13 @@
         </section>
     </main>
 
-    <footer class="wrap foot">
-        <span>OnlineJudge · 操作日志</span>
-        <span>只增不删</span>
-    </footer>
-
-    <script src="/vendor/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
+    <footer class="foot">
+    <div class="shell foot-inner">
+        <span>OnlineJudge · 管理后台</span>
+        <span class="spacer"></span>
+        <span>仅管理员可见</span>
+    </div>
+</footer>
     <script src="/pager.js"></script>
 </body>
 

@@ -1,10 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>用例管理 #{{number}} · OnlineJudge</title>
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
     <style>
         .case { border-bottom: 1px solid var(--oj-line); }
         .case:last-of-type { border-bottom: 0; }
@@ -22,17 +24,18 @@
         .add-case .actions { grid-column: 1 / -1; }
         @media (max-width: 820px) { .case-body, .add-case .body { grid-template-columns: 1fr; } }
     </style>
-    <link rel="stylesheet" href="/oj.css">
+
 </head>
 
 <body>
+<a class="skip" href="#main">跳到主要内容</a>
     {{NAV}}
 
     <div class="admin-tabs">
         <nav class="admin-tabs-inner" aria-label="管理导航">
             <a href="/admin">管理后台</a>
             <a class="current" href="/admin/problems">题目管理</a>
-            <a class="current" href="/admin/problem_sets">题单管理</a>
+            <a href="/admin/problem_sets">题单管理</a>
             <a href="/admin/users">用户管理</a>
             <a href="/admin/forum">论坛管理</a>
             <a href="/admin/logs">操作日志</a>
@@ -41,7 +44,7 @@
         </nav>
     </div>
 
-    <main class="wrap">
+    <main id="main" class="shell page admin-page">
         <a class="back" href="/admin/problems">← 返回题目管理</a>
 
         <div class="page-head">
@@ -141,13 +144,13 @@
         </section>
     </main>
 
-    <footer class="wrap foot">
-        <span>OnlineJudge · 用例管理</span>
-        <span>编号保持 1..N 连续</span>
-    </footer>
-
-    <script src="/vendor/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
+    <footer class="foot">
+    <div class="shell foot-inner">
+        <span>OnlineJudge · 管理后台</span>
+        <span class="spacer"></span>
+        <span>仅管理员可见</span>
+    </div>
+</footer>
 </body>
 
 </html>

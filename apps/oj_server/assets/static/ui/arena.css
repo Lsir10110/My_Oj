@@ -1394,10 +1394,17 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
   color: var(--muted);
 }
 
-.code-row { display: flex; gap: 8px; align-items: flex-end; }
+/* 验证码行：输入框与上方输入框同高（34px），发送按钮在右侧，横向按需伸展。 */
+.code-row { display: flex; gap: 8px; align-items: center; }
 .code-row .field { flex: 1; }
-.code-row .input { flex: 0 1 160px; }
-.code-row .btn { flex: 0 0 auto; }
+.code-row .input {
+  flex: 1 1 auto;
+  width: auto;
+  height: 34px;
+  max-height: 34px;
+  align-self: center;
+}
+.code-row .btn { flex: 0 0 auto; height: 34px; white-space: nowrap; }
 
 /* ---------- 页脚 ---------- */
 .foot {
@@ -1700,4 +1707,340 @@ a.mini-item:hover { background: var(--raised); text-decoration: none; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   margin: 14px; padding: 12px 14px; border: 1px solid var(--v-wa);
   border-radius: var(--radius); color: var(--muted); font-size: 13px;
+}
+
+/* ==========================================================================
+   管理后台兼容层（P4）
+   管理端模板沿用旧版语义类名（wrap/hero/board/table-wrap/field-row…），
+   这里在 .admin-page 作用域内把它们映射到 Arena 设计语言，避免与公开页
+   的同名组件（如 .board 统计格、.entry 入口卡）互相污染。全部使用主题
+   变量，亮/暗两套主题自动适配。
+   ========================================================================== */
+.admin-page {
+  --oj-mono: var(--mono);
+  --oj-ink: var(--text);
+  --oj-muted: var(--muted);
+  --oj-line: var(--line);
+  --oj-accent: var(--accent);
+  --oj-soft: var(--sunk);
+  --oj-good: var(--v-ac);
+  --oj-warn: var(--v-warn);
+  --oj-bad: var(--v-wa);
+}
+
+/* ---- 管理导航 ---- */
+.admin-tabs {
+  position: sticky;
+  top: 56px;
+  z-index: 18;
+  background: var(--topbar-bg);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(10px);
+}
+.admin-tabs-inner {
+  max-width: var(--shell, 1320px);
+  margin: 0 auto;
+  padding: 0 20px;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.admin-tabs-inner::-webkit-scrollbar { height: 4px; }
+.admin-tabs-inner a {
+  flex: 0 0 auto;
+  padding: 11px 13px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.admin-tabs-inner a:hover { color: var(--text); text-decoration: none; }
+.admin-tabs-inner a.current { color: var(--accent); border-bottom-color: var(--accent); }
+.admin-page .forum-admin-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.admin-page .forum-admin-tabs a { color: var(--muted); font-size: 13px; padding: 4px 9px; border-radius: 6px; }
+.admin-page .forum-admin-tabs a:hover { color: var(--text); background: var(--hover-soft); text-decoration: none; }
+.admin-page .forum-admin-tabs a.current { color: var(--accent); background: rgba(247, 144, 9, 0.1); }
+
+/* ---- 页头 ---- */
+.admin-page .hero { padding: 24px 0 6px; }
+.admin-page .kicker {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.admin-page .hero h1,
+.admin-page .page-head h1 { margin: 0; font-size: 26px; line-height: 1.25; }
+.admin-page .desc,
+.admin-page .sub {
+  margin: 8px 0 0;
+  max-width: 76ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.admin-page .head-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.admin-page .head-ops form { margin: 0; }
+
+/* ---- 概览入口 ---- */
+.admin-page .entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+.admin-page .entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  min-width: 0;
+}
+.admin-page .entry:hover { border-color: var(--accent); text-decoration: none; }
+.admin-page .entry .tile {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--accent);
+  font-size: 16px;
+}
+.admin-page .entry strong { display: block; font-size: 14px; }
+.admin-page .entry small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.admin-page .entry .arrow { margin-left: auto; color: var(--muted); font-size: 15px; }
+.admin-page .entry:hover .arrow { color: var(--accent); }
+
+/* ---- 面板 ---- */
+.admin-page .board {
+  display: block;
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+.admin-page .board + .board { margin-top: 18px; }
+.admin-page .card-head,
+.admin-page .board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.admin-page .card-head h2,
+.admin-page .board-head h2 { margin: 0; font-size: 15px; }
+.admin-page .count { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.admin-page .board-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
+}
+.admin-page .hint { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.admin-page .board h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.admin-page .board p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+
+/* ---- 表格 ---- */
+.admin-page .table-wrap { overflow-x: auto; }
+.admin-page .table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.admin-page table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.admin-page th,
+.admin-page td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: middle;
+}
+.admin-page thead th {
+  background: var(--sunk);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.admin-page tbody tr:hover { background: var(--hover-soft); }
+.admin-page tbody tr:last-child td { border-bottom: 0; }
+.admin-page .mono { font-family: var(--mono); font-size: 12px; }
+.admin-page .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.admin-page .ops,
+.admin-page .cops { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-page .ops form,
+.admin-page .cops form { margin: 0; display: inline-flex; }
+.admin-page .link,
+.admin-page .text-link { color: var(--accent); }
+.admin-page .link-danger { color: var(--v-wa); }
+.admin-page .back { color: var(--muted); font-size: 13px; }
+
+/* ---- 工具条 / 搜索 / 表单 ---- */
+.admin-page .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.admin-page .search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 2 1 240px;
+  min-width: 180px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--sunk);
+  color: var(--muted);
+}
+.admin-page .search input { border: 0; background: transparent; padding: 8px 0; width: 100%; color: var(--text); outline: 0; }
+.admin-page .search:focus-within { border-color: var(--accent); }
+.admin-page .reset { color: var(--muted); font-size: 13px; padding: 8px 2px; background: none; border: 0; cursor: pointer; }
+.admin-page .reset:hover { color: var(--text); }
+.admin-page .field-row { display: flex; flex-direction: column; gap: 5px; flex: 1 1 220px; min-width: 0; margin: 0; }
+.admin-page .field { display: flex; flex-direction: column; gap: 5px; flex: 1 1 180px; min-width: 0; }
+.admin-page .field-row > label,
+.admin-page .field > label,
+.admin-page .field-row .label { color: var(--muted); font-size: 12px; font-weight: 600; }
+.admin-page input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+.admin-page select,
+.admin-page textarea {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--sunk);
+  color: var(--text);
+  font: inherit;
+}
+.admin-page input:focus,
+.admin-page select:focus,
+.admin-page textarea:focus { outline: 0; border-color: var(--accent); }
+.admin-page textarea { resize: vertical; }
+.admin-page .code-edit {
+  width: 100%;
+  min-height: 220px;
+  padding: 10px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.admin-page .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.admin-page .form-actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 16px; }
+
+/* ---- 旧样式变量兜底 ---- */
+.admin-page .badge.ok { color: var(--v-ac); border-color: rgba(18, 183, 106, 0.45); background: rgba(18, 183, 106, 0.1); }
+.admin-page .badge.bad { color: var(--v-wa); border-color: rgba(240, 68, 56, 0.45); background: rgba(240, 68, 56, 0.1); }
+.admin-page .badge.warn { color: var(--v-warn); border-color: rgba(254, 200, 75, 0.45); background: rgba(254, 200, 75, 0.1); }
+.admin-page .ok { color: var(--v-ac); }
+.admin-page .warn { color: var(--v-warn); }
+.admin-page .bad { color: var(--v-wa); }
+.admin-page .pill.level[data-level="简单"] { background: rgba(18, 183, 106, 0.18); color: var(--v-ac); }
+.admin-page .pill.level[data-level="中等"] { background: rgba(254, 200, 75, 0.18); color: var(--v-warn); }
+.admin-page .pill.level[data-level="困难"] { background: rgba(240, 68, 56, 0.18); color: var(--v-wa); }
+.admin-page .notice {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--v-ac);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--sunk);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.admin-page .notice.warn { border-left-color: var(--v-warn); }
+.admin-page .notice.bad { border-left-color: var(--v-wa); }
+.admin-page .note { margin: 10px 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.admin-page .note.warn { color: var(--v-warn); }
+.admin-page .sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- 表单卡片（题目编辑等） ---- */
+.admin-page .card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.admin-page .field-row input[type="text"],
+.admin-page .field-row input[type="number"],
+.admin-page .field-row input[type="password"],
+.admin-page .field-row input[type="email"] { font-family: var(--mono); }
+
+@media (max-width: 760px) {
+  .admin-tabs { top: 52px; }
+  .admin-tabs-inner { padding: 0 12px; }
+  .admin-page .hero h1,
+  .admin-page .page-head h1 { font-size: 22px; }
+  .admin-page .entries { grid-template-columns: 1fr; }
+}
+
+/* 管理后台补漏：按钮/徽章/提示 */
+.admin-page .btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.admin-page .btn.primary:hover { filter: brightness(1.06); }
+.admin-page .btn.danger {
+  border-color: rgba(240, 68, 56, 0.55);
+  color: var(--v-wa);
+  background: rgba(240, 68, 56, 0.08);
+}
+.admin-page .btn.danger:hover { background: rgba(240, 68, 56, 0.16); }
+.admin-page .badge.sol { color: var(--v-ac); border-color: rgba(18, 183, 106, 0.45); background: rgba(18, 183, 106, 0.1); }
+.admin-page .badge.pin { color: var(--accent); border-color: rgba(247, 144, 9, 0.45); background: rgba(247, 144, 9, 0.1); }
+.admin-page .badge.feat { color: var(--v-pend); border-color: rgba(83, 177, 253, 0.45); background: rgba(83, 177, 253, 0.1); }
+.admin-page .notice.good { border-left-color: var(--v-ac); }
+.admin-page .pill.soft.plain { background: var(--raised); color: var(--muted); }
+.admin-page .health.good,
+.admin-page .health.ok { color: var(--v-ac); }
+.admin-page .health.bad { color: var(--v-wa); }
+.admin-page .health.warn { color: var(--v-warn); }
+.admin-page .desc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 8px;
+}
+.admin-page .desc-preview {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--sunk);
 }
