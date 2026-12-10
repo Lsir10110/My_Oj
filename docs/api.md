@@ -181,6 +181,10 @@
 被拒绝（同步模式、队列积压、状态已在队列中）返回 HTTP 400 + `{"status":400,"reason":"..."}`；
 内部错误返回 500。原结论会写入审计日志（`admin_log.action=rejudge`）。
 
+`/admin/metrics.json` 的 `queue`/`recent`/`machines` 字段与页面同源；M2-1 起 `recent` 额外包含
+`failed`（近 1 小时 SE 数）与 `fail_pct`（SE / 已判完），顶层额外包含 `machines_online`/`machines_total`。
+指标采样每 60 秒落一条 `metric_sample`（可用 `OJ_METRIC_SAMPLE_INTERVAL_SEC` 调整，`0` 关闭）。
+
 `curl` 示例：
 
 ```bash

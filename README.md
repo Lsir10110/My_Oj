@@ -124,7 +124,7 @@ my-oj/
 │   │   │       ├── ui/          arena.css、nav-arena.js
 │   │   │       └── icons/       操作图标 SVG（24×24，currentColor）
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–018）
+├── db/migrations/               数据库脚本（建库与增量升级 001–019）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本
 ├── scripts/
 │   ├── test/                    回归脚本与数据层单测
@@ -163,8 +163,8 @@ cd /path/to/my-oj
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–018），全新库可整目录顺序执行
-for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-8]_*.sql; do
+# 其余升级脚本按编号顺序执行（002–019），全新库可整目录顺序执行
+for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-9]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
 
@@ -313,6 +313,11 @@ scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再
 | `OJ_JWT_SECRET` / `OJ_JWT_CONF` | 环境变量 | 覆盖 `conf/jwt.conf` 中的 JWT 密钥 / 配置路径 |
 | `OJ_MAIL_BACKEND` / `OJ_SMTP_URL` / `OJ_SMTP_USER` / `OJ_SMTP_PASS` / `OJ_MAIL_FROM` / `OJ_BASE_URL` | 环境变量 | 覆盖 `apps/oj_server/conf/mail.conf` 中的同名配置 |
 | `OJ_MAIL_ECHO` | 环境变量 | `1` 时 `curl` 后端把邮件正文也写进日志（调试用，默认关） |
+| `OJ_METRIC_SAMPLE_INTERVAL_SEC` | 环境变量，默认 `60` | 指标采样间隔秒；`0` 关闭，`1–9` 会被夹到 10，避免误配写爆库 |
+| `OJ_METRIC_RETENTION_DAYS` | 环境变量，默认 `30` | `metric_sample` 保留天数；`0` 不清理 |
+| `OJ_METRIC_PENDING_ALERT` / `OJ_METRIC_OFFLINE_ALERT` / `OJ_METRIC_FAIL_RATE_PCT` | 环境变量 | 待判题条数 / 离线判题机台数 / 近 1 小时 SE 率阈值；`0` 关闭对应告警 |
+| `OJ_METRIC_FAIL_MIN_DONE` | 环境变量，默认 `5` | 计算 SE 率前至少需要多少条已判完样本，避免单条提交误报 |
+| `OJ_METRIC_ALERT_EMAILS` | 环境变量 | 告警收件人，逗号/分号分隔；空则不发电邮，只写审计和日志 |
 | 数据库连接 | 环境变量 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` | 默认本机 `oj@127.0.0.1/l_oj`；生产写 `/etc/my-oj/db.env`（root 600，模板 `deploy/db.env.example`） |
 | 判题机列表 | `apps/oj_server/conf/service_machine.conf` | 每行 `IP: 端口` |
 | 题目元数据 | MySQL `l_oj.problem` | 题号、标题、难度、时限、内存限制、模式、上下线、标签 |
@@ -440,8 +445,14 @@ ExecStart=/path/to/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 
 ### 运行指标
 
-- `/admin/metrics`：队列积压、近一小时判题耗时/内存、判题机在线状态；
-- `/admin/metrics.json`：同一份数据的 JSON 版本，便于接监控；
+- `/admin/metrics`：队列积压、近一小时判题耗时/内存/SE 失败率、判题机在线状态、最近 60 个采样点的趋势，
+  以及最近 5 次阈值告警；
+- `/admin/metrics.json`：同一份数据的 JSON 版本，便于接监控（额外含 `recent.failed`、`recent.fail_pct`、
+  `machines_online`、`machines_total`）；
+- **采样落库（M2-1）**：服务启动 5 秒后写第一条 `metric_sample`，之后默认每 60 秒一条；启动时和每 6 小时
+  按保留天数清理。采样/清理失败只记日志，不影响判题。
+- **阈值告警**：待判题、判题机离线、近 1 小时 SE 率任一项越过阈值时写一条 `metric_alert` 审计日志，
+  同一次故障只在触发时记一次；配置 `OJ_METRIC_ALERT_EMAILS` 后同时同步发送告警邮件。
 - `/admin/logs`：按动作、管理员、对象、日期筛选的操作审计。
 
 `oj_server` 内置数据库连接看护：每 5s 探测各 model 的 MySQL 长连接，mysqld 重启
@@ -547,7 +558,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `judge_regression.sh` | 80 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 35 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量） |
-| `admin_regression.sh` | 167 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
+| `admin_regression.sh` | 170 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `scale_check.sh` | 12 | 判题机扩容：conf 一致性、N×2 并发分摊、停一台探活摘除、重启自动回池；需要 root 与同步模式 |
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
@@ -560,6 +571,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `queue_model_test` | 8 | 提交队列数据层单测，编译方式见脚本注释 |
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
+| `metric_alert_test` | 15 | 指标告警纯函数单测：堆积/离线/SE 率阈值、持续只告警一次、恢复重报、样本下限与阈值 0 关闭 |
 
 ```bash
 cd /path/to/my-oj

@@ -203,7 +203,7 @@ chmod 644 "$SERVER_LOG"
 # ---------- 单测 ----------
 run_units() {
     local name="unit" log="$LOGDIR/unit.log" rc=0 t
-    info "▶ 单元测试（queue_model / seccomp / markdown）"
+    info "▶ 单元测试（queue_model / seccomp / markdown / metric_alert）"
     local build_ok=1
     ( cd "$OJ_DIR" && g++ -std=c++11 -I. -Iinfra -Imodel -I../../libs/common -o "$BUILD_DIR/queue_model_test" \
           "$ROOT/scripts/test/queue_model_test.cc" -lmysqlclient -lpthread ) >>"$log" 2>&1 || build_ok=0
@@ -211,6 +211,8 @@ run_units() {
           "$ROOT/scripts/test/markdown_test.cc" ) >>"$log" 2>&1 || build_ok=0
     ( cd "$ROOT" && g++ -std=c++11 -o "$BUILD_DIR/seccomp_test" \
           "$ROOT/scripts/test/seccomp_test.cc" ) >>"$log" 2>&1 || build_ok=0
+    ( cd "$OJ_DIR" && g++ -std=c++11 -I. -o "$BUILD_DIR/metric_alert_test" \
+          "$ROOT/scripts/test/metric_alert_test.cc" ) >>"$log" 2>&1 || build_ok=0
     if [ "$build_ok" = 0 ]; then
         echo "   [FAIL] 单测编译失败，见 $log"
         tail -n 12 "$log" | sed 's/^/   /'
@@ -218,7 +220,7 @@ run_units() {
         FAILCOUNT=$((FAILCOUNT + 1))
         return 0
     fi
-    for t in queue_model_test seccomp_test markdown_test; do
+    for t in queue_model_test seccomp_test markdown_test metric_alert_test; do
         echo "---- $t ----" >>"$log"
         if [ "$(id -u)" -eq 0 ] && [ "$MANAGED" = 1 ]; then
             runuser -u lsir -- env PATH="$PATH" HOME=/home/lsir "$BUILD_DIR/$t" >>"$log" 2>&1 || rc=1

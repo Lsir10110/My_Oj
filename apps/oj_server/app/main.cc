@@ -170,6 +170,44 @@ int main()
     // MySQL 连接自愈看护：必须在所有 model 构造完成后启动（见 StartDbWatchdog 注释）。
     StartDbWatchdog();
 
+    // M2-1a：运行指标采样。默认每 60 秒一条；OJ_METRIC_SAMPLE_INTERVAL_SEC=0 关闭。
+    // 首次延迟 5 秒，等判题机探活/连接就绪；采样/清理失败只记日志，不影响判题。
+    {
+        const char *interval_env = getenv("OJ_METRIC_SAMPLE_INTERVAL_SEC");
+        int interval = (interval_env != nullptr && interval_env[0] != '\0')
+                           ? std::atoi(interval_env)
+                           : 60;
+        if (interval < 0)
+            interval = 60;
+        if (interval > 0)
+        {
+            if (interval < 10)
+                interval = 10; // 防止误配成 1 秒把库写爆
+            std::thread([&admin_ctrl, interval]()
+                        {
+                std::this_thread::sleep_for(std::chrono::seconds(5));
+                admin_ctrl.CleanupMetricSamples();
+                auto last_cleanup = std::chrono::steady_clock::now();
+                while (true)
+                {
+                    admin_ctrl.SampleMetrics();
+                    const auto now = std::chrono::steady_clock::now();
+                    if (now - last_cleanup >= std::chrono::hours(6))
+                    {
+                        admin_ctrl.CleanupMetricSamples();
+                        last_cleanup = now;
+                    }
+                    std::this_thread::sleep_for(std::chrono::seconds(interval));
+                } })
+                .detach();
+            LOG(INFO) << "运行指标采样已启动：每 " << interval << " 秒一条，清理周期 6 小时\n";
+        }
+        else
+        {
+            LOG(INFO) << "运行指标采样已关闭（OJ_METRIC_SAMPLE_INTERVAL_SEC=0）\n";
+        }
+    }
+
     // 静态资源（assets/static 下放 index.html / login.html / register.html）
     svr.set_base_dir("./assets/static");
     ns_routes::RegisterPublicRoutes(svr, ctrl, admin_ctrl, user_home_ctrl, user_ctrl, ps_ctrl);

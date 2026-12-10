@@ -446,6 +446,17 @@ namespace ns_control
             d.avg_mem_kb = avg_mem;
             d.max_ms = max_ms;
 
+            int done_recent = 0, failed = 0;
+            if (!submission_model_.FailureStats(3600, &done_recent, &failed))
+            {
+                done_recent = -1;
+                failed = -1;
+            }
+            d.recent_failed = failed;
+            d.recent_fail_pct = (done_recent > 0 && failed >= 0)
+                                    ? (failed * 100 / done_recent)
+                                    : -1;
+
             char buf[32];
             time_t now = time(nullptr);
             struct tm tm_now;
@@ -461,8 +472,11 @@ namespace ns_control
                 m.online = arr[i]["online"].asBool();
                 m.load = arr[i]["load"].asUInt64();
                 m.fail_streak = arr[i]["fail_streak"].asInt();
+                if (m.online)
+                    d.online_machines++;
                 d.machines.push_back(m);
             }
+            d.total_machines = static_cast<int>(d.machines.size());
             return d;
         }
 
@@ -480,6 +494,10 @@ namespace ns_control
             root["recent"]["avg_time_ms"] = d.avg_ms;
             root["recent"]["avg_memory_kb"] = d.avg_mem_kb;
             root["recent"]["max_time_ms"] = d.max_ms;
+            root["recent"]["failed"] = d.recent_failed;
+            root["recent"]["fail_pct"] = d.recent_fail_pct;
+            root["machines_online"] = d.online_machines;
+            root["machines_total"] = d.total_machines;
             root["server_time"] = d.server_time;
             Json::Value ms(Json::arrayValue);
             for (size_t i = 0; i < d.machines.size(); i++)

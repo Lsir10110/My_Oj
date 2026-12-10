@@ -625,6 +625,38 @@ namespace ns_submission_model
             return true;
         }
 
+        // M2-1：近 window_sec 秒判完的条数，以及其中判题内部错误（SE）的条数。
+        // 失败率不用非 AC（WA/CE 是用户行为），只统计系统错误，避免告警被正常错题淹没。
+        bool FailureStats(int window_sec, int *done, int *failed)
+        {
+            if (window_sec <= 0)
+                window_sec = 3600;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::ostringstream sql;
+            sql << "SELECT COUNT(*), IFNULL(SUM(verdict='SE'),0)"
+                << " FROM submission WHERE state='done'"
+                << " AND finish_time IS NOT NULL"
+                << " AND finish_time >= NOW() - INTERVAL " << window_sec << " SECOND";
+            if (mysql_query(&mysql_, sql.str().c_str()) != 0)
+            {
+                LOG(ERROR) << "统计判题失败率失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row != nullptr)
+            {
+                if (done)
+                    *done = std::atoi(row[0]);
+                if (failed)
+                    *failed = std::atoi(row[1]);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
         // === M4-1 用户主页的只读查询 ===
         // 四项统计一次取回；TESTQ 是管理端临时验证题，所有统计一律排除。
         bool HomeStats(uint64_t user_id, UserHomeStats *out)

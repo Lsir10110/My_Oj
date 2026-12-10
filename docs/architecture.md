@@ -189,8 +189,9 @@ apps/oj_server/questions/
 | `problem_set` | `title`、`description`、`is_public`、`created_by` | 管理员维护的题单；私有题单只出现在管理端 |
 | `problem_set_item` | `set_id`、`problem_number`、`position`、`PRIMARY(set_id,problem_number)` | 题单条目与展示顺序；加题时校验题目在架 |
 | `user_draft` | `(user_id, question_number)` 主键、`code`、`updated_at` | 登录用户每道题一份代码草稿；提交成功/恢复初始代码时删除，不保留历史版本 |
+| `metric_sample` | `sample_time`、`pending/judging/done/total`、在线/总判题机、近 1 小时判完/失败/耗时 | M2-1 运行指标采样；默认 60 秒一条，按保留天数清理 |
 
-升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–018` 为增量。
+升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–019` 为增量。
 
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、
@@ -273,4 +274,6 @@ M4-2 题单/每日一题：`problem_set_model.hpp` 维护 `problem_set` / `probl
 - 异步队列是单 worker 串行认领，判题吞吐由判题机并发决定；如需多 worker，
   可在 `submission_model.ClaimPending` 的条件更新基础上直接增加线程；
 - 题库查询是"COUNT + 列表 + 标签"三条 SQL，题量到千级时建议加缓存或标签字典表；
-- 指标为即时查询，没有历史曲线；需要长期观测时接 `/admin/metrics.json` 做外部采集。
+- 指标采样由后台线程每 60 秒写一条 `metric_sample`（`019_create_metrics.sql`），保留 30 天（可配）；
+  `/admin/metrics` 展示最近 60 个采样点趋势，阈值告警写 `admin_log(action=metric_alert)`；
+  需要长期观测/外部告警时仍可采集 `/admin/metrics.json`，采样失败不影响判题链路。

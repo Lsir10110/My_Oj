@@ -3,6 +3,9 @@
 #include <ctemplate/template.h>
 #include <vector>
 #include <map>
+#include <algorithm>
+#include <functional>
+#include <sstream>
 #include "../../../libs/common/Log.hpp"
 #include "oj_model.hpp"
 #include "submission_model.hpp"
@@ -24,19 +27,47 @@ namespace ns_view
         uint64_t load;
         int fail_streak;
     };
+    // M2-1b：趋势图一行（由 metric_sample 取回，时间只保留 MM-DD HH:MM）。
+    struct MetricsTrendRow
+    {
+        std::string time;
+        int pending = 0;
+        int online = 0;
+        int total = 0;
+        int recent_done = 0;
+        int recent_failed = 0;
+        int fail_pct = 0;
+        int avg_ms = 0;
+        int max_ms = 0;
+    };
+    // M2-1b：最近告警（来自 admin_log 的 metric_alert）。
+    struct MetricsAlert
+    {
+        std::string time;
+        std::string kind;
+        std::string detail;
+    };
     struct MetricsData
     {
-        int pending;
-        int judging;
-        int done;
-        int total;
-        int recent_count;   // 近 1 小时判完的条数
-        int avg_ms;         // 平均 CPU 时间
-        int avg_mem_kb;     // 平均峰值内存
-        int max_ms;         // 近 1 小时最大耗时
+        int pending = 0;
+        int judging = 0;
+        int done = 0;
+        int total = 0;
+        int recent_count = 0;   // 近 1 小时判完的条数
+        int avg_ms = 0;         // 平均 CPU 时间
+        int avg_mem_kb = 0;     // 平均峰值内存
+        int max_ms = 0;         // 近 1 小时最大耗时
+        int recent_failed = 0;  // 近 1 小时判题内部错误（SE）
+        int recent_fail_pct = 0;
+        int online_machines = 0;
+        int total_machines = 0;
+        int sample_interval_sec = 60;
         std::string server_time;
         std::vector<MetricsMachine> machines;
+        std::vector<MetricsTrendRow> trend;
+        std::vector<MetricsAlert> alerts;
     };
+
 
     struct MailStatus
     {
@@ -169,7 +200,8 @@ namespace ns_view
                 "forum_post_hide", "forum_post_restore", "forum_post_pin", "forum_post_unpin",
                 "forum_post_feature", "forum_post_unfeature",
                 "forum_reply_hide", "forum_reply_restore",
-                "forum_report_resolve", "forum_report_dismiss"};
+                "forum_report_resolve", "forum_report_dismiss",
+                "metric_alert"};
             const int n = static_cast<int>(sizeof(actions) / sizeof(actions[0]));
             bool known = current.empty();
             for (int i = 0; i < n; ++i)
@@ -856,7 +888,7 @@ namespace ns_view
             return true;
         }
 
-        // N4：观测性页面（队列长度、近 1 小时判题耗时、判题机在线状态）
+        // N4 / M2-1：观测性页面（队列、近 1 小时统计、判题机、趋势与告警）
         bool AdminMetricsExpandHtml(const MetricsData &d, std::string *html)
         {
             std::string src_html = template_path + "admin_metrics.html";
@@ -875,6 +907,17 @@ namespace ns_view
             root.SetValue("avg_ms", num(d.avg_ms));
             root.SetValue("avg_mem_kb", num(d.avg_mem_kb));
             root.SetValue("max_ms", num(d.max_ms));
+            root.SetValue("recent_failed", num(d.recent_failed));
+            root.SetValue("recent_fail_pct", num(d.recent_fail_pct));
+            root.SetValue("recent_fail_text", d.recent_fail_pct < 0
+                                                  ? std::string("\u2014")
+                                                  : std::to_string(d.recent_fail_pct) + "%");
+            root.SetValue("sample_interval", d.sample_interval_sec > 0
+                                                  ? std::to_string(d.sample_interval_sec)
+                                                  : std::string("—"));
+            root.SetValue("sample_interval_text", d.sample_interval_sec > 0
+                                                       ? std::to_string(d.sample_interval_sec) + " 秒"
+                                                       : std::string("已关闭"));
             if (d.pending > 0)
                 root.ShowSection("has_backlog");
 
@@ -895,6 +938,84 @@ namespace ns_view
                 root.ShowSection("no_machines");
             root.SetValue("online_count", std::to_string(online));
             root.SetValue("machine_count", std::to_string(d.machines.size()));
+
+            // 内联 SVG：320x92，左边距 8、右边距 312，顶部 10、底部 68。
+            // which：0=待判题，1=在线判题机，2=近 1 小时 SE 率。
+            auto make_svg = [&](const std::vector<MetricsTrendRow> &rows, int which,
+                                const std::string &color) -> std::string
+            {
+                if (rows.empty())
+                    return "";
+                int maxv = 1, last = 0;
+                for (size_t i = 0; i < rows.size(); i++)
+                {
+                    int v = (which == 0) ? rows[i].pending
+                            : (which == 1) ? rows[i].online
+                                           : rows[i].fail_pct;
+                    if (v > maxv)
+                        maxv = v;
+                    last = v;
+                }
+                if (which == 1 && d.total_machines > maxv)
+                    maxv = d.total_machines;
+                if (which == 2)
+                    maxv = 100;
+
+                std::ostringstream svg;
+                svg << "<svg class=\"trend\" viewBox=\"0 0 320 92\" role=\"img\" aria-label=\"趋势图\">";
+                svg << "<line x1=\"8\" y1=\"68\" x2=\"312\" y2=\"68\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>";
+                const int n = static_cast<int>(rows.size());
+                std::string points;
+                for (int i = 0; i < n; i++)
+                {
+                    const int x = (n == 1) ? 160 : 8 + (304 * i) / (n - 1);
+                    const int v = (which == 0) ? rows[i].pending
+                                  : (which == 1) ? rows[i].online
+                                                 : rows[i].fail_pct;
+                    int y = 68 - (v * 58 / maxv);
+                    if (y < 10)
+                        y = 10;
+                    if (y > 68)
+                        y = 68;
+                    points += std::to_string(x) + "," + std::to_string(y) + " ";
+                }
+                svg << "<polyline fill=\"none\" stroke=\"" << color
+                    << "\" stroke-width=\"2\" stroke-linejoin=\"round\" points=\"" << points << "\"/>";
+                svg << "<text x=\"8\" y=\"9\" fill=\"#64748b\" font-size=\"10\">" << last
+                    << "</text>";
+                svg << "<text x=\"8\" y=\"88\" fill=\"#94a3b8\" font-size=\"9\">"
+                    << HtmlEscape(rows.front().time) << "</text>";
+                svg << "<text x=\"312\" y=\"88\" text-anchor=\"end\" fill=\"#94a3b8\" font-size=\"9\">"
+                    << HtmlEscape(rows.back().time) << "</text>";
+                svg << "</svg>";
+                return svg.str();
+            };
+            root.SetValue("trend_queue_svg", make_svg(d.trend, 0, "#6366f1"));
+            root.SetValue("trend_online_svg", make_svg(d.trend, 1, "#22c55e"));
+            root.SetValue("trend_fail_svg", make_svg(d.trend, 2, "#ef4444"));
+            root.SetValue("trend_sample_count", std::to_string(d.trend.size()));
+            if (d.trend.empty())
+                root.ShowSection("no_trend");
+
+            auto alert_text = [](const std::string &kind) -> std::string
+            {
+                if (kind == "queue_backlog")
+                    return "待判题堆积";
+                if (kind == "judge_machine_offline")
+                    return "判题机离线";
+                if (kind == "judge_failure_rate")
+                    return "判题失败率";
+                return kind;
+            };
+            for (size_t i = 0; i < d.alerts.size(); i++)
+            {
+                ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("alerts");
+                sub->SetValue("time", HtmlEscape(d.alerts[i].time));
+                sub->SetValue("kind", HtmlEscape(alert_text(d.alerts[i].kind)));
+                sub->SetValue("detail", HtmlEscape(d.alerts[i].detail));
+            }
+            if (d.alerts.empty())
+                root.ShowSection("no_alerts");
 
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             if (tpl == nullptr)

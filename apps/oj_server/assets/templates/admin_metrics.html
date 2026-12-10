@@ -15,6 +15,13 @@
         .board h3 { margin: 0 0 6px; font-size: 13px; color: var(--oj-muted); font-weight: 600; }
         .board p { margin: 6px 0 0; font-size: 12px; color: var(--oj-muted); }
         .banner { margin: 0 0 16px; }
+        .trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .trend { width: 100%; height: auto; display: block; margin-top: 8px; }
+        .alert-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+        .alert-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 10px 12px; border: 1px solid var(--oj-line); border-radius: 10px; background: var(--oj-surface); }
+        .alert-item .atime { font: 11px var(--oj-mono); color: var(--oj-muted); }
+        .alert-item .akind { font-size: 13px; font-weight: 600; color: var(--oj-ink); }
+        .alert-item .adetail { font-size: 12px; color: var(--oj-muted); }
     </style>
 
 </head>
@@ -41,7 +48,7 @@
             <div>
                 <p class="kicker">ADMIN / METRICS</p>
                 <h1>运行指标</h1>
-                <p class="sub">队列积压、判题耗时和判题机健康状态。数据每次刷新时现查，最近的耗时统计窗口是 1 小时。</p>
+                <p class="sub">队列积压、判题耗时、判题机健康与采样趋势。页面数据每次刷新现查；趋势来自后台采样，采样间隔 {{sample_interval_text}}。</p>
             </div>
             <div class="head-ops">
                 <span class="count">采集时间 {{server_time}}</span>
@@ -69,6 +76,11 @@
                 <p>平均 {{avg_ms}} ms · 峰值 {{max_ms}} ms</p>
             </div>
             <div class="board">
+                <h3>近 1 小时判题失败</h3>
+                <div class="num">{{recent_failed}}</div>
+                <p>{{recent_fail_text}} · SE / 已判完（不含 WA/TLE）</p>
+            </div>
+            <div class="board">
                 <h3>近 1 小时平均内存</h3>
                 <div class="num">{{avg_mem_kb}}</div>
                 <p>单位 KB（峰值内存 ru_maxrss）</p>
@@ -77,6 +89,33 @@
                 <h3>累计判完</h3>
                 <div class="num">{{done}}</div>
                 <p>历史总提交 {{total}} 条</p>
+            </div>
+        </section>
+
+        <section class="board">
+            <div class="card-head">
+                <h2>采样趋势</h2>
+                <span class="count">最近 {{trend_sample_count}} 个采样点 · 采样间隔 {{sample_interval_text}}</span>
+            </div>
+            <div class="trends">
+                <div class="board">
+                    <h3>待判题</h3>
+                    {{trend_queue_svg}}
+                </div>
+                <div class="board">
+                    <h3>在线判题机</h3>
+                    {{trend_online_svg}}
+                </div>
+                <div class="board">
+                    <h3>SE 率（%）</h3>
+                    {{trend_fail_svg}}
+                </div>
+            </div>
+            {{#no_trend}}
+            <div class="empty">还没有采样数据。服务启动后约 5 秒开始第一次采样，默认每 60 秒一条；如果采样被关闭，请检查 OJ_METRIC_SAMPLE_INTERVAL_SEC。</div>
+            {{/no_trend}}
+            <div class="board-foot">
+                <span>趋势只反映采样时刻的瞬时值；SE 率按“已判完”中的 SE 数计算，不含 WA/TLE。</span>
             </div>
         </section>
 
@@ -112,6 +151,28 @@
             {{/no_machines}}
             <div class="board-foot">
                 <span>连续失败 2 次才摘除，避免网络抖动导致误判；离线的机器探活成功后自动回到池子里。</span>
+            </div>
+        </section>
+
+        <section class="board">
+            <div class="card-head">
+                <h2>告警记录</h2>
+                <span class="count">最近 5 次 · 同一次故障只在触发时记一条</span>
+            </div>
+            <ul class="alert-list">
+                {{#alerts}}
+                <li class="alert-item">
+                    <span class="atime">{{time}}</span>
+                    <span class="akind">{{kind}}</span>
+                    <span class="adetail">{{detail}}</span>
+                </li>
+                {{/alerts}}
+            </ul>
+            {{#no_alerts}}
+            <div class="empty">最近没有触发告警。阈值由 OJ_METRIC_PENDING_ALERT、OJ_METRIC_OFFLINE_ALERT、OJ_METRIC_FAIL_RATE_PCT 控制，设为 0 可关闭对应告警。</div>
+            {{/no_alerts}}
+            <div class="board-foot">
+                <span>告警同时写入操作日志（action=metric_alert）；配置 OJ_METRIC_ALERT_EMAILS 后会额外入队发送邮件，邮件发送失败不影响采样。</span>
             </div>
         </section>
     </main>

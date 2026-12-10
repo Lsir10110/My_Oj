@@ -15,6 +15,8 @@
 #include <functional>
 #include <cstdlib>
 #include <cerrno>
+#include <sstream>
+#include <vector>
 #include <jsoncpp/json/json.h>
 #include "../../../libs/common/Log.hpp"
 #include "user_control.hpp"
@@ -23,6 +25,8 @@
 #include "admin_model.hpp"
 #include "admin_log_model.hpp"
 #include "forum_model.hpp"
+#include "metric_model.hpp"
+#include "metric_alert.hpp"
 
 namespace ns_admin_control
 {
@@ -46,7 +50,15 @@ namespace ns_admin_control
                               std::function<std::string()> metrics_json,
                               std::function<int(const std::string &, const std::string &, std::string *, std::string *)> rejudge)
             : user_ctrl_(user_ctrl), reload_(std::move(reload)),
-              metrics_json_(std::move(metrics_json)), rejudge_(std::move(rejudge)) {}
+              metrics_json_(std::move(metrics_json)), rejudge_(std::move(rejudge))
+        {
+            LoadMetricConfig();
+            LOG(INFO) << "指标采样配置：interval=" << metric_interval_sec_ << "s，保留 "
+                      << metric_retention_days_ << " 天，pending>=" << alert_config_.pending_threshold
+                      << "，offline>=" << alert_config_.offline_threshold
+                      << "，SE 率>=" << alert_config_.fail_rate_pct << "%（最少 "
+                      << alert_config_.fail_min_done << " 条）\n";
+        }
         // 返回值约定（配合 RequireAdmin 使用）：
         //    0  通过，out 填好当前管理员的用户信息
         //   -1  未登录 / token 失效 / token 指向的用户已不存在  → 401
@@ -487,36 +499,99 @@ namespace ns_admin_control
             return true;
         }
 
+        // M2-1：取一份实时快照写入 metric_sample，并按阈值判断是否告警。
+        // 由 main 的后台线程周期调用；任何异常只落日志，不抛、不影响请求。
+        bool SampleMetrics()
+        {
+            const std::string raw = metrics_json_ ? metrics_json_() : std::string();
+            MetricsData d;
+            if (!ParseMetricsJson(raw, &d))
+                return false;
+
+            ns_metric_model::MetricSample s;
+            s.pending = d.pending;
+            s.judging = d.judging;
+            s.done = d.done;
+            s.total = d.total;
+            s.online_machines = d.online_machines;
+            s.total_machines = d.total_machines;
+            s.recent_done = d.recent_count;
+            s.recent_failed = d.recent_failed;
+            s.avg_time_ms = d.avg_ms;
+            s.max_time_ms = d.max_ms;
+            if (!metric_model_.Insert(s))
+                LOG(WARNING) << "指标采样落库失败，本轮跳过（不影响判题）\n";
+
+            ns_metric_alert::AlertInput in;
+            in.pending = d.pending;
+            in.online = d.online_machines;
+            in.total = d.total_machines;
+            in.recent_done = d.recent_count;
+            in.recent_failed = d.recent_failed;
+            const std::vector<ns_metric_alert::AlertEvent> events =
+                ns_metric_alert::Evaluate(in, alert_config_, &alert_state_);
+            for (size_t i = 0; i < events.size(); i++)
+                EmitMetricAlert(events[i], d);
+            return true;
+        }
+
+        // M2-1a：按 OJ_METRIC_RETENTION_DAYS 清理采样；0 表示不清理。
+        int CleanupMetricSamples()
+        {
+            if (metric_retention_days_ <= 0)
+                return 0;
+            int n = metric_model_.DeleteBefore(metric_retention_days_);
+            if (n > 0)
+                LOG(INFO) << "清理指标采样 " << n << " 条（保留 " << metric_retention_days_ << " 天）\n";
+            return n;
+        }
+
         bool MetricsPage(std::string *html)
         {
             const std::string raw = metrics_json_ ? metrics_json_() : std::string();
-            Json::Value root;
-            Json::Reader reader;
-            if (raw.empty() || !reader.parse(raw, root))
+            MetricsData d;
+            if (!ParseMetricsJson(raw, &d))
             {
                 LOG(ERROR) << "获取运行指标失败：Control 没有返回可解析的 JSON\n";
                 return false;
             }
+            d.sample_interval_sec = metric_interval_sec_;
 
-            MetricsData d;
-            d.pending = root["queue"]["pending"].asInt();
-            d.judging = root["queue"]["judging"].asInt();
-            d.done = root["queue"]["done"].asInt();
-            d.total = root["queue"]["total"].asInt();
-            d.recent_count = root["recent"]["count"].asInt();
-            d.avg_ms = root["recent"]["avg_time_ms"].asInt();
-            d.avg_mem_kb = root["recent"]["avg_memory_kb"].asInt();
-            d.max_ms = root["recent"]["max_time_ms"].asInt();
-            d.server_time = root["server_time"].asString();
-            const Json::Value &ms = root["machines"];
-            for (Json::ArrayIndex i = 0; i < ms.size(); i++)
+            // 趋势取最近 60 个采样点（默认约 1 小时）；表为空时页面显示占位。
+            std::vector<ns_metric_model::MetricSample> samples;
+            if (metric_model_.Recent(60, &samples))
             {
-                MetricsMachine m;
-                m.addr = ms[i]["addr"].asString();
-                m.online = ms[i]["online"].asBool();
-                m.load = ms[i]["load"].asUInt64();
-                m.fail_streak = ms[i]["fail_streak"].asInt();
-                d.machines.push_back(m);
+                for (size_t i = 0; i < samples.size(); i++)
+                {
+                    MetricsTrendRow r;
+                    r.time = samples[i].sample_time;
+                    r.pending = samples[i].pending;
+                    r.online = samples[i].online_machines;
+                    r.total = samples[i].total_machines;
+                    r.recent_done = samples[i].recent_done;
+                    r.recent_failed = samples[i].recent_failed;
+                    r.fail_pct = ns_metric_alert::FailurePct(samples[i].recent_failed,
+                                                             samples[i].recent_done);
+                    r.avg_ms = samples[i].avg_time_ms;
+                    r.max_ms = samples[i].max_time_ms;
+                    d.trend.push_back(r);
+                }
+            }
+
+            // 最近告警从审计日志取；和 /admin/logs 是同一份记录。
+            std::vector<ns_admin_log_model::AdminLogEntry> logs;
+            if (log_model_.ListRecent(60, &logs))
+            {
+                for (size_t i = 0; i < logs.size() && d.alerts.size() < 5; i++)
+                {
+                    if (logs[i].action != "metric_alert")
+                        continue;
+                    MetricsAlert a;
+                    a.time = logs[i].create_time;
+                    a.kind = logs[i].target;
+                    a.detail = logs[i].detail;
+                    d.alerts.push_back(a);
+                }
             }
             return view_.AdminMetricsExpandHtml(d, html);
         }
@@ -710,6 +785,145 @@ namespace ns_admin_control
             return true;
         }
 
+        // ---- M2-1：指标采样/告警的配置与解析 ----
+        static int EnvInt(const char *key, int def, int lo, int hi)
+        {
+            const char *v = std::getenv(key);
+            if (v == nullptr || *v == '\0')
+                return def;
+            char *end = nullptr;
+            long n = std::strtol(v, &end, 10);
+            if (end == nullptr || *end != '\0' || n < lo || n > hi)
+            {
+                LOG(WARNING) << "环境变量 " << key << "=" << v << " 无效，使用默认值 " << def << "\n";
+                return def;
+            }
+            return static_cast<int>(n);
+        }
+
+        static std::vector<std::string> SplitEmails(const std::string &raw)
+        {
+            std::vector<std::string> out;
+            size_t begin = 0;
+            while (begin < raw.size())
+            {
+                size_t end = raw.find_first_of(",;", begin);
+                std::string item = Trim(raw.substr(begin, end == std::string::npos ? std::string::npos : end - begin));
+                if (!item.empty())
+                {
+                    if (item.find('@') == std::string::npos || item.size() > 254)
+                        LOG(WARNING) << "忽略无效的告警邮箱：" << item << "\n";
+                    else
+                        out.push_back(item);
+                }
+                if (end == std::string::npos)
+                    break;
+                begin = end + 1;
+            }
+            return out;
+        }
+
+        void LoadMetricConfig()
+        {
+            metric_interval_sec_ = EnvInt("OJ_METRIC_SAMPLE_INTERVAL_SEC", 60, 0, 86400);
+            if (metric_interval_sec_ > 0 && metric_interval_sec_ < 10)
+                metric_interval_sec_ = 10; // 与 main 的采样线程保持一致，避免页面显示 5 秒实际 10 秒
+            metric_retention_days_ = EnvInt("OJ_METRIC_RETENTION_DAYS", 30, 0, 3650);
+            alert_config_.pending_threshold = EnvInt("OJ_METRIC_PENDING_ALERT", 20, 0, 1000000);
+            alert_config_.offline_threshold = EnvInt("OJ_METRIC_OFFLINE_ALERT", 1, 0, 1000);
+            alert_config_.fail_rate_pct = EnvInt("OJ_METRIC_FAIL_RATE_PCT", 20, 0, 100);
+            alert_config_.fail_min_done = EnvInt("OJ_METRIC_FAIL_MIN_DONE", 5, 1, 1000000);
+            const char *emails = std::getenv("OJ_METRIC_ALERT_EMAILS");
+            alert_emails_ = emails ? SplitEmails(emails) : std::vector<std::string>();
+        }
+
+        bool ParseMetricsJson(const std::string &raw, MetricsData *d)
+        {
+            Json::Value root;
+            Json::Reader reader;
+            if (raw.empty() || !reader.parse(raw, root))
+                return false;
+
+            d->pending = root["queue"]["pending"].asInt();
+            d->judging = root["queue"]["judging"].asInt();
+            d->done = root["queue"]["done"].asInt();
+            d->total = root["queue"]["total"].asInt();
+            d->recent_count = root["recent"]["count"].asInt();
+            d->avg_ms = root["recent"]["avg_time_ms"].asInt();
+            d->avg_mem_kb = root["recent"]["avg_memory_kb"].asInt();
+            d->max_ms = root["recent"]["max_time_ms"].asInt();
+            d->recent_failed = root["recent"].isMember("failed") ? root["recent"]["failed"].asInt() : 0;
+            d->recent_fail_pct = root["recent"].isMember("fail_pct") ? root["recent"]["fail_pct"].asInt() : 0;
+            d->online_machines = root.isMember("machines_online") ? root["machines_online"].asInt() : 0;
+            d->total_machines = root.isMember("machines_total") ? root["machines_total"].asInt() : 0;
+            d->server_time = root["server_time"].asString();
+
+            const Json::Value &ms = root["machines"];
+            for (Json::ArrayIndex i = 0; i < ms.size(); i++)
+            {
+                MetricsMachine m;
+                m.addr = ms[i]["addr"].asString();
+                m.online = ms[i]["online"].asBool();
+                m.load = ms[i]["load"].asUInt64();
+                m.fail_streak = ms[i]["fail_streak"].asInt();
+                d->machines.push_back(m);
+            }
+            if (!root.isMember("machines_online"))
+            {
+                int online = 0;
+                for (size_t i = 0; i < d->machines.size(); i++)
+                    if (d->machines[i].online)
+                        online++;
+                d->online_machines = online;
+                d->total_machines = static_cast<int>(d->machines.size());
+            }
+            return true;
+        }
+
+        static std::string AlertLabel(const std::string &kind)
+        {
+            if (kind == "queue_backlog")
+                return "待判题堆积";
+            if (kind == "judge_machine_offline")
+                return "判题机离线";
+            if (kind == "judge_failure_rate")
+                return "判题失败率";
+            return kind;
+        }
+
+        void EmitMetricAlert(const ns_metric_alert::AlertEvent &e, const MetricsData &d)
+        {
+            ns_admin_log_model::AdminLogEntry log;
+            log.admin_id = 0;
+            log.admin_name = "system";
+            log.action = "metric_alert";
+            log.target = e.kind;
+            log.detail = e.detail;
+            log.ip = "system";
+            if (!log_model_.Insert(log))
+                LOG(ERROR) << "指标告警写入审计失败：" << e.detail << "\n";
+
+            LOG(WARNING) << "[" << AlertLabel(e.kind) << "] " << e.detail << "\n";
+            if (alert_emails_.empty())
+            {
+                LOG(INFO) << "未配置 OJ_METRIC_ALERT_EMAILS，本次告警只写审计/日志\n";
+                return;
+            }
+            const std::string subject = "【OnlineJudge】" + AlertLabel(e.kind);
+            const std::string body = e.detail + "\n\n采集时间：" + d.server_time +
+                                     "\n待判题：" + std::to_string(d.pending) +
+                                     "，判题机：" + std::to_string(d.online_machines) + "/" +
+                                     std::to_string(d.total_machines) +
+                                     "，近 1 小时 SE：" + std::to_string(d.recent_failed) + "/" +
+                                     std::to_string(d.recent_count) + "\n";
+            for (size_t i = 0; i < alert_emails_.size(); i++)
+            {
+                std::string err;
+                if (!user_ctrl_->SendAlertMail(alert_emails_[i], subject, body, &err))
+                    LOG(WARNING) << "告警邮件入队失败 to=" << alert_emails_[i] << " err=" << err << "\n";
+            }
+        }
+
         UserControl *user_ctrl_;
         View view_;
         std::function<bool()> reload_;
@@ -718,5 +932,11 @@ namespace ns_admin_control
         ns_admin_model::AdminModel admin_model_;
         ns_admin_log_model::AdminLogModel log_model_;
         ns_forum_model::ForumModel forum_model_;
+        ns_metric_model::MetricModel metric_model_;
+        int metric_interval_sec_ = 60;
+        int metric_retention_days_ = 30;
+        ns_metric_alert::AlertConfig alert_config_;
+        ns_metric_alert::AlertState alert_state_;
+        std::vector<std::string> alert_emails_;
     };
 }

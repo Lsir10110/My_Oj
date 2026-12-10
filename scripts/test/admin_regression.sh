@@ -776,6 +776,14 @@ case "$mp" in
     *"采集时间"*"连续探活失败"*) ok "指标页带采集时间与探活说明";;
     *) bad "指标页缺少采集时间/探活说明";;
 esac
+case "$mp" in
+    *"采样趋势"*"告警记录"*) ok "指标页包含趋势与告警区（M2-1）";;
+    *) bad "指标页缺少趋势/告警区";;
+esac
+case "$mp" in
+    *"近 1 小时判题失败"*"SE / 已判完"*) ok "指标页包含 SE 失败率说明";;
+    *) bad "指标页缺少 SE 失败率说明";;
+esac
 
 mj=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/metrics.json")
 if printf '%s' "$mj" | python3 -c '
@@ -784,12 +792,17 @@ d = json.load(sys.stdin)
 assert isinstance(d["queue"]["pending"], int)
 assert isinstance(d["queue"]["judging"], int)
 assert d["recent"]["window_sec"] == 3600
+assert isinstance(d["recent"]["failed"], int)
+assert isinstance(d["recent"]["fail_pct"], int)
+assert isinstance(d["machines_online"], int)
+assert isinstance(d["machines_total"], int) and d["machines_total"] >= 1
+assert d["machines_online"] <= d["machines_total"]
 assert isinstance(d["machines"], list) and len(d["machines"]) >= 1
 for m in d["machines"]:
     assert isinstance(m["online"], bool) and ":" in m["addr"]
     assert isinstance(m["fail_streak"], int)
 ' 2>/dev/null; then
-    ok "metrics.json 结构正确（队列/统计/判题机字段齐全）"
+    ok "metrics.json 结构正确（队列/统计/失败率/判题机字段齐全）"
 else
     bad "metrics.json 结构不对：$(printf '%s' "$mj" | head -c 120)"
 fi
@@ -797,6 +810,13 @@ fi
 conf_n=$(grep -c ':' apps/oj_server/conf/service_machine.conf)
 mach_n=$(printf '%s' "$mj" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["machines"]))' 2>/dev/null)
 [ "$conf_n" = "$mach_n" ] && ok "判题机台数与 conf 一致（$mach_n 台）" || bad "判题机台数不一致：conf=$conf_n json=${mach_n:-?}"
+
+sample_count=$(sql "SELECT COUNT(*) FROM metric_sample")
+case "$sample_count" in
+    ''|*[!0-9]*) bad "metric_sample 表不可用（返回：${sample_count:-空}）";;
+    *) [ "$sample_count" -ge 1 ] && ok "metric_sample 已有采样（$sample_count 条）" \
+           || bad "metric_sample 还没有采样，后台采样线程可能没启动";;
+esac
 
 code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" "$OJ/admin/metrics")
 [ "$code" = "401" ] && ok "匿名访问指标页 401" || bad "匿名访问指标页返回 $code"

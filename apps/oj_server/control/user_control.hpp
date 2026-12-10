@@ -969,6 +969,20 @@ namespace ns_user_control
             return mail_.Send(to, "【OnlineJudge】邮件配置自检", body, err);
         }
 
+        // M2-1：系统告警邮件。告警只在故障首次触发时发一封，直接同步发即可；
+        // 不要走 MailQueue —— 队列按收件人去重，会把同地址待发的验证码邮件顶掉。
+        // SMTP 成功/失败都只影响这一封告警，采样线程最多等一个 curl 超时（10s）。
+        bool SendAlertMail(const std::string &to, const std::string &subject,
+                           const std::string &body, std::string *err)
+        {
+            if (to.empty() || to.find('@') == std::string::npos || to.size() > 254)
+            {
+                *err = "收件人邮箱格式不正确";
+                return false;
+            }
+            return mail_.Send(to, subject, body, err);
+        }
+
     private:
         // 同步发一次；失败就交给后台队列重试。成功时顺手清掉这个收件人的旧任务。
         bool DeliverEmail(const std::string &to, const std::string &subject,
