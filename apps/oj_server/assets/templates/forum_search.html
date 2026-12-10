@@ -1,83 +1,75 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>搜索 · 论坛 · OnlineJudge</title>
-    <link rel="stylesheet" href="/oj.css">
+    <title>搜索主题 · 论坛 · OnlineJudge</title>
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
 </head>
 
 <body>
-    {{NAV}}
+<a class="skip" href="#main">跳到主要内容</a>
+{{NAV}}
 
-    <main class="wrap">
-        <div class="crumb">
-            <a href="/forum">论坛</a><span aria-hidden="true">/</span><span>搜索</span>
+<main id="main" class="shell page">
+    <div class="crumbs"><a href="/forum">论坛</a><span>/</span><span>搜索</span></div>
+    <div class="page-head">
+        <div>
+            <h1 class="page-title">搜索结果</h1>
+            <p class="page-sub">
+                {{#has_keyword}}关键词「{{keyword}}」，共 {{total}} 个主题。{{/has_keyword}}
+                {{#empty_keyword}}输入关键词后按回车搜索。{{/empty_keyword}}
+            </p>
         </div>
+    </div>
 
-        <section class="hero forum-hero">
-            <div>
-                <p class="eyebrow">FORUM / SEARCH</p>
-                <h1>搜索结果</h1>
-                <p class="desc">{{#has_keyword}}关键词「{{keyword}}」，共 {{total}} 个主题。{{/has_keyword}}{{#empty_keyword}}输入关键词后按回车搜索。{{/empty_keyword}}</p>
-            </div>
-        </section>
+    <form class="filterbar" action="/forum/search" method="get" role="search">
+        <div class="field field--grow">
+            <label class="label" for="q">搜索主题</label>
+            <input class="input" id="q" type="search" name="q" value="{{keyword}}" placeholder="搜索主题标题或正文">
+        </div>
+        <div class="actions"><button class="btn btn-primary" type="submit">搜索</button></div>
+    </form>
 
-        <form class="forum-search" action="/forum/search" method="get">
-            <input type="search" name="q" value="{{keyword}}" placeholder="搜索主题标题或正文" aria-label="搜索主题">
-            <button class="btn primary" type="submit">搜索</button>
-        </form>
-
-        <section class="board forum-results">
-            <div class="post-list">
-                {{#posts}}
-                <div class="post-row">
-                    <div class="post-main">
-                        <div class="post-heading">
-                            <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
-                            {{#pinned}}<span class="badge pin">置顶</span>{{/pinned}}
-                            {{#featured}}<span class="badge feat">精华</span>{{/featured}}
-                            {{#solution}}<span class="badge sol">题解</span>{{/solution}}
-                            {{#accepted}}<span class="badge ok">已解决</span>{{/accepted}}
-                        </div>
-                        <div class="post-sub">
-                            <a href="{{ctx_url}}">{{ctx}}</a><span aria-hidden="true">·</span>
-                            <span>{{author}}</span><span aria-hidden="true">·</span>
-                            <span>{{last_active_time}}</span>
-                        </div>
+    <section class="panel" aria-label="搜索结果">
+        <div class="post-list">
+            {{#posts}}
+            <div class="post-row">
+                <div>
+                    <div class="post-heading">
+                        <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
+                        {{#pinned}}<span class="badge badge--accent">置顶</span>{{/pinned}}
+                        {{#featured}}<span class="badge badge--info">精华</span>{{/featured}}
+                        {{#solution}}<span class="badge badge--mode">题解</span>{{/solution}}
+                        {{#accepted}}<span class="badge badge--ok">已解决</span>{{/accepted}}
                     </div>
-                    <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
+                    <div class="post-sub">
+                        <a href="{{ctx_url}}">{{ctx}}</a><span>·</span>{{author}}<span>·</span>{{last_active_time}}
+                    </div>
                 </div>
-                {{/posts}}
+                <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
             </div>
+            {{/posts}}
+        </div>
+        {{#empty_keyword}}<div class="panel-body"><div class="empty">输入关键词开始搜索。</div></div>{{/empty_keyword}}
+        {{#no_result}}<div class="panel-body"><div class="empty">没有找到相关主题。</div></div>{{/no_result}}
 
-            {{#empty_keyword}}
-            <div class="empty"><strong>输入关键词开始搜索</strong>
-                <p>搜索只覆盖主题标题和正文。</p>
-            </div>
-            {{/empty_keyword}}
+        <div class="resultbar">
+            <span>共 {{total}} 个主题</span>
+            <span class="spacer"></span>
+            {{pager_html}}
+        </div>
+    </section>
+</main>
 
-            {{#no_result}}
-            <div class="empty"><strong>没有找到相关主题</strong>
-                <p>换个关键词试试，搜索只覆盖标题和正文。</p>
-            </div>
-            {{/no_result}}
-
-            <div class="board-foot">
-                <span>共 {{total}} 个主题</span>
-                {{pager_html}}
-            </div>
-        </section>
-    </main>
-
-    <footer class="wrap foot">
+<footer class="foot">
+    <div class="shell foot-inner">
         <span>OnlineJudge · 论坛</span>
+        <span class="spacer"></span>
         <span>C++11 · GNU G++</span>
-    </footer>
-
-    <script src="/vendor/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
-    <script src="/pager.js"></script>
+    </div>
+</footer>
+<script src="/pager.js"></script>
 </body>
 </html>

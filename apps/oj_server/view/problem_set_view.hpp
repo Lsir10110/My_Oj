@@ -23,7 +23,7 @@ namespace ns_problem_set_view
                             const std::map<uint64_t, int> &solved, std::string *html)
         {
             ctemplate::TemplateDictionary root("problem_sets");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("logged_in_hint", logged_in ? "" : "登录后可以看到每道题的完成标记。");
             for (const auto &s : rows)
             {
@@ -55,7 +55,7 @@ namespace ns_problem_set_view
                                  const std::map<std::string, int> &statuses, std::string *html)
         {
             ctemplate::TemplateDictionary root("problem_set_detail");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("title", ns_view::HtmlEscape(s.title));
             root.SetValue("description", ns_view::HtmlEscape(s.description));
             root.SetValue("count", std::to_string(items.size()));
@@ -123,7 +123,7 @@ namespace ns_problem_set_view
                                  int page, int max_page, int total, std::string *html)
         {
             ctemplate::TemplateDictionary root("admin_problem_sets");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("keyword", ns_view::HtmlEscape(keyword));
             root.SetValue("total", std::to_string(total));
             std::string params;
@@ -153,7 +153,7 @@ namespace ns_problem_set_view
         bool AdminFormExpandHtml(const ProblemSet &s, bool is_edit, const std::string &error, std::string *html)
         {
             ctemplate::TemplateDictionary root("admin_problem_set_form");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("head_title", is_edit ? "编辑题单" : "新建题单");
             root.SetValue("title_value", ns_view::HtmlEscape(s.title));
             root.SetValue("description_value", ns_view::HtmlEscape(s.description));
@@ -180,7 +180,7 @@ namespace ns_problem_set_view
                                   const std::string &error, std::string *html)
         {
             ctemplate::TemplateDictionary root("admin_problem_set_items");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             if (!error.empty())
             {
                 root.SetValue("error", ns_view::HtmlEscape(error));

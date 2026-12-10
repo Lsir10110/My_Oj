@@ -1,102 +1,87 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>我的主题 · 论坛 · OnlineJudge</title>
-    <link rel="stylesheet" href="/oj.css">
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
 </head>
 
 <body>
-    {{NAV}}
+<a class="skip" href="#main">跳到主要内容</a>
+{{NAV}}
 
-    <main class="wrap">
-        <div class="crumb"><a href="/forum">论坛</a><span aria-hidden="true">/</span><span>我的主题</span></div>
+<main id="main" class="shell page">
+    <div class="crumbs"><a href="/forum">论坛</a><span>/</span><span>我的主题</span></div>
+    <div class="page-head">
+        <div>
+            <h1 class="page-title">我的主题</h1>
+            <p class="page-sub">我发布的主题，以及我回复过的内容 · 共 {{total}} 条</p>
+        </div>
+    </div>
 
-        <section class="hero forum-hero">
-            <div>
-                <p class="eyebrow">FORUM / MINE</p>
-                <h1>我的主题</h1>
-                <p class="desc">我发起的讨论，以及我在别人的主题下留下的回复。</p>
+    <section class="panel" aria-label="我的主题与回复">
+        <div class="forum-toolbar">
+            <div class="forum-tabs">
+                <a class="{{tab_posts_class}}" href="/forum/mine?tab=posts">我的主题</a>
+                <a class="{{tab_replies_class}}" href="/forum/mine?tab=replies">我的回复</a>
             </div>
-            <div class="forum-hero-actions">
-                <span class="limits">共 {{total}} 条</span>
-            </div>
-        </section>
+        </div>
 
-        <section class="board">
-            <div class="toolbar forum-toolbar">
-                <div class="forum-tabs">
-                    <a class="forum-tab{{#tab_posts_active}} active{{/tab_posts_active}}"
-                       href="/forum/mine?tab=posts">我发的主题</a>
-                    <a class="forum-tab{{#tab_replies_active}} active{{/tab_replies_active}}"
-                       href="/forum/mine?tab=replies">我的回复</a>
+        {{#tab_replies_active}}
+        <div class="mine-replies">
+            {{#mine_replies}}
+            <div class="mine-reply">
+                <div class="mine-reply-head">
+                    <a class="mine-reply-title" href="/forum/p/{{post_id}}">{{post_title}}</a>
+                    <span class="mine-reply-meta">{{create_time}} · {{like_count}} 赞</span>
                 </div>
+                <p class="mine-excerpt">{{excerpt}}</p>
             </div>
+            {{/mine_replies}}
+        </div>
+        {{#no_replies}}<div class="panel-body"><div class="empty">还没有回复过主题。</div></div>{{/no_replies}}
+        {{/tab_replies_active}}
 
-            {{#tab_replies_active}}
-            <div class="mine-replies">
-                {{#mine_replies}}
-                <div class="mine-reply">
-                    <div class="mine-reply-head">
-                        <a class="mine-reply-title" href="/forum/p/{{post_id}}#reply-{{id}}">{{post_title}}</a>
-                        <span class="mine-reply-meta">{{create_time}}<span aria-hidden="true">·</span>{{like_count}} 赞</span>
+        {{#tab_posts_active}}
+        <div class="post-list">
+            {{#mine_posts}}
+            <div class="post-row">
+                <div>
+                    <div class="post-heading">
+                        <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
+                        {{#pinned}}<span class="badge badge--accent">置顶</span>{{/pinned}}
+                        {{#featured}}<span class="badge badge--info">精华</span>{{/featured}}
+                        {{#solution}}<span class="badge badge--mode">题解</span>{{/solution}}
+                        {{#accepted}}<span class="badge badge--ok">已解决</span>{{/accepted}}
                     </div>
-                    <p class="mine-excerpt">{{excerpt}}</p>
-                </div>
-                {{/mine_replies}}
-            </div>
-            {{#no_replies}}
-            <div class="empty"><strong>还没有回复</strong>
-                <p>去 <a class="text-link" href="/forum">论坛</a> 参与讨论。</p>
-            </div>
-            {{/no_replies}}
-            {{/tab_replies_active}}
-
-            {{#tab_posts_active}}
-            <div class="post-list">
-                {{#mine_posts}}
-                <div class="post-row">
-                    <div class="post-main">
-                        <div class="post-heading">
-                            <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
-                            {{#pinned}}<span class="badge pin">置顶</span>{{/pinned}}
-                            {{#featured}}<span class="badge feat">精华</span>{{/featured}}
-                            {{#solution}}<span class="badge sol">题解</span>{{/solution}}
-                            {{#accepted}}<span class="badge ok">已解决</span>{{/accepted}}
-                        </div>
-                        <div class="post-sub">
-                            <a href="{{ctx_url}}">{{ctx}}</a><span aria-hidden="true">·</span>
-                            <span>{{last_active_time}}</span>
-                        </div>
+                    <div class="post-sub">
+                        <a href="{{ctx_url}}">{{ctx}}</a><span>·</span>{{author}}<span>·</span>{{last_active_time}}
                     </div>
-                    <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
                 </div>
-                {{/mine_posts}}
+                <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
             </div>
-            {{#no_posts}}
-            <div class="empty"><strong>还没有发过主题</strong>
-                <p>去 <a class="text-link" href="/forum">论坛</a> 发起第一条讨论。</p>
-            </div>
-            {{/no_posts}}
-            {{/tab_posts_active}}
+            {{/mine_posts}}
+        </div>
+        {{#no_posts}}<div class="panel-body"><div class="empty">还没有发布过主题。</div></div>{{/no_posts}}
+        {{/tab_posts_active}}
 
-            <div class="board-foot">
-                <span>共 {{total}} 条</span>
-                {{pager_html}}
-            </div>
-        </section>
-    </main>
+        <div class="resultbar">
+            <span>共 {{total}} 条</span>
+            <span class="spacer"></span>
+            {{pager_html}}
+        </div>
+    </section>
+</main>
 
-    <footer class="wrap foot">
+<footer class="foot">
+    <div class="shell foot-inner">
         <span>OnlineJudge · 论坛</span>
+        <span class="spacer"></span>
         <span>C++11 · GNU G++</span>
-    </footer>
-
-    <script src="/vendor/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
-    <script src="/pager.js"></script>
+    </div>
+</footer>
+<script src="/pager.js"></script>
 </body>
-
 </html>

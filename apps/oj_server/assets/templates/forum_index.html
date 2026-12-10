@@ -1,130 +1,117 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>论坛 · OnlineJudge</title>
-    <link rel="stylesheet" href="/oj.css">
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
 </head>
 
 <body>
-    {{NAV}}
+<a class="skip" href="#main">跳到主要内容</a>
+{{NAV}}
 
-    <main class="wrap">
-        <section class="hero forum-hero">
-            <div>
-                <p class="eyebrow">COMMUNITY / FORUM</p>
-                <h1>论坛</h1>
-                <p class="desc">题目之外的讨论：站务公告、使用求助，以及学习之余的闲聊。</p>
-            </div>
-            <div class="forum-hero-actions">
-                <a class="btn" href="/forum/mine">我的主题</a>
-            </div>
-        </section>
-
-        <form class="forum-search" action="/forum/search" method="get">
-            <input type="search" name="q" placeholder="搜索主题标题或正文" aria-label="搜索主题">
-            <button class="btn primary" type="submit">搜索</button>
-        </form>
-
-        <section class="section">
-            <div class="section-head">
-                <h2>版块</h2>
-                <span class="count">共 {{board_count}} 个版块</span>
-            </div>
-            <div class="forum-grid">
-                {{#boards}}
-                <a class="forum-board-card" href="/forum/b/{{slug}}">
-                    <h3>{{name}}</h3>
-                    <p>{{description}}</p>
-                    <span class="forum-board-meta">{{post_count}} 个主题<span class="arrow"
-                            aria-hidden="true">→</span></span>
-                </a>
-                {{/boards}}
-            </div>
-            {{#no_boards}}
-            <div class="board empty"><strong>还没有版块</strong>
-                <p>管理员创建版块后会显示在这里。</p>
-            </div>
-            {{/no_boards}}
-        </section>
-
-        <div class="columns">
-            <section class="board">
-                <div class="panel-head">
-                    <h2>最新讨论</h2>
-                    <a class="reset" href="/forum/b/help">去提问</a>
-                </div>
-                <div class="post-list">
-                    {{#latest}}
-                    <div class="post-row">
-                        <div class="post-main">
-                            <div class="post-heading">
-                                <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
-                                {{#pinned}}<span class="badge pin">置顶</span>{{/pinned}}
-                                {{#featured}}<span class="badge feat">精华</span>{{/featured}}
-                                {{#solution}}<span class="badge sol">题解</span>{{/solution}}
-                                {{#accepted}}<span class="badge ok">已解决</span>{{/accepted}}
-                            </div>
-                            <div class="post-sub">
-                                <a href="{{ctx_url}}">{{ctx}}</a><span aria-hidden="true">·</span>
-                                <span>{{author}}</span><span aria-hidden="true">·</span>
-                                <span>{{last_active_time}}</span>
-                            </div>
-                        </div>
-                        <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span>
-                        </div>
-                    </div>
-                    {{/latest}}
-                </div>
-                {{#no_latest}}
-                <div class="empty"><strong>还没有讨论</strong>
-                    <p>等第一条主题出现后，这里会显示最新动态。</p>
-                </div>
-                {{/no_latest}}
-            </section>
-
-            <section class="board">
-                <div class="panel-head">
-                    <h2>热门讨论</h2>
-                </div>
-                <div class="post-list">
-                    {{#hot}}
-                    <div class="post-row">
-                        <div class="post-main">
-                            <div class="post-heading">
-                                <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
-                                {{#pinned}}<span class="badge pin">置顶</span>{{/pinned}}
-                                {{#solution}}<span class="badge sol">题解</span>{{/solution}}
-                                {{#accepted}}<span class="badge ok">已解决</span>{{/accepted}}
-                            </div>
-                            <div class="post-sub">
-                                <a href="{{ctx_url}}">{{ctx}}</a><span aria-hidden="true">·</span>
-                                <span>{{author}}</span>
-                            </div>
-                        </div>
-                        <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span>
-                        </div>
-                    </div>
-                    {{/hot}}
-                </div>
-                {{#no_hot}}
-                <div class="empty"><strong>暂时没有热门主题</strong>
-                    <p>回复和点赞多起来之后，这里会显示全站最受关注的内容。</p>
-                </div>
-                {{/no_hot}}
-            </section>
+<main id="main" class="shell page">
+    <div class="page-head">
+        <div>
+            <h1 class="page-title">论坛</h1>
+            <p class="page-sub">题目之外的讨论：站务公告、使用求助，以及学习之余的闲聊。</p>
         </div>
-    </main>
+        <span class="spacer"></span>
+        <div class="page-actions">
+            <a class="btn btn-sm" href="/forum/mine">我的主题</a>
+        </div>
+    </div>
 
-    <footer class="wrap foot">
+    <form class="filterbar" action="/forum/search" method="get" role="search">
+        <div class="field field--grow">
+            <label class="label" for="q">搜索主题</label>
+            <input class="input" id="q" type="search" name="q" placeholder="搜索主题标题或正文">
+        </div>
+        <div class="actions">
+            <button class="btn btn-primary" type="submit">搜索</button>
+        </div>
+    </form>
+
+    <section class="sec" aria-label="版块列表">
+        <div class="sec-hd">
+            <h2>版块</h2>
+            <span class="micro">共 {{board_count}} 个版块</span>
+        </div>
+        <div class="grid grid-3">
+            {{#boards}}
+            <a class="panel board-card" href="/forum/b/{{slug}}">
+                <h3>{{name}}</h3>
+                <p>{{description}}</p>
+                <div class="board-card-foot"><span><b>{{post_count}}</b> 个主题</span></div>
+            </a>
+            {{/boards}}
+        </div>
+        {{#no_boards}}<div class="panel"><div class="empty">还没有可用的版块。</div></div>{{/no_boards}}
+    </section>
+
+    <div class="grid grid-2" style="margin-top: 18px">
+        <section class="panel" aria-label="最新讨论">
+            <div class="panel-hd">
+                <h2 class="panel-title">最新讨论</h2>
+                <span class="spacer"></span>
+                <a class="btn btn-sm btn-ghost" href="/forum/b/help">去提问</a>
+            </div>
+            <div class="post-list">
+                {{#latest}}
+                <div class="post-row">
+                    <div>
+                        <div class="post-heading">
+                            <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
+                            {{#pinned}}<span class="badge badge--accent">置顶</span>{{/pinned}}
+                            {{#featured}}<span class="badge badge--info">精华</span>{{/featured}}
+                            {{#solution}}<span class="badge badge--mode">题解</span>{{/solution}}
+                            {{#accepted}}<span class="badge badge--ok">已解决</span>{{/accepted}}
+                        </div>
+                        <div class="post-sub">
+                            <a href="{{ctx_url}}">{{ctx}}</a><span>·</span>{{author}}<span>·</span>{{last_active_time}}
+                        </div>
+                    </div>
+                    <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
+                </div>
+                {{/latest}}
+            </div>
+            {{#no_latest}}<div class="panel-body"><div class="empty">还没有讨论。</div></div>{{/no_latest}}
+        </section>
+
+        <section class="panel" aria-label="热门讨论">
+            <div class="panel-hd"><h2 class="panel-title">热门讨论</h2><span class="spacer"></span><span class="micro">按回复与点赞排序</span></div>
+            <div class="post-list">
+                {{#hot}}
+                <div class="post-row">
+                    <div>
+                        <div class="post-heading">
+                            <a class="post-title" href="/forum/p/{{id}}">{{title}}</a>
+                            {{#pinned}}<span class="badge badge--accent">置顶</span>{{/pinned}}
+                            {{#featured}}<span class="badge badge--info">精华</span>{{/featured}}
+                            {{#solution}}<span class="badge badge--mode">题解</span>{{/solution}}
+                            {{#accepted}}<span class="badge badge--ok">已解决</span>{{/accepted}}
+                        </div>
+                        <div class="post-sub">
+                            <a href="{{ctx_url}}">{{ctx}}</a><span>·</span>{{author}}<span>·</span>{{last_active_time}}
+                        </div>
+                    </div>
+                    <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
+                </div>
+                {{/hot}}
+            </div>
+            {{#no_hot}}<div class="panel-body"><div class="empty">还没有讨论。</div></div>{{/no_hot}}
+        </section>
+    </div>
+</main>
+
+<footer class="foot">
+    <div class="shell foot-inner">
         <span>OnlineJudge · 论坛</span>
+        <span class="spacer"></span>
         <span>C++11 · GNU G++</span>
-    </footer>
-
-    <script src="/vendor/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
+    </div>
+</footer>
 </body>
-
 </html>

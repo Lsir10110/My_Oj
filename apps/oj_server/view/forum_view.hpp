@@ -72,7 +72,7 @@ namespace ns_forum_view
                    std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_index");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("board_count", std::to_string(boards.size()));
             for (const auto &b : boards)
             {
@@ -98,7 +98,7 @@ namespace ns_forum_view
                        const ListOptions &opts, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_board");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("name", ns_view::HtmlEscape(board.name));
             root.SetValue("slug", ns_view::HtmlEscape(board.slug));
             root.SetValue("description", ns_view::HtmlEscape(board.description));
@@ -126,7 +126,7 @@ namespace ns_forum_view
                          const ListOptions &opts, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_problem");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("number", ns_view::HtmlEscape(number));
             root.SetValue("title", ns_view::HtmlEscape(title));
             root.SetValue("total", std::to_string(total));
@@ -161,7 +161,7 @@ namespace ns_forum_view
                       const PostOptions &opts, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_post");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("id", std::to_string(post.id));
             root.SetValue("title", ns_view::HtmlEscape(post.title));
             root.SetValue("author", ns_view::HtmlEscape(post.author_name));
@@ -172,6 +172,7 @@ namespace ns_forum_view
             root.SetValue("view_count", std::to_string(post.view_count));
             root.SetValue("body_html", ns_markdown::Renderer::ToHtml(post.body));
             root.SetValue("post_liked_attr", post.liked ? "true" : "false");
+            root.SetValue("post_like_disabled", post.status == 0 ? "" : " disabled");
             if (post.liked)
                 root.AddSectionDictionary("post_liked");
             if (post.status == 0)
@@ -274,13 +275,15 @@ namespace ns_forum_view
                       int total, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_mine");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             const bool reply_tab = (tab == "replies");
             root.SetValue("total", std::to_string(total));
             if (reply_tab)
                 root.AddSectionDictionary("tab_replies_active");
             else
                 root.AddSectionDictionary("tab_posts_active");
+            root.SetValue("tab_posts_class", reply_tab ? "forum-tab" : "forum-tab active");
+            root.SetValue("tab_replies_class", reply_tab ? "forum-tab active" : "forum-tab");
             root.SetValue("pager_html", ns_view::View::PagerHtml(
                                             "/forum/mine",
                                             std::string("tab=") + (reply_tab ? "replies" : "posts") + "&",
@@ -315,7 +318,7 @@ namespace ns_forum_view
                         int page, int max_page, int total, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_search");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("keyword", ns_view::HtmlEscape(keyword));
             root.SetValue("total", std::to_string(total));
             root.SetValue("pager_html", ns_view::View::PagerHtml(
@@ -354,7 +357,7 @@ namespace ns_forum_view
         bool FormPage(const PostForm &form, std::string *html)
         {
             ctemplate::TemplateDictionary root("forum_form");
-            root.SetValue("NAV", ns_view::NavHtml());
+            root.SetValue("NAV", ns_view::ArenaNavHtml());
             root.SetValue("post_id", std::to_string(form.post_id));
             root.SetValue("title_value", ns_view::HtmlEscape(form.title));
             root.SetValue("body_value", ns_view::HtmlEscape(form.body));
