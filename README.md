@@ -8,7 +8,7 @@
 
 - **调度层**：`apps/oj_server/` —— 题库、用户、提交、管理端、负载均衡、异步队列
 - **执行层**：`apps/compile_server/` —— 编译用户代码、在受限子进程中运行、回传结果
-- **公共层**：`libs/common/` —— 日志、工具、PBKDF2、JWT、判题机口令；`libs/vendor/httplib.h` —— header-only HTTP 库
+- **公共层**：`libs/common/` —— 日志、工具、PBKDF2、JWT、判题机口令、数据库连接看护（`DbWatchdog`）；`libs/vendor/httplib.h` —— header-only HTTP 库
 
 ## 功能概览
 
@@ -118,9 +118,11 @@ my-oj/
 │   │   │   └── problem_set_view.hpp 题单列表/详情/管理端渲染
 │   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
 │   │   ├── assets/
-│   │   │   ├── templates/       服务端模板
-│   │   │   │   └── partials/nav.html  公共导航（S4b 统一注入）
-│   │   │   └── static/          静态页面、样式、导航脚本（navboot/navbar）与本地 ACE/jQuery
+│   │   │   ├── templates/       服务端模板（27 个页面）
+│   │   │   │   └── partials/      nav_arena.html（{{NAV}}）、footer.html（{{FOOT}}）
+│   │   │   └── static/          静态页、Arena 样式/导航脚本、图标与本地 ACE/jQuery
+│   │   │       ├── ui/          arena.css、nav-arena.js
+│   │   │       └── icons/       操作图标 SVG（24×24，currentColor）
 │   │   └── conf/                判题机列表、口令、发信配置
 ├── db/migrations/               数据库脚本（建库与增量升级 001–018）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本
@@ -139,6 +141,7 @@ my-oj/
 | ctemplate | `-lctemplate` | 服务端模板渲染 |
 | libmysqlclient | `-lmysqlclient` | 数据库访问 |
 | OpenSSL | `-lcrypto` | PBKDF2、HMAC-SHA256 |
+| Boost | `libboost-dev`（仅头文件） | `Util.hpp` 的字符串处理 |
 | curl | 命令行工具 | 可选，`curl` 发信后端 |
 | systemd | 可选 | 以专用用户运行判题机 |
 
@@ -147,7 +150,7 @@ Ubuntu / Debian 安装示例：
 ```bash
 sudo apt update
 sudo apt install -y build-essential default-libmysqlclient-dev \
-    libjsoncpp-dev libctemplate-dev libssl-dev mysql-server curl
+    libjsoncpp-dev libctemplate-dev libssl-dev libboost-dev mysql-server curl
 ```
 
 ## 快速开始
@@ -160,8 +163,8 @@ cd /path/to/my-oj
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–015），全新库可整目录顺序执行
-for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-5]_*.sql; do
+# 其余升级脚本按编号顺序执行（002–018），全新库可整目录顺序执行
+for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-8]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
 
@@ -504,8 +507,9 @@ systemctl list-timers my-oj-backup.timer
 先做 P0 基础层，再按页面分批迁移。当前状态：
 
 - **已迁移（P0–P4）**：首页（`/`）、题库列表（`/all_questions`）、题目页（`/question/{n}`）、提交记录列表（`/submissions`）、提交详情（`/submission/{id}`）、登录/注册/找回密码/修改密码/换绑邮箱（静态页）、用户主页（`/user/{username}`）、论坛（`/forum` 首页/版块/题目讨论/搜索/帖子详情/发帖编辑/我的主题）、题单（`/problem_sets`、`/problem_set/{id}`）、管理后台全部页面（`/admin/*`）均使用新壳 `assets/templates/partials/nav_arena.html` + `assets/static/ui/arena.css` + `assets/static/ui/nav-arena.js`。
-- **管理后台样式隔离**：管理端沿用旧版语义类名，`arena.css` 末尾有 `.admin-page` 作用域兼容层，把旧组件映射到 Arena 设计令牌，不污染公开页同名组件（如 `.board`/`.entry`）；旧 `oj.css`、`partials/nav.html`、`navbar.js`、`navboot.js` 已不再被任何页面引用（文件保留便于回滚）。
-- **前端路由约定**：公开静态页与模板页统一首屏主题恢复脚本 + `/ui/nav-arena.js` 渲染登录态与管理入口；管理端顶栏下增加 sticky 的 `.admin-tabs` 导航，`current` 只标记当前页。
+- **管理后台样式隔离**：管理端沿用旧版语义类名，`arena.css` 末尾有 `.admin-page` 作用域兼容层，把旧组件映射到 Arena 设计令牌，不污染公开页同名组件（如 `.board`/`.entry`）；旧 `oj.css`、`partials/nav.html`、`navbar.js`、`navboot.js` 已于 2026-12-10 删除（需要回滚时从 git 历史取）。
+- **公共片段**：27 个 ctemplate 页面统一写 `{{NAV}}` / `{{FOOT}}`，分别由 `partials/nav_arena.html`、`partials/footer.html` 注入；6 个静态页不经过 ctemplate，内联同构页脚，改页脚时两处都要同步。
+- **前端路由约定**：公开静态页与模板页统一首屏主题恢复脚本 + `/ui/nav-arena.js` 渲染登录态与管理入口；管理端顶栏下增加 sticky 的 `.admin-tabs` 导航，当前项用 `aria-current="page"` / `.current` 标记。
 - **双主题**：暗色为默认，顶栏日/月按钮切换亮色；偏好写 `localStorage["oj-theme"]`，页面 `<head>` 内联脚本在首屏前恢复，避免闪白。导航登录态由提示 Cookie（`oj_nav_user` / `oj_nav_admin`）同步渲染，不产生"先登录后用户名"的闪跳。
 - **新增接口**：`GET /api/hot-tags?limit=`（题库标签聚合，首页热门标签用，见 `docs/api.md`）。
 - **约定**：`docs/` 下的设计/评估文档不入 Git（本地用 `.git/info/exclude` 忽略，不写进仓库 `.gitignore`）。

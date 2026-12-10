@@ -1,216 +1,254 @@
-# 前端风格指南（OnlineJudge）
+# 前端风格指南（Arena）
 
-> 本文件是**后续所有前端开发的统一约定**。新页面、新组件先对照这里，再动手写代码。
-> 样式实现集中在一个文件：[`../apps/oj_server/assets/static/oj.css`](../apps/oj_server/assets/static/oj.css)；
-> 页面模板里只保留"这一页独有的版式"，不重复定义公共组件。
+> 适用：`apps/oj_server` 的全部服务端渲染页面与静态认证页。更新：2026-12-10（P0–P4 收口后重写）。
+> 样式唯一源：[`../apps/oj_server/assets/static/ui/arena.css`](../apps/oj_server/assets/static/ui/arena.css)；
+> 顶栏/页脚唯一源：[`nav_arena.html`](../apps/oj_server/assets/templates/partials/nav_arena.html)、
+> [`footer.html`](../apps/oj_server/assets/templates/partials/footer.html)。
+> 本文替代旧 `oj.css` 时代的规则；旧文件已删除，不要从历史里恢复。
 
 ---
 
-## 1. 设计语言
+## 0. 不变量
 
-| 项目 | 值 |
+1. **无构建工具**：不引入 npm、CSS 预处理器、Tailwind、React/Vue；浏览器直接加载 `arena.css` 与普通 JS。
+2. **双主题**：暗色默认，亮色通过 `html[data-theme="light"]` 覆盖同一组 CSS 变量；页面不写死颜色。
+3. **一套壳**：27 个 ctemplate 页面统一 `{{NAV}}` + `{{FOOT}}`；6 个静态页内联同构顶栏/页脚，不另做设计。
+4. **管理端不另起炉灶**：管理页复用 `.admin-page` 作用域兼容层；公开页不得使用 `wrap/board/entry/table-wrap/field-row` 等旧管理类名。
+5. **服务端优先**：列表筛选、分页、权限与状态判定都在服务端；JS 只做渐进增强（主题、下拉、分页输入夹取、编辑器、轮询）。
+6. **可访问性**：每页有 skip link、单一 `main#main`、可见焦点、表单 label；颜色不是唯一信息载体。
+
+## 1. 设计令牌
+
+所有颜色/圆角/字体都取自 `arena.css` 的 `:root` 与 `html[data-theme="light"]`。**页面内联样式只允许版式尺寸，不写颜色。**
+
+### 1.1 暗色（默认）
+
+| 令牌 | 值 | 用途 |
+| --- | --- | --- |
+| `--bg` | `#0f1420` | 页面底色 |
+| `--panel` | `#18212f` | 面板/卡片 |
+| `--raised` | `#1f2a3b` | 抬升块、输入框底 |
+| `--sunk` | `#0b1019` | 凹陷/代码底 |
+| `--line` / `--line-soft` | `#2a3649` / `rgba(42,54,73,.6)` | 描边 |
+| `--text` / `--muted` / `--muted-hi` | `#e6edf7` / `#94a3b8` / `#64748b` | 正文/次要/弱化 |
+| `--accent` / `--accent-hi` / `--accent-ink` | `#f79009` / `#ff9d1f` / `#0f1420` | 强调/悬停/强调底上的文字 |
+| `--topbar-bg` | `rgba(15,20,32,.94)` | sticky 顶栏 |
+| `--hover` / `--hover-line` / `--hover-soft` / `--hover-row` | `#263347` / `#3d4d68` / `rgba(31,42,59,.6)` / `rgba(31,42,59,.62)` | 悬停 |
+| `--v-ac` / `--v-wa` / `--v-warn` / `--v-pend` | `#12b76a` / `#f04438` / `#fec84b` / `#53b1fd` | 结论色 |
+
+### 1.2 亮色
+
+| 令牌 | 值 |
 | --- | --- |
-| 底色 | `--oj-paper: #f7f8fc` |
-| 卡片/导航底色 | `--oj-surface: #fff` |
-| 正文色 | `--oj-ink: #171a31` |
-| 次要文字 | `--oj-muted: #62667b` |
-| 描边 | `--oj-line: #e5e7f0` |
-| 主色（强调/主按钮/当前页） | `--oj-accent: #5741bd` |
-| 主色浅底 | `--oj-soft: #f0ecff` |
-| 等宽字体 | `--oj-mono`（`ui-monospace, "Cascadia Code", Consolas`） |
-| 正文字体 | `Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei"` |
-| 圆角 | 卡片 13–16px，按钮/输入框 8px，胶囊 6px |
-| 页面宽度 | `min(1120px, 100% - 64px)`（见 `.wrap`） |
+| `--bg` / `--panel` / `--raised` / `--sunk` | `#f7f8fc` / `#ffffff` / `#f7f8fc` / `#f0f2f8` |
+| `--line` / `--line-soft` | `#e5e7f0` / `rgba(229,231,240,.75)` |
+| `--text` / `--muted` / `--muted-hi` | `#171a31` / `#62667b` / `#8b90a3` |
+| `--accent` / `--accent-hi` / `--accent-ink` | `#5741bd` / `#4a36a6` / `#ffffff` |
+| `--v-ac` / `--v-wa` / `--v-warn` / `--v-pend` | `#0f9d58` / `#c0392b` / `#b8860b` / `#2f7fd1` |
 
-语义色：成功/通过 `#e8f7ee` + `#226442`；警告/中等 `#fff4db` + `#785013`；
-错误/困难 `#fdecef` + `#9e324a`。**不要再引入新的品牌色**。
+### 1.3 固定参数
 
-视觉基调：浅色、低饱和、留白充足；紫色只用于强调（主按钮、当前页、链接、徽标），
-大面积色块只出现在 hero 渐变（`#faf8ff → #eee8ff`）和代码块（深色 `#0f172a`）。
-
-### 图标规范（2026-12-09 起）
-
-操作类图标统一放在 `apps/oj_server/assets/static/icons/`，预览页 `/icons/index.html`。
-新图标必须沿用同一套参数，不再使用 emoji 或文字符号充当操作图标：
-
-- 画布：`width="24" height="24" viewBox="0 0 24 24"`，显示尺寸 16px（菜单/按钮）/ 24px（页面大图标）；
-- 线条：`fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"`；
-- 颜色不写死，靠 `currentColor` 继承；前端用 CSS `mask`（见 `navbar.js` 的 `.user-menu a::before`）
-  把 SVG 当形状、用 `background-color: currentColor` 填色，这样 hover/当前项变色时图标自动跟随；
-- 新增图标直接加文件到 `icons/` 并补进预览页，不需要改构建脚本。
-
----
+- 圆角：`--radius: 5px`（按钮/输入/面板统一；胶囊用 `999px` 时只用于状态/标签）。
+- 正文字体：`--sans`（Segoe UI / PingFang SC / Microsoft YaHei）；代码：`--mono`。
+- 版心：`.shell` 最大 `1320px`，左右 `20px`；页面纵向 `.page { padding-block: 20px 64px; }`。
+- 断点：`1180 / 1080 / 900 / 760 / 520px`；窄屏顶栏、表格、双栏、管理导航分别降级。
+- 语义色只用于结论/状态；不要拿 `--v-wa` 当品牌色做大面积背景。
 
 ## 2. 页面骨架
 
-每个页面都遵循同一套骨架，顺序不可颠倒：
+### 2.1 模板页（27 个）
+
+顺序固定，除 `<title>`、页面自有 `<style>` 与末尾脚本外不要增删结构：
 
 ```html
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
 <head>
-    <style>/* 只写本页独有版式 */</style>
-    <!-- 必须是最后一个样式表，用来覆盖各页旧样式 -->
-    <link rel="stylesheet" href="/oj.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题库 · OnlineJudge</title>
+    <!-- 必须早于样式表：首屏前恢复主题，避免闪白 -->
+    <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="/ui/arena.css">
+    <style>/* 只写这一页独有的版式；不要覆盖全局组件颜色 */</style>
 </head>
 <body>
-    <header class="top">
-        <div class="wrap topbar">
-            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>OnlineJudge</a>
-            <nav class="nav" aria-label="主导航">
-                <a class="nav-btn" href="/">首页</a>
-                <a class="nav-btn" href="/all_questions">题库</a>
-                <a class="nav-btn" href="/submissions">提交记录</a>
-            </nav>
-            <!-- 登录态区由首屏脚本同步渲染，放在登录入口原位置；不要改成静态链接 -->
-            <script src="/navboot.js"></script>
-        </div>
-    </header>
-
-    <main class="wrap">…</main>
-
-    <footer class="wrap foot">
-        <span>OnlineJudge · …</span>
-        <span>…</span>
-    </footer>
-
-    <script src="http://code.jquery.com/jquery-2.1.1.min.js"></script>
-    <script src="/navbar.js"></script>
+<a class="skip" href="#main">跳到主要内容</a>
+{{NAV}}                 <!-- 含顶栏 + /ui/nav-arena.js -->
+<main id="main" class="shell page">
+    <div class="page-head">
+        <div><h1 class="page-title">题库</h1><p class="page-sub">一句话说明。</p></div>
+        <span class="spacer"></span>
+    </div>
+    <section class="panel">…</section>
+</main>
+{{FOOT}}
+<script>/* 页面脚本；需要分页输入夹取时先引 /pager.js */</script>
 </body>
+</html>
 ```
 
-### 硬规则
+- `{{NAV}}` 由 `view/common_view.hpp::ArenaNavHtml()` 在进程启动时读 `partials/nav_arena.html`；
+  `{{FOOT}}` 由 `ArenaFootHtml()` 读 `partials/footer.html`。两者都在 27 个渲染函数的 `root` 字典里 `SetValue`。
+- 模板按文件名缓存：**改模板或 partial 后必须重启 `oj_server`**，否则仍是旧页面。
+- `pager_html` 由 C++ `View::PagerHtml()` 产出；需要页码输入夹取的页面（11 个）在末尾引 `/pager.js`。
 
-1. **全站只有一条导航栏**。管理端不另做导航样式，也不在导航项里塞管理子菜单：
-   管理分区用导航栏下方的一条 `.admin-tabs` 细栏（管理后台｜题目管理｜用户管理｜操作日志）。
-   用户名/「管理」入口在各页面行为一致（都可点开下拉菜单），不再有“安静模式”，也不允许换一套导航样式。
-2. 导航栏登录态区（`#login_entry` / `#admin_entry`）由**首屏脚本** `/navboot.js` 负责：
-   登录成功时服务端下发 `oj_nav_user` / `oj_nav_admin` 两个提示 Cookie（非 HttpOnly，只用于渲染，
-   不承载权限——`/admin/*` 仍每次现查库），`navboot.js` 在 HTML 解析阶段同步 `document.write` 出用户名和
-   「管理」入口，浏览器首帧即最终态，切换页面/刷新时不会闪跳。`navbar.js` 只负责用户名下拉菜单、
-   `/me` 兜底（老会话没有提示 Cookie 时才异步补入口），页面自己的脚本**不要**再改这两处。
-3. `.current`：普通导航项由 `navbar.js` 按路径加；「管理」入口由 `navboot.js` 在渲染时带 `current`
-   （路径以 `/admin` 开头），模板里不要手写。
-4. 所有页面在 `</style>` 之后引入 `/oj.css`；需要覆盖旧样式时靠**后者优先**，不要用 `!important` 堆特异度。
-5. 不引入构建工具、CSS 预处理器和前端框架；jQuery 只用于既有页面的 AJAX（新页面优先用原生 DOM）。
+### 2.2 静态页（6 个）
 
----
+`index.html`、`login.html`、`register.html`、`reset.html`、`account_password.html`、`account_email.html`
+不经 ctemplate，直接由 `main.cc` 静态服务。它们必须手工内联与 `nav_arena.html` / `footer.html` **同构**的
+顶栏、页脚和 `<script src="/ui/nav-arena.js"></script>`，并保留 `<head>` 内联主题脚本。改公共顶栏/页脚时
+两处一起改，验收时用 diff/curl 检查。
 
-## 3. 组件清单（只用这些类）
+### 2.3 硬规则
 
-| 组件 | 类名 | 说明 |
+- 每页只有一个 `<main id="main">`；顶栏是 `<header class="topbar">`；页脚是 `<footer class="foot">`。
+- 顶栏/页脚不写页面级文案（旧版“题库/论坛/管理后台”分区标签已统一为站点页脚）。
+- 不引用 `/oj.css`、`/navbar.js`、`/navboot.js`、`partials/nav.html`（均已删除）。
+- 新页面不引 jQuery/CDN；唯一例外是既有作答页 `one_question.html` 的 ACE 编辑器链。
+- 页面自有 CSS 建议 ≤60 行；重复出现的样式先加到 `arena.css` 的对应分区。
+
+## 3. 顶栏、登录态与主题
+
+### 3.1 结构
+
+`nav_arena.html` 固定为：`.topbar > .shell.topbar-inner`，内含 `.brand`、`.mainnav#mainnav`
+（首页/题库/论坛/提交记录，带 `data-nav`）、`.topbar-right`（`.theme-toggle` + `.nav-auth#nav-auth`）。
+`.mainnav` 的管理入口由 JS 动态插入；`.nav-auth` 的登录/注册或头像菜单也由 `nav-arena.js` 渲染。
+
+### 3.2 登录态
+
+- 登录成功时服务端下发提示 Cookie：`oj_nav_user`（URL 编码的用户名）与 `oj_nav_admin`（`1`/空），
+  `Path=/; SameSite=Lax; Max-Age=7200`；退出时清空。
+- 这两个 Cookie **不是凭据**，只用于首屏渲染；`/admin/*` 仍每次现查库鉴权。手改最多多看到一个入口。
+- `nav-arena.js` 读取 Cookie，直接生成用户名/管理入口/下拉菜单，避免“先登录后用户名”的闪跳；
+  不要再用 `/me` 异步补入口，也不要写 `window.NAVBAR_QUIET`。
+- `aria-current="page"` 由 `nav-arena.js` 按 `location.pathname` 设置；模板不手写当前项
+  （管理端 `.admin-tabs` 例外：服务端渲染 `.current`）。
+
+### 3.3 主题
+
+- `<head>` 内联脚本读 `localStorage["oj-theme"]`，合法值 `light`/`dark`；缺省按暗色。
+- `#theme-toggle` 切换 `html[data-theme]` 并回写 localStorage；按钮同步 `aria-label/title/aria-pressed`。
+- 新增颜色一律走变量；需要 JS 读取颜色时用 `getComputedStyle(document.documentElement).getPropertyValue('--…')`，
+  不要复制十六进制值。
+- ACE 编辑器主题跟随页面：暗色 `tomorrow_night`，亮色 `tomorrow`；其他页面不因主题切换重建 DOM。
+
+### 3.4 管理导航
+
+管理页在 `{{NAV}}` 之后、`<main>` 之前放 `.admin-tabs > .admin-tabs-inner`，8 个入口固定顺序：
+管理后台 / 题目管理 / 题单管理 / 用户管理 / 论坛管理 / 操作日志 / 运行指标 / 邮件自检。
+当前项只加一个 `.current`（或 `aria-current="page"`），不要重复标记；管理页 `<main>` 必须带 `admin-page`。
+
+## 4. 组件清单
+
+只使用 `arena.css` 已定义的类；下表是常用面，不是全部。新增组件先加 CSS 分区，再写模板。
+
+| 场景 | 类名 | 要点 |
 | --- | --- | --- |
-| 页面容器 | `.wrap` | 统一宽度和左右留白 |
-| 主视觉 | `.hero` `.eyebrow` `.kicker` `.actions` `.desc` `.intro` | 渐变底 + 右侧网格纹理由 `.hero::before` 提供 |
-| 按钮 | `.btn` `.btn.primary` `.btn.danger` | 高度 38px，图标与文字间距 6px |
-| 文本链接 | `.text-link` `.link` `.link.danger` | 链接用主色，不加下划线，hover 才加 |
-| 卡片 | `.card` `.card-head` `.card-top` `.card-body` | 表格型页面用 `.board` |
-| 区块标题 | `.section-head` / `.sectionhead` + `.count` | 标题在左，计数胶囊在右 |
-| 工具条 | `.toolbar` `.search` `.filters` `.filter` `.shortcut` `.toolbar-actions` | 搜索框 + 分段筛选 + 排序；表单里"筛选/重置"用 `.toolbar-actions` 包一组 `.btn`，不要用 `.filter` |
-| 标签 | `.tag` `.tags` | 椭圆标签，`inline-flex` + 固定高度 + `line-height:1`，保证文字落在几何中心 |
-| 表格 | `.table-wrap table` `.mono` | 行高 49px，hover 变 `#faf9ff` |
-| 空状态 | `.empty` | `<strong>` 一句结论 + `<p>` 一句建议 + 可选清除按钮 |
-| 底栏 | `.board-foot` `.pager` `.reset` | 左侧统计，右侧翻页/重置 |
-| 状态胶囊 | `.pill` + `.easy/.medium/.hard/.good/.warn/.bad/.soft/.plain` + `.v-AC/.v-WA/...` | 结论色沿用判题枚举 |
-| 题目三态 | `.pill.st-pass` / `.st-trying` / `.st-failed` | 通过绿 / 尝试中黄 / 未通过红；仅有草稿且从未提交才是"尝试中"，提交过（含在途）即"通过/未通过"；未尝试显示"—"，不得写"未开始" |
-| 草稿状态 | `.draft-state` + `.ok/.saving/.error` | 作答页编辑器操作区右侧，只显示"保存中/已保存 HH:MM:SS/失败"，不阻塞编辑 |
-| 草稿选择条 | `.draft-choice` | 本地缓冲与服务端草稿冲突时出现，两个按钮：恢复本地内容 / 使用服务端草稿；默认 `hidden` |
-| 表单 | `.fields` `.field-row` `.hint` `.err` `.notice` | 出错时在按钮上方给 `.err`，不要用 `alert()` |
-| 元信息 | `.meta` + `<dl><dt><dd>` | 详情页摘要区 |
-| 代码/输出 | `.code` `.stdout` `.stderr` `.lang` | 代码块深色、输出浅色，最大高度内滚动 |
-| 面包屑 | `.crumb` `.back` | 详情页返回上一层 |
-| 管理分区 | `.admin-tabs` `.admin-tabs-inner` | 管理端专属细栏，当前项 `.current` |
-| 管理概览 | `.page-head` `.metrics` `.metric` `.columns` `.panel-head` `.list` `.entry` `.activity` | 后台首页与列表页 |
-| 登录/注册 | `.auth` `.auth-body` `.scene` `.steps-list` | 左表单右场景说明 |
+| 版心/页 | `.shell` `.page` `.page-head` `.page-title` `.page-sub` `.spacer` | 标题左、操作右 |
+| 面板 | `.panel` `.panel-hd` `.panel-title` `.panel-body` `.panel-ft` `.panel--flat` `.panel--sunk` | 公开页主容器；不要用 `.card` |
+| 栅格 | `.grid` `.grid-2/3/4` `.grid-split` `.grid-auto` `.stack` `.stack-sm` `.sec` `.sec-hd` | 窄屏自动降级 |
+| 统计 | `.stat` `.stat-num` `.stat-label` `.stat-foot` `.stat--accent/ok/warn/info` `.meter` `.legend` | 只用于真实统计 |
+| 按钮 | `.btn` `.btn-primary` `.btn-ghost` `.btn-sm` `.btn-lg` `.btn-block` `.btn-danger` | 危险动作加 `confirm()` |
+| 表单 | `.field` `.label` `.input` `.select` `.textarea` `.hint` `.err` `.check` `.form-row` `.filterbar` | 错误放 `.err`，不弹 `alert()` |
+| 表格 | `.tbl` `.table-wrap`（仅管理兼容） `.mono` `.num` | 公开页用 `.tbl`；数字右对齐/等宽 |
+| 状态 | `.pill` + `.v-AC/.v-WA/...`；`.st-pass/.st-trying/.st-failed`；`.badge` `.badge--accent/info/ok/mode` | 结论色 + 文字双编码 |
+| 提示 | `.alert` `.alert--wa/ac/warn/info` `.notice` `.empty` | 空态：结论 + 下一步 |
+| 分页 | `.pager` `.pg-*` `.pg-jump` `.pg-input` `.resultbar` | 后端 `PagerHtml` 产出；不要手写页码逻辑 |
+| 题面 | `.md` `.md-code` `.md-sample` | 只由 `markdown.hpp` 产出 |
+| 代码/输出 | `.codeblock` `pre.code` `pre.stdout` `pre.stderr` `.kv` | 长内容限高滚动 |
+| 热力图 | `.heatmap-svg` `.hm-label` `.h-pad` `.h-l0..h-l4` | 后端 SVG；颜色用 `--v-ac` 梯度 |
+| 论坛 | `.post-row` `.post-title` `.post-meta` `.post-sub` `.reply` `.reply-hd` `.author` `.likebtn` | 作者名统一链 `/user/{name}` |
+| 个人主页 | `.profile-head` `.profile-avatar` `.profile-name` `.role-badge` `.profile-stats`（页面局部） | 统计卡 + 热力图 |
+| 管理兼容 | `.admin-page` 作用域内的 `.wrap` `.hero` `.board` `.entry` `.table-wrap` `.field-row` 等 | 只在管理页用；公开页禁止 |
+| 页脚 | `.foot` `.foot-inner` | 由 `{{FOOT}}` 注入 |
 
-### 草稿交互（M4-4a）
+补充：
 
-- 登录用户在作答页输入即自动保存，状态文字只做提示，**不弹窗、不阻塞**；
-- 恢复完成前禁止自动保存，避免初始代码覆盖草稿；恢复后标记为 clean，刷新不应重复弹冲突条；
-- 未登录不写服务端草稿，也不读写 `localStorage`，页面明确提示"登录后自动保存草稿"；
-- 提交受理成功、点击"恢复初始代码"（需确认）后删除草稿；退出登录清理本浏览器兜底副本。
+- `.author` 在论坛列表/详情中已统一为 `<a class="author" href="{{author_url}}">`；`author_url` 由
+  `forum_view.hpp` 生成（用户名为 `[A-Za-z0-9_]{1,32}`，可直接拼路径）。
+- `.admin-page` 兼容层是 P4 的过渡层，不是新公开 API；新管理页优先用 Arena 类，旧类只做映射。
+- 分页、三态、热力图、Markdown 的类名是后端契约，改名会破坏回归脚本，先改测试再改样式。
 
-### 状态与语义映射（判题结果）
+## 5. ctemplate 约定
 
-| 判题值 | 胶囊类 | 展示文字 |
-| --- | --- | --- |
-| `AC` | `.v-AC` | 答案正确 |
-| `WA` | `.v-WA` | 答案错误 |
-| `CE` | `.v-CE` | 编译错误 |
-| `TLE` | `.v-TLE` | 超出时间限制 |
-| `MLE` | `.v-MLE` | 超出内存限制 |
-| `RE` | `.v-RE` | 运行错误 |
-| `SE` | `.v-SE` | 系统错误 |
-| `PENDING` | `.v-PENDING` | 判题中 |
+- 模板目录 `apps/oj_server/assets/templates/`，静态根 `apps/oj_server/assets/static/`；
+  `view/common_view.hpp` 以相对路径 `./assets/templates/partials/...` 读取（工作目录必须是 `apps/oj_server`）。
+- 所有页面字典都要设置 `NAV` 与 `FOOT`；新增渲染函数照抄现有 `root.SetValue(...)` 两行。
+- **不支持 `{{^section}}`**：反向 section 会让 `GetTemplate` 返回 `nullptr`，直接 `Expand` 会段错误。
+  空态用正向 section（C++ 里 `AddSectionDictionary("no_rows")`）。
+- `{{VAR}}` 默认不转义：用户可控内容（用户名、标题、正文、代码、输出、URL 参数）必须在 C++ 侧
+  `HtmlEscape()`；只有 `body_html` 这类已由 Markdown 渲染器产出并清洗的字段可用 `{{{body_html}}}`。
+- 子字典用 `AddSectionDictionary`；循环内变量只在该子字典有效。
+- 模板缓存：改模板/partial 后重启 `oj_server`；回归脚本会检查未解析的 `{{...}}`。
 
-难度：`简单 → .easy`、`中等 → .medium`、`困难 → .hard`。
+## 6. JavaScript 约定
 
----
+- 新代码用原生 DOM；不要新增 jQuery 依赖。`one_question.html` 的 jQuery + ACE 是历史例外，改动时保持
+  本地 vendor 路径、纯文本兜底与 `try/catch`。
+- 渐进增强：无 JS 时表单仍可提交、分页链接仍可点、代码仍可读；JS 只做增强。
+- `nav-arena.js`：全站唯一导航脚本，负责登录态、管理入口、当前项、主题切换；不要再写第二份。
+- `pager.js`：只处理 `form.pg-jump` 的输入夹取与跳转；页面必须提供 `data-base` / `data-max`。
+- 页面脚本放 `</body>` 前，IIFE + `'use strict'`；不要全局变量；事件用 `addEventListener`。
+- 轮询（判题中）用 `setTimeout` 递归而非 `setInterval`，页面隐藏时暂停；错误要可见但不阻塞操作。
+- 主题/登录态只读 Cookie 与 localStorage，不把 token 写进 JS 可读位置。
 
-## 4. ctemplate 模板约定
+## 7. 页面版式
 
-- 模板文件在 `../apps/oj_server/assets/templates/`，静态页在 `../apps/oj_server/assets/static/`。
+### 列表页
 
-顶部导航在 21 个模板里原本逐页复制，S4b 起统一放在 `../apps/oj_server/assets/templates/partials/nav.html`：模板写 `{{NAV}}`，由 `../apps/oj_server/view/common_view.hpp` 在启动时读取并以字典变量注入。改导航只改这一处；页脚各页布局不同，暂不抽公共片段。
-- **ctemplate 不支持 `{{^section}}`**（反向 section 会报 `Illegal name in template`，
-  并且 `GetTemplate` 返回 `nullptr` 后若直接 `Expand` 会让整个进程段错误）。
-  空状态一律在 C++ 侧挂正向 section：`root.AddSectionDictionary("no_rows")`。
-- `{{VAR}}` **默认不转义**：凡是用户可控内容（用户名、代码、输出、标题）必须在 C++ 侧
-  用 `HtmlEscape()` 处理后再 `SetValue`。
-- `{{#list}} … {{/list}}` 里用 `GetTemplate` 判空后再 `Expand`。
-- 模板按文件名缓存：**改完模板必须重启 `oj_server`**，否则看到的还是旧页面。
+`page-head` → `panel`（`filterbar` + `.tbl` + 空态 + `.panel-ft` 分页）。筛选必须是 `<form method="GET">`，
+翻页链接带全部筛选参数；服务端分页，不允许前端全量过滤会增长的列表。
 
----
+### 详情页
 
-## 5. 常用页面版式
+`crumbs` → `page-head`（标题 + 状态/操作）→ 摘要 `.kv` 或 `.grid` → 正文 `.md` / `.codeblock`。
+提交详情保留 `data-judge-state`、`judging-banner`、`#rejudge-one` 等契约。
 
-**列表页**（题库、提交记录、日志、用户）
-`hero（标题 + 一句话说明）` → `section-head（标题 + 计数）` → `board（toolbar + table + empty + board-foot）`。
-**所有列表一律服务端分页 + 服务端筛选**（提交记录、日志、用户，以及 N5 之后的题库）：
-筛选控件写成 `<form method="GET">`，翻页链接必须带上 `q`/`star`/`tag`/`verdict`/`status` 等
-过滤参数（`query_suffix`），空态按"有筛选条件"和"一条都没有"分开写。
-前端筛选只允许用于**数据已经全部在页面上、且不会增长**的小区块（例如首页推荐三张卡），
-不要再用在题库这种会变长的列表上。
+### 作答页
 
-**作答页编辑器**
-宽高都固定（480px，窄屏 380px、手机 320px），**不提供拖动改尺寸**；主题统一
-`ace/theme/tomorrow`（浅色）。ACE 与 jQuery 一律本地托管在 `assets/static/vendor/`，不走 CDN，
-也不写 SRI（同源文件不需要，写错了反而整段拒载）。
-编辑器初始化必须 `try/catch` 并有纯 `<textarea>` 兜底，提交/恢复按钮用 `addEventListener`
-绑定——不要让页面功能挂在第三方脚本是否加载成功上。只监听 `window.resize` 调 `editor.resize()`。
+`.split` 双栏：左题面 `.md`，右编辑器 + 结果；窄屏单列。ACE 容器固定高度，提供 `<textarea>` 兜底；
+草稿状态用 `.draft-state`，冲突用 `.draft-choice`，不弹窗阻塞。
 
-**详情页**（题目、提交详情）
-`crumb/back` → `hero（编号 + 标题 + 胶囊）` → `card（摘要 .meta）` → 内容卡片（代码/输出并排）。
+### 认证页
 
-**管理页**
-`.admin-tabs` → `.page-head（标题 + 主操作）` → `.card`/`.board` 列表 → 分区（如"已下线"）。
-操作列统一 `.ops`，危险操作用 `.link.danger` 并带 `confirm()`。
+静态页居中 `.auth` 卡片；表单 id、接口、错误文案、验证码冷却、`next` 站内跳转校验保持不变。
+页面脚本只做提交与 toast，不引入框架。
 
-**工具条里的按钮**
-搜索框左侧、筛选下拉居中、动作按钮靠右（`.toolbar-actions { margin-left: auto; }`）。
-"筛选"是 `.btn.primary`，"重置"是 `<a class="btn" href="...">`——**不要用 `.filter`**：
-`.filter` 是为无边框的分段筛选（全部/简单/中等/困难）设计的，用在提交按钮上会没有按钮外观，
-而 `<a>` 是行内元素、不吃 `min-height`，和旁边的 `select` 对不齐。
+### 管理页
 
-**表单页**
-`.page-head` → `.card` 内 `.fields`（每项 `.field-row`），底部 `.btn.primary` 提交 + `.btn` 返回；
-服务端校验失败时用 `.err` 回填，不丢用户已填内容。
+`.admin-tabs` → `.admin-page` 内 `hero/page-head` → `.board`/`.table-wrap` 列表 → 危险操作 `.danger-zone`。
+写操作成功 302 回列表，失败 400 原地渲染错误；审计由后端写，不在前端伪造。
 
----
+## 8. 图标与图片
 
-## 6. 文案约定
+- 操作图标在 `apps/oj_server/assets/static/icons/`，预览 `/icons/index.html`；当前 7 个：
+  change-password / change-email / logout / profile / search / chevron-down / login。
+- 参数：`24×24 viewBox`、`fill="none"`、`stroke="currentColor"`、`stroke-width="1.5"`、圆角端点；
+  显示尺寸 16（按钮/菜单）或 24（大图标）。
+- 外部 SVG 不继承 `currentColor` 时用 CSS `mask` + `background: currentColor`；不要给图标写死颜色。
+- 顶栏主题日/月、头像、下拉箭头目前是 `nav_arena.html` / `nav-arena.js` 内联 SVG：它们需要与主题/
+  菜单状态同步变色，保持内联，不要为了统一而改成 `<img>`。
+- 新增图标：加 SVG + 预览页卡片 + 本文清单；不使用 emoji 充当操作图标。
 
-- 标题只写名词短语（"题库"、"提交记录"、"题目管理"），不加感叹号和营销词。
-- 说明文字一句话讲清"这页能做什么"，不写开发进度、阶段编号、内部术语。
-- 管理后台欢迎语固定 `欢迎，<用户名>。`
-- 空状态：结论 + 下一步建议（"没有找到匹配的题目" / "换个关键词，或清除筛选条件。"）。
-- 旧设计稿里的"离线原型""静态预览""模拟数据"等字样**不得**进入正式页面。
+## 9. 文案与可访问性
 
----
+- 标题用名词短语；说明一句话；不写阶段编号、开发进度、“模拟数据”。
+- 空态：结论 + 建议（“没有找到匹配的题目” / “换个关键词，或清除筛选条件。”）。
+- 管理欢迎语固定 `欢迎，<用户名>。`；危险操作写清对象与后果。
+- 每页：skip link、`lang="zh-CN"`、唯一 `h1`、表单 label、按钮 `type`、图片 `alt`（装饰图标 `aria-hidden`）。
+- 状态不只靠颜色：胶囊带文字；热力图有 `aria-label`/图例；焦点样式用 `:focus-visible` 的全局规则。
+- 尊重 `prefers-reduced-motion`；不要新增无限循环动画。
 
-## 7. 新增页面检查清单
+## 10. 新增/修改页面检查清单
 
-1. 骨架四件套（导航栏 / main / 页脚 / `oj.css` 加载顺序）齐全；
-2. 只使用第 3 节的类，页面自有 CSS 不超过 60 行；
-3. 有加载态/空态/错误态；
-4. 用户可控内容在 C++ 侧转义；
-5. 管理页面路由第一行就做 `CheckAdmin()` 守卫，401/403 分开返回；
-6. 更新 README / 测试说明 / `docs/ROADMAP.md` 进度记录，跑针对性回归与全量回归。
+1. 骨架：`data-theme` + 首屏主题脚本 + `/ui/arena.css` + `{{NAV}}` + `main#main.shell.page` + `{{FOOT}}`；
+2. 只使用本文/`arena.css` 已有类；页面自有 CSS ≤60 行；公开页没有 `.wrap/.board/.entry` 等管理类；
+3. 空态/错误态/加载态齐全；列表服务端分页，翻页带筛选参数；
+4. 用户可控内容在 C++ 侧转义；URL 参数用 `UrlEncode`/白名单；
+5. 暗/亮两主题、760px 窄屏、键盘 Tab/焦点都过一遍；
+6. 管理页有 `admin-page` + `.admin-tabs`，当前项唯一；
+7. 改顶栏/页脚：同时改 27 个模板的注入与 6 个静态页，并 grep 确认无旧 `/oj.css`、`/navbar.js`、`/navboot.js`；
+8. 改模板/partial 后重启服务；跑针对性回归（论坛/管理/题库/用户主页按影响面）与必要的全量回归；
+9. 同步 README、`docs/ROADMAP.md`；接口/架构变化同步 `docs/api.md`、`docs/architecture.md`。

@@ -70,7 +70,7 @@
                             {{#accepted}}<span class="badge badge--ok">已解决</span>{{/accepted}}
                         </div>
                         <div class="post-sub">
-                            <a href="{{ctx_url}}">{{ctx}}</a><span>·</span>{{author}}<span>·</span>{{last_active_time}}
+                            <a href="{{ctx_url}}">{{ctx}}</a><span>·</span><a class="author" href="{{author_url}}">{{author}}</a><span>·</span>{{last_active_time}}
                         </div>
                     </div>
                     <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
@@ -94,7 +94,7 @@
                             {{#accepted}}<span class="badge badge--ok">已解决</span>{{/accepted}}
                         </div>
                         <div class="post-sub">
-                            <a href="{{ctx_url}}">{{ctx}}</a><span>·</span>{{author}}<span>·</span>{{last_active_time}}
+                            <a href="{{ctx_url}}">{{ctx}}</a><span>·</span><a class="author" href="{{author_url}}">{{author}}</a><span>·</span>{{last_active_time}}
                         </div>
                     </div>
                     <div class="post-stats"><span>{{reply_count}} 回复</span><span>{{like_count}} 赞</span></div>
@@ -106,12 +106,6 @@
     </div>
 </main>
 
-<footer class="foot">
-    <div class="shell foot-inner">
-        <span>OnlineJudge · 论坛</span>
-        <span class="spacer"></span>
-        <span>C++11 · GNU G++</span>
-    </div>
-</footer>
+{{FOOT}}
 </body>
 </html>

@@ -169,6 +169,7 @@ namespace ns_view
             const std::string src_html = template_path + "user_home.html";
             ctemplate::TemplateDictionary root("user_home");
             root.SetValue("NAV", ArenaNavHtml());
+            root.SetValue("FOOT", ArenaFootHtml());
             root.SetValue("username", HtmlEscape(u.username));
             root.SetValue("role_text", u.role == 1 ? "管理员" : "普通用户");
             root.SetValue("joined", u.create_time.size() >= 10 ? u.create_time.substr(0, 10)

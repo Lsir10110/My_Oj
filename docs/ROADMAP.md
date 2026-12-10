@@ -11,7 +11,7 @@
 1. **慢速推进**：同一时间只做一项任务；一项任务的代码量预计超过 1000 行时，先在本文件里拆成多个 commit，再动手。
 2. **单 commit ≤ 1000 行 diff**（不含二进制、生成物、第三方源码、纯删文件）；超限必须再拆。
 3. **回归分级、通过才提交**：小改动只跑针对性回归（受影响单测/脚本/接口冒烟）；完成一个大的模块/单元修改，或改动跨服务、数据库、systemd 单元后，才做联合测试与全量回归（见 §5）。结果写进 commit message；不通过不提交。
-4. **每个 commit 独立可回滚**：数据库只加迁移（`db/migrations/016+`），不改已应用迁移；服务单元/配置变更保留旧文件。
+4. **每个 commit 独立可回滚**：数据库只加迁移（`db/migrations/019+`，不改已应用迁移）；服务单元/配置变更保留旧文件。
 5. **边界先行**：任务卡里的"只做/不做/兼容性"是验收的一部分，越界需求单独立项。
 6. **安全默认**：新接口必须鉴权 + 输入校验 + 审计；secret 只进本地 conf/环境变量，不进版本库；错误信息不泄露内部细节。
 7. **文档同步**：涉及接口/配置/部署的 commit 必须同步 `README.md` / `docs/api.md` / `docs/architecture.md` 中至少一处。
@@ -35,7 +35,7 @@
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
 - [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
-- [x] 全量回归（当前约 660 项，14 个脚本）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
+- [x] 全量回归（当前约 753 项，14 个脚本）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
 - [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（开发库已清理，`admin` 已改强口令；回归测试数据按约定默认保留，上线前用 `--cleanup` 清理）；数据库口令非默认值（已外置到 `/etc/my-oj/db.env`，值仍为开发默认，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
@@ -49,7 +49,7 @@
 ## 2. 现状基线（更新 2026-12-09）
 
 - **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）、草稿自动保存（M4-4a）已在线。
-- **回归**：14 个脚本约 661 项（judge 80、async 35、admin 167、offline 12、email 34、account 44、forum 154、profile 14、problemlist 20、draft 15、problem_status 21、queue 8、seccomp 3、markdown 54；另 scale 12、judge --offline +80 仅在 `--with-offline` 时计入运行）。
+- **回归**：14 个脚本约 753 项（unit 65 = queue 8 + seccomp 3 + markdown 54；judge 80、scale 12、judge_offline 80、offline 12、async 35、admin 167、forum 154、profile 14、problemlist 20、draft 15、problem_status 21、email 34、account 44）。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；旧文档把 unit 记作 62（漏 seccomp 3），2026-12-10 起按 753 口径记录。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -58,7 +58,7 @@
   - 安全治理：数据库口令硬编码、service 未加固、判题机监听 `0.0.0.0`（M1-5a/M1-5b 已解决：`OJ_DB_*` 外置、单元加固、判题机默认回环）。
   - 数据：测试账号/提交/帖已清理（M1-4）；2026-12-08 起回归数据默认保留以加速回归，上线前用 `scripts/tools/cleanup_test_data.sh` 清理。
   - 工程：仓库曾跟踪编译产物与第三方 zip（M0-2 已处理）；无 CI；回归脚本依赖 `backend=log` + `/tmp/oj.log`，与 systemd 运行方式不一致（M0-4 已用 runner 统一解决）。
-  - 文档：README 部署步骤的少量偏差（依赖、题库导入、迁移编号、S 重排后的路径）已随 M0/S 同步修正；本次补上 127 道 ACM 题的 `problems.sql` 导入步骤。
+  - 文档：README 已于 2026-12-10 补齐迁移 002–018、`libboost-dev`、目录树与 `problems.sql` 步骤；架构/API/前端规范的历史漂移同批修正（见 §9）。
 
 ## 3. 阶段总览
 
@@ -264,7 +264,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 #### M2-1 指标采样落库 + 最小告警
 
 - **目标**：有历史曲线，异常能主动发现（至少邮件/日志告警）。
-- **改动**：`db/migrations/016_create_metrics.sql`（如 `metric_sample`）；后台定时采样（如 60s）：队列长度、判题机在线数、近 1 小时平均/最大耗时、提交失败率；`/admin/metrics` 增加趋势（表格或内联 SVG 即可）；阈值配置化，触发写审计/发邮件（复用 mail queue）。
+- **改动**：`db/migrations/019_create_metrics.sql`（如 `metric_sample`）；后台定时采样（如 60s）：队列长度、判题机在线数、近 1 小时平均/最大耗时、提交失败率；`/admin/metrics` 增加趋势（表格或内联 SVG 即可）；阈值配置化，触发写审计/发邮件（复用 mail queue）。
 - **边界**：不引入 Prometheus/Grafana；采样表按天/周清理；采样失败不影响主流程。
 - **提交拆分**：M2-1a 表+采样+清理（≤400 行）；M2-1b 页面趋势+告警（≤400 行）。
 - **回归**：metrics 回归更新；模拟判题机离线/队列堆积触发告警；采样任务不阻塞请求。
@@ -379,7 +379,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 1. **构建**：源码构建成功；`oj_server`/`compile_server` 版本与预期提交一致。
 2. **回归**：全量回归全绿；判题机故障演练、扩容演练通过。
 3. **安全**：HTTPS/HSTS；Cookie `Secure`；CSRF；登录锁定（现有）；默认/测试口令已清；8081/3306 不对外；防火墙只开 80/443/22。提交频控按 D4 暂缓，上线后观察队列。
-4. **数据**：备份成功且恢复演练通过；迁移到最新 `db/migrations/016+`；测试数据为 0。
+4. **数据**：备份成功且恢复演练通过；迁移到最新编号（当前 019，只增不改）；测试数据为 0。
 5. **邮件**：真实发信成功；`base_url` 与域名一致；退信/重试队列可见。
 6. **服务**：`systemctl enable` 开机自启；重启后自动恢复；磁盘余量 > 20%；日志轮转生效。
 7. **监控**：判题机离线、队列积压、备份失败至少各有一个告警出口。
@@ -411,6 +411,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | D7 | 多语言优先级 | Python 优先，非当前优先项，作为后续拓展 | 已定（2026-12-07） |
 
 ## 9. 进度记录
+
+> 计数口径：2026-12-10 前部分记录把 unit 记作 62，漏计 `seccomp_test` 的 3 项；当前口径为 unit 65、全量 `--with-offline` 753 项。历史行保留当时写法，P4 行标注“旧口径”，本文基线按 753 记录。
 
 > 行序按完成时间排列（2026-12-09 回填 commit，便于对照 git 历史）。
 
@@ -463,4 +465,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-10 | P1 高频页换新壳（题目页 + 提交记录列表/详情） | d61f0d1 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项；unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44） | `one_question.html` `.split` 双栏（保留 ACE/草稿自动保存/三态/讨论区）；`submissions.html` filterbar+`.tbl`+分页+结果配色；`submission.html` `.kv`+codeblock+判题中刷新+重判入口；`oj_view` 三处导航改 `ArenaNavHtml()`；保留 idlink/pill/stdout/data-judge-state/judging-banner/#rejudge-one 契约 |
 | 2026-12-10 | P2 认证/账号页 + 用户主页换新壳 | bfb548d | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（约 750 项；profile 14/14，email 34、account 44 接口行为不变） | 登录/注册/重置/改密/换绑静态页改 arena 壳（保留表单 id/接口/校验/冷却/next 安全）；`user_home.html` 换 profile-head+统计卡+热力图图例+`.tbl`，导航改 `ArenaNavHtml()`；arena.css 补 toast/role-badge；README 迁移清单更新 |
 | 2026-12-10 | P3 论坛 + 题单公开页换新壳 | 65d8a61 | 针对性回归 `forum_regression` 154/154、`problemlist_regression` 20/20；全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项） | 9 个模板统一 arena 壳；`forum_view`/`problem_set_view` 导航改 `ArenaNavHtml()`；arena.css 补论坛/题单组件；保留 post-row/post-title/pager/写回复/已采纳/举报、登录完成度/1 / 2/st-pass/>通过</已下线 等契约；README/ROADMAP 同步；管理后台留 P4（先 HTML 演示）；同日 `4b7f418` async 回归去抖动（批量重判队列断言允许 worker 已取走） |
-| 2026-12-10 | P4 管理后台换新壳（arena 兼容层 + 双主题） | f32b9aa | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位 750 项：unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44）；13 个管理端模板对应页面 curl 200、无旧资源引用 | 13 个 admin 模板换 arena 壳（首屏主题恢复/shell/page/admin-page/sticky 管理导航/统一页脚），移除 oj.css+jQuery+navbar.js；`arena.css` 增约 340 行 `.admin-page` 兼容层映射旧类名，`.board`/`.entry` 不污染公开页；`oj_view` 10 处 NAV 改 `ArenaNavHtml()`，修正重复 `current`；旧壳文件保留未删；P0–P4 收口 |
+| 2026-12-10 | P4 管理后台换新壳（arena 兼容层 + 双主题） | f32b9aa | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位 750 项旧口径：unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44）；13 个管理端模板对应页面 curl 200、无旧资源引用 | 13 个 admin 模板换 arena 壳（首屏主题恢复/shell/page/admin-page/sticky 管理导航/统一页脚），移除 oj.css+jQuery+navbar.js；`arena.css` 增约 340 行 `.admin-page` 兼容层映射旧类名，`.board`/`.entry` 不污染公开页；`oj_view` 10 处 NAV 改 `ArenaNavHtml()`，修正重复 `current`；旧壳文件保留未删；P0–P4 收口 |

@@ -206,7 +206,7 @@ DB 连接看护；`draft_control.hpp` 负责 JWT 鉴权、题号/64KB/200 份配
 不接受客户端传用户；作答页 `one_question.html` 在恢复决策完成前暂停自动保存，输入 1.2s 防抖保存、
 本地 `localStorage` 400ms 缓冲，失焦/隐藏/离开用 `sendBeacon` 兜底，提交成功与"恢复初始代码"删除草稿。
 
-M4-4b 题目三态：`problem_status_model.hpp` 集中口径（通过 = 有 AC；尝试中 = 无 AC 但有 pending/judging 提交或草稿；未通过 = 有已判完的非 AC；都没有则不展示"未开始"），由 `oj_control`/`problem_set_control` 注入题库、题目页、题单与首页 JSON；视图层只渲染 `st-pass/st-trying/st-failed` 胶囊，不重复判断业务条件。
+M4-4b 题目三态：`problem_status_model.hpp` 集中口径（通过 = 有 AC；未通过 = 无 AC 但已有任意提交，含 pending/judging/CE；尝试中 = 从未提交但存在草稿；两者都没有则不展示"未开始"），由 `oj_control`/`problem_set_control` 注入题库、题目页、题单与首页 JSON；视图层只渲染 `st-pass/st-trying/st-failed` 胶囊，不重复判断业务条件。
 
 M4-2 题单/每日一题：`problem_set_model.hpp` 维护 `problem_set` / `problem_set_item`，加题时校验题目存在且在架，条目用 `position` 排序（上移/下移交换相邻 position）；`problem_set_control.hpp` 负责管理员校验、公开页完成度（按当前用户 AC 的题号集合）与每日一题取模（本地日期 `days % 在架题数`）；`problem_set_view.hpp` 渲染公开列表/详情与管理端表单，题单页面只在模板内展示，不改全站导航；每日一题与题单入口通过 `/api/daily`、`/api/problem_sets` 注入静态首页。
 
@@ -264,7 +264,7 @@ M4-2 题单/每日一题：`problem_set_model.hpp` 维护 `problem_set` / `probl
 | 判题机恢复 | 每 5 秒探测，成功即放回调度池 |
 | worker 判题中途崩溃 | 超过 120 秒的 `judging` 行被重置为 `pending`，重新认领 |
 | 管理端写题中途失败 | 快照回滚，题库保持原状 |
-| 数据库连接失败 | 接口返回 `5000`，日志记录 SQL 错误；进程不退出 |
+| 数据库连接失败 | 接口返回 `5000`，日志记录 SQL 错误；`DbWatchdog` 在旧连接断开且 MySQL 恢复可达后 `exit(1)`，由 systemd 重启进程、重建连接池 |
 | 模板缺失/加载失败 | 记录错误并返回 500，不会因空指针崩溃（`GetTemplate` 结果必须判空） |
 
 ## 12. 容量与扩展

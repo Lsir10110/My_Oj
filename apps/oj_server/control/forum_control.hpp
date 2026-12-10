@@ -1227,20 +1227,17 @@ namespace ns_forum_control
 
         static std::string ErrorHtml(const std::string &msg, const std::string &back)
         {
-            return "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">"
-                   "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
-                   "<title>论坛 · OnlineJudge</title><link rel=\"stylesheet\" href=\"/oj.css\"></head>"
-                   "<body><header class=\"top\"><div class=\"wrap topbar\">"
-                   "<a class=\"brand\" href=\"/\"><span class=\"brand-mark\" aria-hidden=\"true\">&lt;/&gt;</span>OnlineJudge</a>"
-                   "<nav class=\"nav\" aria-label=\"主导航\"><a class=\"nav-btn\" href=\"/\">首页</a>"
-                   "<a class=\"nav-btn\" href=\"/all_questions\">题库</a>"
-                   "<a class=\"nav-btn\" href=\"/forum\">论坛</a>"
-                   "<a class=\"nav-btn\" href=\"/submissions\">提交记录</a></nav>"
-                   "<a class=\"login\" id=\"login_entry\" href=\"/login.html\">登录</a></div></header>"
-                   "<main class=\"wrap\"><section class=\"board\"><h1>无法完成操作</h1>"
-                   "<p class=\"notice\">" + ns_view::HtmlEscape(msg) + "</p>"
-                   "<p><a class=\"btn\" href=\"" + ns_view::HtmlEscape(back) + "\">返回</a></p>"
-                   "</section></main></body></html>";
+            return "<!DOCTYPE html><html lang=\"zh-CN\" data-theme=\"dark\"><head>"
+                   "<meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
+                   "<title>论坛 · OnlineJudge</title>"
+                   "<script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>"
+                   "<link rel=\"stylesheet\" href=\"/ui/arena.css\"></head><body>"
+                   "<a class=\"skip\" href=\"#main\">跳到主要内容</a>" + ns_view::ArenaNavHtml() +
+                   "<main id=\"main\" class=\"shell page\"><section class=\"panel\">"
+                   "<div class=\"panel-hd\"><h1 class=\"page-title\">无法完成操作</h1></div>"
+                   "<div class=\"panel-body\"><div class=\"alert alert--wa\">" + ns_view::HtmlEscape(msg) + "</div>"
+                   "<p style=\"margin-top:14px\"><a class=\"btn\" href=\"" + ns_view::HtmlEscape(back) + "\">返回</a></p>"
+                   "</div></section></main>" + ns_view::ArenaFootHtml() + "</body></html>";
         }
 
         ForumModel model_;

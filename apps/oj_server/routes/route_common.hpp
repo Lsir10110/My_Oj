@@ -32,7 +32,7 @@ inline std::string LoginRedirect(const httplib::Request &req)
 
 // 导航栏提示 Cookie（非 HttpOnly，只用于首屏渲染）：
 // 登录成功时由服务端写入，导航栏第一帧就能画出用户名和"管理"入口，
-// 不再等 navbar.js 的 /me 回来才注入，避免切换/刷新时导航闪跳。
+// 不再等 /me 回来才注入，避免切换/刷新时导航闪跳。
 // 它不含任何凭据：/admin/* 仍由服务端现查库鉴权；手动改这个 Cookie
 // 最多让自己多看到一个入口，点进去一样 401/403。
 inline void SetNavHintCookies(httplib::Response &res, const std::string &username, int role)

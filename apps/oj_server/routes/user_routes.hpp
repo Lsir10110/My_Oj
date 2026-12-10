@@ -47,7 +47,7 @@ void RegisterUserRoutes(httplib::Server &svr)
                  if (!set_cookie.empty())
                      res.set_header("Set-Cookie", set_cookie);
                  // 登录成功同时下发导航栏提示 Cookie：用户名/是否管理员。
-                 // 这样页面首屏就能渲染出完整导航，navbar.js 不用再异步插入"管理"。
+                 // 这样页面首屏就能渲染出完整导航，nav-arena.js 不用再异步插入"管理"。
                  if (http_code == 200 && !set_cookie.empty())
                  {
                      Json::Value login_out;

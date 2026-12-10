@@ -51,7 +51,7 @@
         </div>
 
         <div class="post-sub" style="padding: 0 18px">
-            {{author}}<span>·</span>{{create_time}}<span>·</span>{{reply_count}} 回复<span>·</span>{{view_count}} 浏览
+            <a class="author" href="{{author_url}}">{{author}}</a><span>·</span>{{create_time}}<span>·</span>{{reply_count}} 回复<span>·</span>{{view_count}} 浏览
         </div>
 
         <div class="panel-body">
@@ -76,7 +76,7 @@
                 <div class="reply-floor">#{{floor}}</div>
                 <div>
                     <div class="reply-hd">
-                        <span class="author">{{author}}</span>
+                        <a class="author" href="{{author_url}}">{{author}}</a>
                         <span>{{create_time}}</span>
                         {{#accepted}}<span class="badge badge--ok">已采纳</span>{{/accepted}}
                         <span class="spacer"></span>
@@ -142,13 +142,7 @@
     </section>
 </main>
 
-<footer class="foot">
-    <div class="shell foot-inner">
-        <span>OnlineJudge · 论坛</span>
-        <span class="spacer"></span>
-        <span>C++11 · GNU G++</span>
-    </div>
-</footer>
+{{FOOT}}
 <script src="/pager.js"></script>
 <script>
 (function () {

@@ -73,6 +73,7 @@ namespace ns_forum_view
         {
             ctemplate::TemplateDictionary root("forum_index");
             root.SetValue("NAV", ns_view::ArenaNavHtml());
+            root.SetValue("FOOT", ns_view::ArenaFootHtml());
             root.SetValue("board_count", std::to_string(boards.size()));
             for (const auto &b : boards)
             {
@@ -99,6 +100,7 @@ namespace ns_forum_view
         {
             ctemplate::TemplateDictionary root("forum_board");
             root.SetValue("NAV", ns_view::ArenaNavHtml());
+            root.SetValue("FOOT", ns_view::ArenaFootHtml());
             root.SetValue("name", ns_view::HtmlEscape(board.name));
             root.SetValue("slug", ns_view::HtmlEscape(board.slug));
             root.SetValue("description", ns_view::HtmlEscape(board.description));
@@ -127,6 +129,7 @@ namespace ns_forum_view
         {
             ctemplate::TemplateDictionary root("forum_problem");
             root.SetValue("NAV", ns_view::ArenaNavHtml());
+            root.SetValue("FOOT", ns_view::ArenaFootHtml());
             root.SetValue("number", ns_view::HtmlEscape(number));
             root.SetValue("title", ns_view::HtmlEscape(title));
             root.SetValue("total", std::to_string(total));
@@ -162,9 +165,11 @@ namespace ns_forum_view
         {
             ctemplate::TemplateDictionary root("forum_post");
             root.SetValue("NAV", ns_view::ArenaNavHtml());
+            root.SetValue("FOOT", ns_view::ArenaFootHtml());
             root.SetValue("id", std::to_string(post.id));
             root.SetValue("title", ns_view::HtmlEscape(post.title));
             root.SetValue("author", ns_view::HtmlEscape(post.author_name));
+            root.SetValue("author_url", "/user/" + ns_view::HtmlEscape(post.author_name));
             root.SetValue("create_time", ns_view::HtmlEscape(post.create_time));
             root.SetValue("last_active_time", ns_view::HtmlEscape(post.last_active_time));
             root.SetValue("reply_count", std::to_string(post.reply_count));
@@ -244,6 +249,7 @@ namespace ns_forum_view
                 d->SetValue("id", std::to_string(r.id));
                 d->SetValue("floor", std::to_string((page - 1) * 20 + floor));
                 d->SetValue("author", ns_view::HtmlEscape(r.author_name));
+                d->SetValue("author_url", "/user/" + ns_view::HtmlEscape(r.author_name));
                 d->SetValue("create_time", ns_view::HtmlEscape(r.create_time));
                 d->SetValue("like_count", std::to_string(r.like_count));
                 d->SetValue("liked_attr", r.liked ? "true" : "false");
@@ -276,6 +282,7 @@ namespace ns_forum_view
         {
             ctemplate::TemplateDictionary root("forum_mine");
             root.SetValue("NAV", ns_view::ArenaNavHtml());
+            root.SetValue("FOOT", ns_view::ArenaFootHtml());
             const bool reply_tab = (tab == "replies");
             root.SetValue("total", std::to_string(total));
             if (reply_tab)
@@ -319,6 +326,7 @@ namespace ns_forum_view
         {
             ctemplate::TemplateDictionary root("forum_search");
             root.SetValue("NAV", ns_view::ArenaNavHtml());
+            root.SetValue("FOOT", ns_view::ArenaFootHtml());
             root.SetValue("keyword", ns_view::HtmlEscape(keyword));
             root.SetValue("total", std::to_string(total));
             root.SetValue("pager_html", ns_view::View::PagerHtml(
@@ -358,6 +366,7 @@ namespace ns_forum_view
         {
             ctemplate::TemplateDictionary root("forum_form");
             root.SetValue("NAV", ns_view::ArenaNavHtml());
+            root.SetValue("FOOT", ns_view::ArenaFootHtml());
             root.SetValue("post_id", std::to_string(form.post_id));
             root.SetValue("title_value", ns_view::HtmlEscape(form.title));
             root.SetValue("body_value", ns_view::HtmlEscape(form.body));
@@ -419,6 +428,7 @@ namespace ns_forum_view
                 d->SetValue("id", std::to_string(p.id));
                 d->SetValue("title", ns_view::HtmlEscape(p.title));
                 d->SetValue("author", ns_view::HtmlEscape(p.author_name));
+                d->SetValue("author_url", "/user/" + ns_view::HtmlEscape(p.author_name));
                 d->SetValue("reply_count", std::to_string(p.reply_count));
                 d->SetValue("like_count", std::to_string(p.like_count));
                 d->SetValue("view_count", std::to_string(p.view_count));
