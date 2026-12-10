@@ -1,6 +1,6 @@
 # 上线路线图（ROADMAP）
 
-> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），2026-12-09 修复 MySQL 重启导致的长连接失效；M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX（P0/P1 改版已完成：首页/题库/题目页/提交列表与详情已换新壳）
+> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），2026-12-09 修复 MySQL 重启导致的长连接失效；M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX（P0/P1/P2 改版已完成：首页/题库/题目页/提交列表与详情/认证与账号页/用户主页已换新壳）
 >
 > 本文是执行计划，不是完成态文档。项目现状见 [`README.md`](../README.md)，
 > 架构与接口见 [`architecture.md`](architecture.md)、[`api.md`](api.md)。
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
-当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M2、M4-3 未启动。下一步：UI/UX 统一（P0/P1 已完成：首页/题库/题目/提交页已换新壳；题单/论坛/账号/管理后台待迁移）；M2-2/M2-1 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
+当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M2、M4-3 未启动。下一步：UI/UX 统一（P0/P1/P2 已完成：首页/题库/题目/提交/认证/账号/用户主页已换新壳；题单/论坛/管理后台待迁移）；M2-2/M2-1 上线可观测最小集按需；M4-3 按需评估；M3-2 多语言非优先级。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -339,6 +339,8 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 
 **UI/UX 改版 P1 实现记录（2026-12-10）**：`d61f0d1` 高频页换新壳。题目页 `one_question.html` 改为 `.split` 双栏（Markdown 题面 / ACE 编辑器 + 即时结果），保留 MVP 行为：ACE 本地托管与纯文本兜底、草稿自动保存（1.2s 服务端防抖 + 400ms 本地缓冲 + sendBeacon 离场）、三态徽标、标签筛选、讨论区入口；ACE 主题随双主题切换（暗 `tomorrow_night` / 亮 `tomorrow`）。提交记录列表 `submissions.html` 换 filterbar + `.tbl` + 服务端分页 + verdict 配色；提交详情 `submission.html` 换 `.kv` 摘要 + codeblock 代码/输出 + 判题中自动刷新 + 管理员重判入口，保留 `idlink`、`pill v-*`、`stdout`、`data-judge-state`、`judging-banner`、`#rejudge-one` 等回归契约；`oj_view` 三处导航来源改 `ArenaNavHtml()`。全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项）。后续 P2（登录/注册/账号/用户主页）与 P3（论坛/题单入口）、管理后台最后换肤，均按设计文档分阶段执行。
 
+**UI/UX 改版 P2 实现记录（2026-12-10）**：`bfb548d` 认证/账号页与用户主页换新壳。登录、注册、找回密码、修改密码、换绑邮箱五个静态页统一改用 `arena.css` + `nav-arena.js` 壳层（双主题、首屏主题恢复），保留原有全部表单 id、接口调用、校验与错误文案、验证码 60 秒冷却、回车提交与登录 `next` 回跳的站内路径安全判断；新增统一 toast 与 `.role-badge` 组件。用户主页 `user_home.html` 换用 `profile-head` 头部 + 四张统计卡 + 热力图图例 + `.tbl` 最近提交表，导航改 `ArenaNavHtml()`；`profile_regression` 全部契约（title、`role-badge`、`<p class="num">`、热力图结构、`idlink`、空态/404、隐私与 XSS）保持 14/14。全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项；email 34、account 44 通过说明注册/登录/重置/改密/换绑接口行为未变）。静态页不参与构建，验收方式为 curl 200 + 表单 id/脚本标记检查 + 浏览器人工验收。
+
 比赛系统、站内通知、图片、RSS 等在用户量/需求明确前不排期。
 
 ## 5. 回归矩阵
@@ -455,3 +457,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-09 | P0-C2 首页重做（今日推荐/题单/热门标签/每日一题两行两列） | 6f92d56 | 首页 200、契约 `daily-link`/`sets` 保留；题单/三态针对回归 20/20、21/21 | 重写 `assets/static/index.html`；浏览器端 fetch 四个 `/api/*`；补 `.mini-list/.daily-*` 与亮色覆盖；docs/api 首页行同步 |
 | 2026-12-09 | P0-C3 题库页重做（新壳 + 筛选/表格/分页） | 19d9417 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项；unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44） | `all_questions.html` 换新壳（filterbar、`.tbl`、服务端 `{{pager_html}}`、三态胶囊），`oj_view::AllExpandHtml` 改用 `ArenaNavHtml()`；保留 `<tr data-id>` 与状态文案测试契约；README/ROADMAP 记录，P0 完成 |
 | 2026-12-10 | P1 高频页换新壳（题目页 + 提交记录列表/详情） | d61f0d1 | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位约 750 项；unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44） | `one_question.html` `.split` 双栏（保留 ACE/草稿自动保存/三态/讨论区）；`submissions.html` filterbar+`.tbl`+分页+结果配色；`submission.html` `.kv`+codeblock+判题中刷新+重判入口；`oj_view` 三处导航改 `ArenaNavHtml()`；保留 idlink/pill/stdout/data-judge-state/judging-banner/#rejudge-one 契约 |
+| 2026-12-10 | P2 认证/账号页 + 用户主页换新壳 | bfb548d | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（约 750 项；profile 14/14，email 34、account 44 接口行为不变） | 登录/注册/重置/改密/换绑静态页改 arena 壳（保留表单 id/接口/校验/冷却/next 安全）；`user_home.html` 换 profile-head+统计卡+热力图图例+`.tbl`，导航改 `ArenaNavHtml()`；arena.css 补 toast/role-badge；README 迁移清单更新 |

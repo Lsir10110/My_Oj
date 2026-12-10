@@ -503,8 +503,8 @@ systemctl list-timers my-oj-backup.timer
 2026-12-09 起按设计评估文档（`docs/ui-redesign-evaluation.md`，按约定**不入 Git**）实施新前端：
 先做 P0 基础层，再按页面分批迁移。当前状态：
 
-- **已迁移（P0/P1）**：首页（`/`）、题库列表（`/all_questions`）、题目页（`/question/{n}`）、提交记录列表（`/submissions`）、提交详情（`/submission/{id}`）使用新壳 `assets/templates/partials/nav_arena.html` + `assets/static/ui/arena.css` + `assets/static/ui/nav-arena.js`。
-- **未迁移**：题单、论坛、账号相关页面与管理后台仍用旧壳（`partials/nav.html` + `oj.css` + `navbar.js`），两套样式并存、互不影响；迁移时逐页替换 `{{NAV}}` 来源即可。
+- **已迁移（P0/P1/P2）**：首页（`/`）、题库列表（`/all_questions`）、题目页（`/question/{n}`）、提交记录列表（`/submissions`）、提交详情（`/submission/{id}`）、登录/注册/找回密码/修改密码/换绑邮箱（静态页）、用户主页（`/user/{username}`）使用新壳 `assets/templates/partials/nav_arena.html` + `assets/static/ui/arena.css` + `assets/static/ui/nav-arena.js`。
+- **未迁移**：题单、论坛与管理后台仍用旧壳（`partials/nav.html` + `oj.css` + `navbar.js`），两套样式并存、互不影响；迁移时逐页替换 `{{NAV}}` 来源即可。
 - **双主题**：暗色为默认，顶栏日/月按钮切换亮色；偏好写 `localStorage["oj-theme"]`，页面 `<head>` 内联脚本在首屏前恢复，避免闪白。导航登录态由提示 Cookie（`oj_nav_user` / `oj_nav_admin`）同步渲染，不产生"先登录后用户名"的闪跳。
 - **新增接口**：`GET /api/hot-tags?limit=`（题库标签聚合，首页热门标签用，见 `docs/api.md`）。
 - **约定**：`docs/` 下的设计/评估文档不入 Git（本地用 `.git/info/exclude` 忽略，不写进仓库 `.gitignore`）。
