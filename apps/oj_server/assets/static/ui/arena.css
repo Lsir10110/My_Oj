@@ -1396,6 +1396,8 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
 
 .code-row { display: flex; gap: 8px; align-items: flex-end; }
 .code-row .field { flex: 1; }
+.code-row .input { flex: 0 1 160px; }
+.code-row .btn { flex: 0 0 auto; }
 
 /* ---------- 页脚 ---------- */
 .foot {

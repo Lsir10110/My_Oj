@@ -41,7 +41,7 @@
             if (key === 'home') hit = (path === '/' || path === '/index.html');
             else if (key === 'problems') hit = (path.indexOf('/all_questions') === 0 || path.indexOf('/question/') === 0);
             else if (key === 'forum') hit = (path.indexOf('/forum') === 0);
-            else if (key === 'submissions') hit = (path.indexOf('/submissions') === 0 || path.indexOf('/submission/') === 0 || path.indexOf('/user/') === 0);
+            else if (key === 'submissions') hit = (path.indexOf('/submissions') === 0 || path.indexOf('/submission/') === 0);
             if (hit) links[i].setAttribute('aria-current', 'page');
         }
         if (cookie('oj_nav_admin') === '1') {
