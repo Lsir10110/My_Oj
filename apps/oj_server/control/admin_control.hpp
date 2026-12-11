@@ -400,6 +400,64 @@ namespace ns_admin_control
             return view_.AdminLogsExpandHtml(rows, q, page, max_page, total, html);
         }
 
+        // M2-2：按当前过滤条件导出审计 CSV。最多 10000 行，避免一次导出拖垮进程。
+        bool LogExportCsv(const ns_admin_log_model::LogQuery &q, const ns_user_model::User &admin,
+                          const std::string &ip, std::string *csv, int *count)
+        {
+            if (csv == nullptr || count == nullptr)
+                return false;
+            const int kPageSize = 200;
+            const int kMaxRows = 10000;
+            std::string out = "\xEF\xBB\xBFid,time,admin,action,target,detail,ip\n";
+            auto csv_escape = [](const std::string &v) {
+                bool need_quote = v.find_first_of(",\"\r\n") != std::string::npos;
+                if (!need_quote)
+                    return v;
+                std::string r = "\"";
+                for (size_t i = 0; i < v.size(); i++)
+                {
+                    if (v[i] == '\"')
+                        r += "\"\"";
+                    else
+                        r += v[i];
+                }
+                r += "\"";
+                return r;
+            };
+            ns_admin_log_model::LogQuery page_q = q;
+            page_q.page = 1;
+            page_q.page_size = kPageSize;
+            int total = 0;
+            int exported = 0;
+            while (exported < kMaxRows)
+            {
+                std::vector<ns_admin_log_model::AdminLogEntry> rows;
+                if (!log_model_.ListFiltered(page_q, &rows, &total))
+                    return false;
+                for (size_t i = 0; i < rows.size() && exported < kMaxRows; i++)
+                {
+                    const ns_admin_log_model::AdminLogEntry &e = rows[i];
+                    out += std::to_string(e.id) + "," + csv_escape(e.create_time) + "," +
+                           csv_escape(e.admin_name) + "," + csv_escape(e.action) + "," +
+                           csv_escape(e.target) + "," + csv_escape(e.detail) + "," +
+                           csv_escape(e.ip) + "\n";
+                    exported++;
+                }
+                if (static_cast<int>(rows.size()) < kPageSize || exported >= total)
+                    break;
+                page_q.page++;
+            }
+            *csv = out;
+            *count = exported;
+            std::string detail = "导出 " + std::to_string(exported) + " 条";
+            if (!q.action.empty())
+                detail += "，动作=" + q.action;
+            if (!q.from_date.empty() || !q.to_date.empty())
+                detail += "，日期=" + q.from_date + "~" + q.to_date;
+            Audit(admin, "log_export", "", detail, ip);
+            return true;
+        }
+
         // P6：下线题目（归档目录 + status=1），成功后刷新题库缓存
         bool OfflineProblem(const std::string &number, std::string *err)
         {

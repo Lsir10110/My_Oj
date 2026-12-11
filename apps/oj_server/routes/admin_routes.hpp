@@ -432,6 +432,30 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         }
         res.set_content(html, "text/html;charset=utf-8"); });
 
+    // M2-2：审计日志 CSV 导出（沿用页面过滤条件；上限 10000 行）
+    svr.Get("/admin/logs/export", [&, require_admin](const Request &req, Response &res)
+            {
+        ns_user_model::User admin;
+        if (!require_admin(req, res, &admin))
+            return;
+        ns_admin_log_model::LogQuery q;
+        q.action = req.get_param_value("action");
+        q.admin_name = req.get_param_value("admin");
+        q.target = req.get_param_value("target");
+        q.from_date = req.get_param_value("from");
+        q.to_date = req.get_param_value("to");
+        std::string csv;
+        int count = 0;
+        if (!admin_ctrl.LogExportCsv(q, admin, req.remote_addr, &csv, &count))
+        {
+            res.status = 500;
+            res.set_content("导出失败", "text/plain;charset=utf-8");
+            return;
+        }
+        res.set_header("Content-Disposition", "attachment; filename=\"audit-logs.csv\"");
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(csv, "text/csv; charset=utf-8"); });
+
     // P6：下线题目（归档目录 + status=1）
     svr.Post(R"(/admin/problems/(\d+)/offline)", [&, require_admin](const Request &req, Response &res)
              {

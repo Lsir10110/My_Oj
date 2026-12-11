@@ -750,6 +750,11 @@ namespace ns_view
             if (!q.to_date.empty())
                 params += "to=" + UrlEncode(q.to_date) + "&";
             root.SetValue("pager_html", PagerHtml("/admin/logs", params, page, max_page));
+            std::string export_qs = params;
+            if (!export_qs.empty() && export_qs[export_qs.size() - 1] == '&')
+                export_qs.pop_back();
+            root.SetValue("export_url", HtmlEscape("/admin/logs/export" +
+                                                   (export_qs.empty() ? std::string() : "?" + export_qs)));
             root.SetValue("action_options", ActionOptions(q.action));
             for (const auto &e : rows)
             {
