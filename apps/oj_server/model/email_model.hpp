@@ -265,6 +265,25 @@ namespace ns_email_model
             return true;
         }
 
+        // 定期清理：过期超过 retain_days 的票，以及已使用且超过 retain_days 的历史行。
+        // 分批 LIMIT，避免一次删除锁表；返回删除行数，失败返回 -1。
+        int DeleteExpired(int retain_days)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            const int days = retain_days > 0 ? retain_days : 7;
+            const std::string interval = std::to_string(days);
+            const std::string sql =
+                "DELETE FROM email_token WHERE expire_time < DATE_SUB(NOW(), INTERVAL " +
+                interval + " DAY) OR (used=1 AND create_time < DATE_SUB(NOW(), INTERVAL " +
+                interval + " DAY)) LIMIT 5000";
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "清理 email_token 失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            return static_cast<int>(mysql_affected_rows(&mysql_));
+        }
+
     private:
         MYSQL mysql_;
         std::mutex mtx_;

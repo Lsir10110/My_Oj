@@ -4,7 +4,7 @@
 --       邮箱在业务上是"登录凭据"而不是资料字段，所以单独成表；
 --       这样以后加手机号只是多一行 type='phone'，登录判定与 user 表都不用动。
 --
--- 执行：mysql -uoj -p l_oj < dp/010_add_identity.sql
+-- 执行：mysql -uoj -p l_oj < db/migrations/010_add_identity.sql
 -- 注意：本脚本只执行一次（ALTER 不是幂等的）。
 
 USE l_oj;

@@ -256,6 +256,33 @@ int main()
         }
     }
 
+    // 第 4 批：email_token 定期清理。默认保留 7 天，OJ_EMAIL_TOKEN_RETENTION_DAYS=0 关闭。
+    // 首次延迟 30 秒，之后每 6 小时清一次；失败只记日志，不影响注册/找回密码。
+    {
+        const char *ret_env = getenv("OJ_EMAIL_TOKEN_RETENTION_DAYS");
+        int retain_days = (ret_env != nullptr && ret_env[0] != '\0') ? std::atoi(ret_env) : 7;
+        if (retain_days > 0)
+        {
+            std::thread([retain_days]()
+                        {
+                std::this_thread::sleep_for(std::chrono::seconds(30));
+                while (true)
+                {
+                    const int deleted = user_ctrl.CleanupEmailTokens(retain_days);
+                    if (deleted > 0)
+                        LOG(INFO) << "清理 email_token " << deleted << " 行（保留 "
+                                  << retain_days << " 天）\n";
+                    std::this_thread::sleep_for(std::chrono::hours(6));
+                } })
+                .detach();
+            LOG(INFO) << "email_token 清理已启动：保留 " << retain_days << " 天，每 6 小时一次\n";
+        }
+        else
+        {
+            LOG(INFO) << "email_token 清理已关闭（OJ_EMAIL_TOKEN_RETENTION_DAYS=0）\n";
+        }
+    }
+
     // 未认证请求体上限：正常提交/评论远小于 1MB；先由 httplib 直接返回 413，
     // 业务层原有的 64KB 校验继续保留作为第二道闸。
     svr.set_payload_max_length(1024 * 1024);

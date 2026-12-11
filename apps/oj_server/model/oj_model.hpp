@@ -40,7 +40,7 @@ namespace ns_model
         {
             if (!Reload())
             {
-                LOG(FATAL) << "题库加载失败：请检查 problem 表是否已迁移（dp/005_create_problem.sql）\n";
+                LOG(FATAL) << "题库加载失败：请检查 problem 表是否已迁移（db/migrations/005_create_problem.sql）\n";
                 exit(1);
             }
         }

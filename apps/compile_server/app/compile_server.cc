@@ -3,6 +3,8 @@
 #include "../../../libs/vendor/httplib.h"
 #include "../../../libs/common/JudgeToken.hpp"
 #include <atomic>
+#include <cerrno>
+#include <cstdlib>
 
 // 同时最多处理这么多个判题请求。默认线程池有 8 个线程，
 // 但每个请求都会 fork 一个 g++ 和一个用户程序，真放 8 个进来机器就只剩编译了。
@@ -141,6 +143,20 @@ int main(int argc, char *argv[])
         if (env_addr != nullptr && *env_addr != '\0')
             addr = env_addr;
     }
-    std::cerr << "[INFO] 监听地址: " << addr << ":" << argv[1] << "\n";
-    svr.listen(addr, atoi(argv[1]));
+    char *port_end = nullptr;
+    errno = 0;
+    const long port = std::strtol(argv[1], &port_end, 10);
+    if (errno != 0 || port_end == nullptr || *port_end != '\0' || port < 1 || port > 65535)
+    {
+        std::cerr << "[FATAL] 端口无效: " << argv[1] << "（应为 1-65535）" << std::endl;
+        return 1;
+    }
+    std::cerr << "[INFO] 监听地址: " << addr << ":" << port << "\n";
+    if (!svr.listen(addr, static_cast<int>(port)))
+    {
+        std::cerr << "[FATAL] 监听失败: " << addr << ":" << port
+                  << "（端口被占用或地址不可用）" << std::endl;
+        return 1;
+    }
+    return 0;
 }

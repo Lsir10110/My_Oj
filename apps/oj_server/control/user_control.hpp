@@ -995,6 +995,12 @@ namespace ns_user_control
             return mail_.Send(to, subject, body, err);
         }
 
+        // 第 4 批：清理过期/已用的邮箱令牌，返回删除行数；供后台维护线程调用。
+        int CleanupEmailTokens(int retain_days)
+        {
+            return email_model_.DeleteExpired(retain_days);
+        }
+
     private:
         // 同步发一次；失败就交给后台队列重试。成功时顺手清掉这个收件人的旧任务。
         bool DeliverEmail(const std::string &to, const std::string &subject,

@@ -124,7 +124,7 @@ my-oj/
 │   │   │       ├── ui/          arena.css、nav-arena.js
 │   │   │       └── icons/       操作图标 SVG（24×24，currentColor）
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–020）
+├── db/migrations/               数据库脚本（建库与增量升级 001–021）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本
 ├── scripts/
 │   ├── test/                    回归脚本与数据层单测
@@ -163,7 +163,7 @@ cd /path/to/my-oj
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–020），全新库可整目录顺序执行
+# 其余升级脚本按编号顺序执行（002–021），全新库可整目录顺序执行
 for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-9]_*.sql db/migrations/02[0-9]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
@@ -315,6 +315,7 @@ scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再
 | `OJ_MAIL_ECHO` | 环境变量 | `1` 时 `curl` 后端把邮件正文也写进日志（调试用，默认关） |
 | `OJ_METRIC_SAMPLE_INTERVAL_SEC` | 环境变量，默认 `60` | 指标采样间隔秒；`0` 关闭，`1–9` 会被夹到 10，避免误配写爆库 |
 | `OJ_METRIC_RETENTION_DAYS` | 环境变量，默认 `30` | `metric_sample` 保留天数；`0` 不清理 |
+| `OJ_EMAIL_TOKEN_RETENTION_DAYS` | 环境变量，默认 `7` | `email_token` 过期/已用记录保留天数；`0` 关闭后台清理 |
 | `OJ_METRIC_PENDING_ALERT` / `OJ_METRIC_OFFLINE_ALERT` / `OJ_METRIC_FAIL_RATE_PCT` | 环境变量 | 待判题条数 / 离线判题机台数 / 近 1 小时 SE 率阈值；`0` 关闭对应告警 |
 | `OJ_METRIC_FAIL_MIN_DONE` | 环境变量，默认 `5` | 计算 SE 率前至少需要多少条已判完样本，避免单条提交误报 |
 | `OJ_METRIC_ALERT_EMAILS` | 环境变量 | 告警收件人，逗号/分号分隔；空则不发电邮，只写审计和日志 |

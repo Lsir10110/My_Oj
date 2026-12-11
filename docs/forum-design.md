@@ -155,7 +155,7 @@ oj_server (8080)
 
 ## 7. 数据模型
 
-迁移文件：`db/migrations/013_create_forum.sql`，可重复执行；同时把同样定义并入 `db/migrations/init.sql`（全新安装）。
+迁移文件：`db/migrations/013_create_forum.sql`，可重复执行；旧的一体化 `init.sql` 已删除，全新安装按 README 执行 001–021。
 全部 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`，不使用外键（与现有表一致），由应用保证一致性。
 
 ### 7.1 `forum_board`
@@ -475,7 +475,7 @@ UPDATE forum_post SET accepted_reply_id=? WHERE id=? AND author_id=?
 
 ### F1 只读地基（数据 + 浏览）
 
-- `db/migrations/013_create_forum.sql`、`db/migrations/init.sql` 同步；种子版块。
+- `db/migrations/013_create_forum.sql` 建表；种子版块。
 - `model/forum_model.hpp`：版块列表、帖子列表（版块/题目/最新/热门）、帖子详情、回复列表。
 - `control/forum_control.hpp`：只读编排 + 可见性规则。
 - `view/forum_view.hpp` + `forum_index.html`、`forum_board.html`、`forum_post.html`（先只读）。

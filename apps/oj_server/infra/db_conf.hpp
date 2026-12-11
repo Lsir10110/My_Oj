@@ -41,5 +41,5 @@ namespace ns_db
     const int db_port = db_env_int("OJ_DB_PORT", 3306);
     const std::string db_user = db_env("OJ_DB_USER", "oj");
     const std::string db_passwd = db_env("OJ_DB_PASS", "oj123456");
-    const std::string db_name = db_env("OJ_DB_NAME", "l_oj"); // 本项目独立库，见 dp/001_create_l_oj.sql
+    const std::string db_name = db_env("OJ_DB_NAME", "l_oj"); // 本项目独立库，见 db/migrations/001_create_l_oj.sql
 }
