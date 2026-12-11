@@ -60,6 +60,9 @@ namespace compile_run
             std::string _src = PathUtil::Src(file_name);
             if (FileUtil::IsFileExists(_src))
                 unlink(_src.c_str());
+            std::string _py_src = PathUtil::PySrc(file_name);
+            if (FileUtil::IsFileExists(_py_src))
+                unlink(_py_src.c_str());
 
             std::string _stdout = PathUtil::StdOut(file_name);
             if (FileUtil::IsFileExists(_stdout))
@@ -256,12 +259,23 @@ namespace compile_run
         static const size_t kMaxCodeBytes = 64 * 1024;
         // 编译阶段：只做"写源码 + 编译"，跟运行完全分开。
         // 返回 0 成功；-1 代码为空；-4 代码过长；-2 写文件失败；-3 编译失败
-        static int Build(const std::string &code, std::string file_name, const std::string &run_dir)
+        static int Build(const std::string &code, std::string file_name, const std::string &run_dir,
+                         const std::string &language)
         {
             if (code.size() == 0)
                 return -1;
             if (code.size() > kMaxCodeBytes)
                 return -4;
+            if (language == "python3")
+            {
+                if (!FileUtil::WriteFile(PathUtil::PySrc(file_name), code))
+                    return -2;
+                if (!compiler::CompilePython(file_name, run_dir))
+                    return -3;
+                return 0;
+            }
+            if (language != "cpp")
+                return -1;
             if (!FileUtil::WriteFile(PathUtil::Src(file_name), code))
                 return -2;
             if (!compiler::Compile(file_name, run_dir))
@@ -270,7 +284,7 @@ namespace compile_run
         }
         // 运行阶段：喂一组输入跑一次。返回 0 / 信号编号(128+n) / -2 内部错误
         static int RunOnce(const std::string &file_name, const std::string &input, int cpu_limit, int mem_limit,
-                           const std::string &run_dir,
+                           const std::string &run_dir, const std::string &language,
                            int *time_ms = nullptr, int *mem_kb = nullptr)
         {
             // 把这次要喂给程序的输入落盘：run.hpp 会把它 dup2 到子进程的 fd 0。
@@ -281,9 +295,27 @@ namespace compile_run
                 LOG(ERROR) << "写入标准输入文件失败: " << PathUtil::StdIn(file_name) << "\n";
                 return -2;
             }
-            int run_code = Runner::Run(file_name, cpu_limit, mem_limit, run_dir, time_ms, mem_kb);
+            // Python 的解释器启动和 GC 开销远大于 C++，按题目上限放大；仍受沙箱和父进程墙钟兜底。
+            int run_cpu = cpu_limit;
+            int run_mem = mem_limit;
+            if (language == "python3")
+            {
+                run_cpu = cpu_limit > 0 ? cpu_limit * 3 : cpu_limit;
+                run_mem = mem_limit > 0 ? mem_limit * 2 : mem_limit;
+            }
+            int run_code = Runner::Run(file_name, run_cpu, run_mem, run_dir, language, time_ms, mem_kb);
             if (run_code < 0)
                 return -2;
+            // Python 的内存上限由 RLIMIT_AS 触发时表现为 MemoryError + exit(1)，
+            // 不是被 SIGKILL；这里把它归一成 MLE，避免前端显示成普通 RE。
+            if (language == "python3" && run_code == 1)
+            {
+                std::string err;
+                bool trun = false;
+                ReadOutput(PathUtil::StdErr(file_name), &err, &trun);
+                if (err.find("MemoryError") != std::string::npos)
+                    run_code = 128 + SIGABRT;
+            }
             return run_code;
         }
         // 把一次运行的结果打包成一个 JSON 对象（status / reason / stdout / stderr）
@@ -345,6 +377,9 @@ namespace compile_run
             std::string input = in_value["input"].asString();
             int cpu_limit = in_value["cpu_limit"].asInt();
             int mem_limit = in_value["mem_limit"].asInt();
+            std::string language = "cpp";
+            if (in_value.isMember("language") && in_value["language"].isString())
+                language = in_value["language"].asString();
 
             std::string run_dir;
             std::string file_name = PrepareRunFile(&run_dir);
@@ -358,11 +393,11 @@ namespace compile_run
                 *out_json = ToJson(v);
                 return;
             }
-            int status_code = Build(code, file_name, run_dir);
+            int status_code = Build(code, file_name, run_dir, language);
             int time_ms = 0;
             int mem_kb = 0;
             if (status_code == 0)
-                status_code = RunOnce(file_name, input, cpu_limit, mem_limit, run_dir, &time_ms, &mem_kb);
+                status_code = RunOnce(file_name, input, cpu_limit, mem_limit, run_dir, language, &time_ms, &mem_kb);
 
             *out_json = ToJson(MakeResultValue(status_code, file_name, time_ms, mem_kb));
             RemoveTempFile(file_name, run_dir);
@@ -386,6 +421,9 @@ namespace compile_run
             std::string code = in_value["code"].asString();
             int cpu_limit = in_value["cpu_limit"].asInt();
             int mem_limit = in_value["mem_limit"].asInt();
+            std::string language = "cpp";
+            if (in_value.isMember("language") && in_value["language"].isString())
+                language = in_value["language"].asString();
             const Json::Value &inputs = in_value["inputs"];
 
             std::string run_dir;
@@ -398,7 +436,7 @@ namespace compile_run
                 *out_json = ToJson(out_value);
                 return;
             }
-            int status_code = Build(code, file_name, run_dir);
+            int status_code = Build(code, file_name, run_dir, language);
             out_value["status"] = status_code;
             out_value["reason"] = CodeToDesc(status_code, file_name);
 
@@ -409,7 +447,7 @@ namespace compile_run
                 {
                     int time_ms = 0;
                     int mem_kb = 0;
-                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit, run_dir, &time_ms, &mem_kb);
+                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit, run_dir, language, &time_ms, &mem_kb);
                     results.append(MakeResultValue(run_code, file_name, time_ms, mem_kb));
                 }
             }

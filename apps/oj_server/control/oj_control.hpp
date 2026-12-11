@@ -899,7 +899,7 @@ namespace ns_control
         // 调用方要用它们记录"代码过长"那条 CE。
         int ValidateJudgeRequest(const std::string &number, const std::string &in_json,
                                  Question *q, std::string *code, std::string *input,
-                                 std::string *err_json)
+                                 std::string *language, std::string *err_json)
         {
             if (!model_.GetOneQuestion(number, q))
             {
@@ -915,6 +915,20 @@ namespace ns_control
             }
             *code = in_value["code"].asString();
             *input = in_value["input"].asString();
+            *language = "cpp";
+            if (in_value.isMember("language") && in_value["language"].isString())
+                *language = in_value["language"].asString();
+            if (*language != "cpp" && *language != "python3")
+            {
+                *err_json = MakeJudgeError(-1, "不支持的语言：" + *language);
+                return -1;
+            }
+            // 函数式题目依赖 C++ tail 头文件，Python 只支持 ACM 题。
+            if (*language == "python3" && q->mode != "acm")
+            {
+                *err_json = MakeResult(-4, "CE", "Python 目前只支持 ACM 模式的题目", "", "");
+                return -4;
+            }
             if (code->size() > kMaxCodeBytes)
             {
                 *err_json = MakeResult(-4, "CE", "提交的代码过长（上限 64KB）", "", "");
@@ -928,13 +942,13 @@ namespace ns_control
         {
             // 0~1. 题目存在 / 请求合法 / 代码不超限（与异步路径共用同一份校验）
             Question q;
-            std::string code, input, err;
-            int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &err);
+            std::string code, input, language, err;
+            int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &language, &err);
             if (rc != 0)
             {
                 *out_json = err;
                 if (rc == -4) // 代码过长也要留一条记录，用户在提交记录里能看到为什么被拒
-                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                 LOG(WARNING) << "判题失败：" << err << "\n";
                 return;
             }
@@ -942,13 +956,14 @@ namespace ns_control
             // 2. ACM 模式：输入由题目自带的用例提供，输出要跟标准答案比，跟函数式完全分开走
             if (q.mode == "acm")
             {
-                JudgeAcm(user_id, number, q, code, out_json, existing_id, judge_attempt);
+                JudgeAcm(user_id, number, q, code, out_json, existing_id, judge_attempt, language);
                 return;
             }
 
             // 3. 函数式：尾部拼上 tail.cpp 里的测试，交给后端跑一次
             Json::Value compile_value;
             compile_value["code"] = code + "\n" + q.tail;
+            compile_value["language"] = language;
             compile_value["input"] = input;
             compile_value["cpu_limit"] = q.cpu_limit;
             compile_value["mem_limit"] = q.mem_limit;
@@ -958,7 +973,7 @@ namespace ns_control
             if (RequestBackend(writer.write(compile_value), &body))
             {
                 *out_json = AddVerdict(body);
-                RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                 LOG(INFO) << "请求编译和运行服务成功...\n";
             }
             else
@@ -981,13 +996,13 @@ namespace ns_control
                        const std::string in_json, std::string *out_json)
         {
             Question q;
-            std::string code, input, err;
-            int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &err);
+            std::string code, input, language, err;
+            int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &language, &err);
             if (rc != 0)
             {
                 *out_json = err;
                 if (rc == -4) // 代码过长不排队，直接记一条 CE 返回
-                    RecordSubmission(user_id, number, code, q, *out_json);
+                    RecordSubmission(user_id, number, code, q, *out_json, -1, -1, language);
                 LOG(WARNING) << "提交入队失败：" << err << "\n";
                 return 0;
             }
@@ -1012,6 +1027,7 @@ namespace ns_control
             ns_submission_model::Submission s;
             s.user_id = user_id;
             s.question_number = number;
+            s.language = language;
             s.verdict = "";       // 还没判，先留空
             s.status = 0;
             s.cpu_limit = q.cpu_limit;
@@ -1167,6 +1183,7 @@ namespace ns_control
                 // ACM 题目的输入来自 cases/*.in，JudgeAcm 自己会读。所以这里传空 input。
                 Json::Value in;
                 in["code"] = s.code;
+                in["language"] = s.language;
                 Json::FastWriter writer;
                 std::string out_json;
                 Judge(s.user_id, s.question_number, writer.write(in), &out_json,
@@ -1337,7 +1354,7 @@ namespace ns_control
         // 后端返回每组一条结果，这里逐组比答案；任意一组不过立刻返回。
         void JudgeAcm(uint64_t user_id, const std::string &number, const Question &q,
                       const std::string &code, std::string *out_json, long long existing_id = -1,
-                      int judge_attempt = -1)
+                      int judge_attempt = -1, const std::string &language = "cpp")
         {
             std::vector<std::string> stems;
             if (!LoadCases(number, &stems))
@@ -1366,6 +1383,7 @@ namespace ns_control
 
             Json::Value compile_value;
             compile_value["code"] = code;
+            compile_value["language"] = language;
             compile_value["inputs"] = inputs;
             compile_value["cpu_limit"] = q.cpu_limit;
             compile_value["mem_limit"] = q.mem_limit;
@@ -1391,7 +1409,7 @@ namespace ns_control
             if (build_status == -3)
             {
                 *out_json = MakeResult(-3, "CE", value.get("reason", "编译错误").asString(), "", "");
-                RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                 return;
             }
             if (build_status != 0)
@@ -1437,7 +1455,7 @@ namespace ns_control
                                            "第 " + std::to_string(i + 1) + " 组：程序异常退出（退出码 " +
                                                std::to_string(status) + "）",
                                            got, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                     return;
                 }
                 // 被信号杀死：128+n，TLE / MLE / RE 由 ToVerdict 判断
@@ -1447,7 +1465,7 @@ namespace ns_control
                                            "第 " + std::to_string(i + 1) + " 组：" +
                                                r.get("reason", "程序异常退出").asString(),
                                            got, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                     return;
                 }
 
@@ -1460,21 +1478,21 @@ namespace ns_control
                     *out_json = MakeResult(1, "WA",
                                            "答案错误：第 " + std::to_string(i + 1) + " 组测试用例未通过",
                                            diff, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                     return;
                 }
             }
 
             *out_json = MakeResult(0, "AC", "答案正确：" + total + " 组测试用例全部通过", "", "",
                                    max_time, max_mem);
-            RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
+            RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
         }
 
         // 把一次判题结果写进 submission 表。失败只记日志，不影响本次返回给用户的结果。
         void RecordSubmission(uint64_t user_id, const std::string &number,
                               const std::string &code, const Question &q,
                               const std::string &result_json, long long existing_id = -1,
-                              int judge_attempt = -1)
+                              int judge_attempt = -1, const std::string &language = "cpp")
         {
             Json::Value value;
             Json::Reader reader;
@@ -1486,6 +1504,7 @@ namespace ns_control
             ns_submission_model::Submission s;
             s.user_id = user_id;
             s.question_number = number;
+            s.language = language;
             s.verdict = value.get("verdict", "SE").asString();
             s.status = value.get("status", -2).asInt();
             s.cpu_limit = q.cpu_limit;

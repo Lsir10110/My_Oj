@@ -78,7 +78,11 @@
         <section class="panel editor-box" id="editor-shell" aria-labelledby="editor-title">
             <div class="editor-bar">
                 <h2 class="panel-title" id="editor-title">代码编辑器</h2>
-                <span class="badge badge--mode">C++11</span>
+                <label class="label" for="language" style="margin:0">语言</label>
+                <select class="select" id="language" style="width:auto;min-width:110px">
+                    <option value="cpp">C++11</option>
+                    <option value="python3">Python 3</option>
+                </select>
                 <span class="spacer"></span>
                 <span class="hint">停止输入约 1 秒自动保存草稿</span>
             </div>
@@ -116,6 +120,7 @@
     var editor = null;      // ACE 实例，加载失败时为 null
     var fallback = null;    // 纯文本兜底 textarea
     var INIT_CODE = '';
+    var PY_INIT = '# 从标准输入读取，把答案写到标准输出\nimport sys\n\n\ndef main():\n    data = sys.stdin.read().split()\n    # TODO: 在这里写你的解法\n\n\nif __name__ == \"__main__\":\n    main()\n';
 
     function useFallback(seed) {
         var el = document.getElementById('code');
@@ -428,7 +433,7 @@
             url: '/judge/' + number,
             dataType: 'json',
             contentType: 'application/json;charset=utf-8',
-            data: JSON.stringify({ 'code': code, 'input': '' }),
+            data: JSON.stringify({ 'code': code, 'input': '', 'language': $('#language').val() }),
             success: function (data) {
                 // 提交已受理：草稿与本地缓冲都清除（无论最终 AC/WA）
                 clearDraftAfterSubmit();
@@ -511,8 +516,29 @@
         }
     }
 
+    function setupLanguage() {
+        var sel = document.getElementById('language');
+        if (!sel) return;
+        function applyMode() {
+            if (!editor) return;
+            editor.session.setMode(sel.value === 'python3' ? 'ace/mode/python' : 'ace/mode/c_cpp');
+        }
+        sel.addEventListener('change', function () {
+            var code = getCode();
+            // 只有"还是模板/空"时才替换，避免覆盖用户已经写的内容。
+            if (sel.value === 'python3' && (code === '' || code === INIT_CODE))
+                setCode(PY_INIT);
+            else if (sel.value === 'cpp' && (code === '' || code === PY_INIT))
+                setCode(INIT_CODE);
+            applyMode();
+            if (draft.logged && draft.ready) scheduleServerSave(300);
+        });
+        applyMode();
+    }
+
     // 事件绑定放在最后：脚本本身先跑起来，按钮不依赖内联 onclick，也不会被某个函数未定义拖死
     setupEditor();
+    setupLanguage();
     setupDraft();
     document.getElementById('submit_btn').addEventListener('click', submit);
     document.getElementById('reset_btn').addEventListener('click', resetCode);

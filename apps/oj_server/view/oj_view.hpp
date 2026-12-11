@@ -105,6 +105,16 @@ namespace ns_view
         return out;
     }
 
+    // M3-2a：提交语言展示名。兼容空值（旧记录默认 cpp）。
+    static std::string LanguageName(const std::string &language)
+    {
+        if (language == "python3")
+            return "Python 3";
+        if (language == "cpp" || language.empty())
+            return "C++11";
+        return language;
+    }
+
     static std::string HtmlEscape(const std::string &in)
     {
         std::string out;
@@ -364,6 +374,7 @@ namespace ns_view
                 // 供 CSS 上色：v-AC / v-CE / v-TLE / v-MLE / v-RE / v-SE / v-PENDING
                 sub->SetValue("verdict_class", r.verdict.empty() ? std::string("v-PENDING") : ("v-" + r.verdict));
                 sub->SetValue("verdict_raw", r.verdict.empty() ? std::string("PENDING") : r.verdict);
+                sub->SetValue("language", LanguageName(r.language));
                 sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + std::to_string(r.mem_limit) + "KB");
                 sub->SetValue("time", r.create_time);
             }
@@ -1068,6 +1079,7 @@ namespace ns_view
             if (!judged)
                 root.AddSectionDictionary("judging_banner");
             root.SetValue("status", std::to_string(s.status));
+            root.SetValue("language", LanguageName(s.language));
             root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + std::to_string(s.mem_limit) + "KB");
             // S9：编译错误/判题机不可用这类没有真正运行过的记录显示成 "—"。
             // 判据用内存而不是耗时：跑过的进程 maxrss 一定大于 0，而很快的程序 CPU 时间可能四舍五入成 0ms。

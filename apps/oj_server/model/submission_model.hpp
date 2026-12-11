@@ -19,6 +19,7 @@ namespace ns_submission_model
         uint64_t id = 0;
         uint64_t user_id = 0;
         std::string question_number;
+        std::string language = "cpp"; // cpp / python3
         std::string verdict; // AC/CE/TLE/MLE/RE/SE
         int status = 0;
         std::string reason;     // 结论说明（"答案错误：第 N 组未通过"这类），详情页展示
@@ -43,6 +44,7 @@ namespace ns_submission_model
         uint64_t id = 0;
         std::string username; // LEFT JOIN user 得到，用户被删时为"已注销用户"
         std::string question_number;
+        std::string language = "cpp"; // cpp / python3
         std::string verdict;
         int cpu_limit = 0;
         int mem_limit = 0;
@@ -119,8 +121,9 @@ namespace ns_submission_model
         {
             std::lock_guard<std::mutex> lock(mtx_); // 同一条连接不能被多线程并发使用
             std::string sql =
-                "INSERT INTO submission(user_id, question_number, verdict, status, reason, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr, truncated, finish_time) VALUES(" +
+                "INSERT INTO submission(user_id, question_number, language, verdict, status, reason, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr, truncated, finish_time) VALUES(" +
                 std::to_string(s.user_id) + ", '" + Escape(s.question_number) + "', '" +
+                Escape(s.language) + "', '" +
                 Escape(s.verdict) + "', " + std::to_string(s.status) + ", '" + Escape(TruncateUtf8(s.reason, 240)) + "', " +
                 std::to_string(s.cpu_limit) + ", " + std::to_string(s.mem_limit) + ", " +
                 std::to_string(s.time_ms) + ", " + std::to_string(s.memory_kb) + ", '" +
@@ -393,9 +396,9 @@ namespace ns_submission_model
         {
             // id 是路由里 (\d+) 捕获的，已经过正则校验，拼进 SQL 是安全的
             std::string sql =
-                "SELECT s.id, u.username, s.question_number, s.verdict, s.status, s.reason, s.cpu_limit, "
-                "s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.truncated, s.create_time, "
-                "s.state, s.judge_time, s.judge_attempt "
+                "SELECT s.id, u.username, s.question_number, s.language, s.verdict, s.status, s.reason, "
+                "s.cpu_limit, s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.truncated, "
+                "s.create_time, s.state, s.judge_time, s.judge_attempt "
                 "FROM submission s LEFT JOIN user u ON u.id = s.user_id WHERE s.id = " +
                 std::to_string(id);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -416,14 +419,6 @@ namespace ns_submission_model
                 return false;
             }
             out->id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
-            out->username = (row[1] && row[1][0]) ? row[1] : "已注销用户";
-            out->question_number = row[2] ? row[2] : "";
-            out->verdict = (row[3] && row[3][0]) ? row[3] : "SE";
-            out->status = row[4] ? std::atoi(row[4]) : 0;
-            out->cpu_limit = row[5] ? std::atoi(row[5]) : 0;
-            out->mem_limit = row[6] ? std::atoi(row[6]) : 0;
-            out->time_ms = row[7] ? std::atoi(row[7]) : 0;
-            out->memory_kb = row[8] ? std::atoi(row[8]) : 0;
             // MEDIUMTEXT 里可能有 '\0'（用户往 stdout 写二进制），不能拿 row[i] 直接构造 std::string，
             // 否则会在第一个 0 字节处截断；这里统一按 mysql_fetch_lengths 给的字节数来取。
             unsigned long *lens = mysql_fetch_lengths(res);
@@ -434,27 +429,29 @@ namespace ns_submission_model
                 size_t n = lens ? static_cast<size_t>(lens[i]) : std::strlen(row[i]);
                 return std::string(row[i], n);
             };
-            out->id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
             std::string uname = field(1);
             out->username = uname.empty() ? "已注销用户" : uname;
             out->question_number = field(2);
-            std::string verdict = field(3);
+            out->language = field(3);
+            if (out->language.empty())
+                out->language = "cpp";
+            std::string verdict = field(4);
             out->verdict = verdict.empty() ? "SE" : verdict;
-            out->status = row[4] ? std::atoi(row[4]) : 0;
-            out->reason = field(5);
-            out->cpu_limit = row[6] ? std::atoi(row[6]) : 0;
-            out->mem_limit = row[7] ? std::atoi(row[7]) : 0;
-            out->time_ms = row[8] ? std::atoi(row[8]) : 0;
-            out->memory_kb = row[9] ? std::atoi(row[9]) : 0;
-            out->code = field(10);
-            out->stdout_text = field(11);
-            out->stderr_text = field(12);
-            out->truncated = row[13] ? (std::atoi(row[13]) != 0) : false;
-            out->create_time = field(14);
-            std::string state = field(15);
+            out->status = row[5] ? std::atoi(row[5]) : 0;
+            out->reason = field(6);
+            out->cpu_limit = row[7] ? std::atoi(row[7]) : 0;
+            out->mem_limit = row[8] ? std::atoi(row[8]) : 0;
+            out->time_ms = row[9] ? std::atoi(row[9]) : 0;
+            out->memory_kb = row[10] ? std::atoi(row[10]) : 0;
+            out->code = field(11);
+            out->stdout_text = field(12);
+            out->stderr_text = field(13);
+            out->truncated = row[14] ? (std::atoi(row[14]) != 0) : false;
+            out->create_time = field(15);
+            std::string state = field(16);
             out->state = state.empty() ? "done" : state;
-            out->judge_time = field(16);
-            out->judge_attempt = row[17] ? std::atoi(row[17]) : 0;
+            out->judge_time = field(17);
+            out->judge_attempt = row[18] ? std::atoi(row[18]) : 0;
             mysql_free_result(res);
             return true;
         }
@@ -470,7 +467,7 @@ namespace ns_submission_model
 
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql =
-                "SELECT s.id, u.username, s.question_number, s.verdict, s.cpu_limit, s.mem_limit, s.create_time "
+                "SELECT s.id, u.username, s.question_number, s.language, s.verdict, s.cpu_limit, s.mem_limit, s.create_time "
                 "FROM submission s LEFT JOIN user u ON u.id = s.user_id "
                 "ORDER BY s.id DESC LIMIT " +
                 std::to_string(limit);
@@ -493,10 +490,11 @@ namespace ns_submission_model
                 r.id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
                 r.username = row[1] ? row[1] : "已注销用户";
                 r.question_number = row[2] ? row[2] : "";
-                r.verdict = row[3] ? row[3] : "SE";
-                r.cpu_limit = row[4] ? std::atoi(row[4]) : 0;
-                r.mem_limit = row[5] ? std::atoi(row[5]) : 0;
-                r.create_time = row[6] ? row[6] : "";
+                r.language = (row[3] && row[3][0]) ? row[3] : "cpp";
+                r.verdict = row[4] ? row[4] : "SE";
+                r.cpu_limit = row[5] ? std::atoi(row[5]) : 0;
+                r.mem_limit = row[6] ? std::atoi(row[6]) : 0;
+                r.create_time = row[7] ? row[7] : "";
                 out->push_back(r);
             }
             mysql_free_result(res);
@@ -563,7 +561,7 @@ namespace ns_submission_model
             const long offset = static_cast<long>(page - 1) * page_size;
 
             std::string sql =
-                "SELECT s.id, u.username, s.question_number, s.verdict, s.cpu_limit, s.mem_limit, s.create_time" +
+                "SELECT s.id, u.username, s.question_number, s.language, s.verdict, s.cpu_limit, s.mem_limit, s.create_time" +
                 joins + where + " ORDER BY s.id DESC LIMIT " + std::to_string(page_size) +
                 " OFFSET " + std::to_string(offset);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -585,10 +583,11 @@ namespace ns_submission_model
                 r.id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
                 r.username = row[1] ? row[1] : "已注销用户";
                 r.question_number = row[2] ? row[2] : "";
-                r.verdict = row[3] ? row[3] : "SE";
-                r.cpu_limit = row[4] ? std::atoi(row[4]) : 0;
-                r.mem_limit = row[5] ? std::atoi(row[5]) : 0;
-                r.create_time = row[6] ? row[6] : "";
+                r.language = (row[3] && row[3][0]) ? row[3] : "cpp";
+                r.verdict = row[4] ? row[4] : "SE";
+                r.cpu_limit = row[5] ? std::atoi(row[5]) : 0;
+                r.mem_limit = row[6] ? std::atoi(row[6]) : 0;
+                r.create_time = row[7] ? row[7] : "";
                 out->push_back(r);
             }
             mysql_free_result(res);

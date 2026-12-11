@@ -129,7 +129,7 @@ namespace ns_runner
         // 时间取的是子进程真正吃掉 CPU 的时间（用户态+内核态），不是墙钟；
         // 内存取 ru_maxrss，Linux 上单位是 KB。
         static int Run(const std::string &file_name, int cpu_limit, int mem_limit,
-                       const std::string &run_dir,
+                       const std::string &run_dir, const std::string &language,
                        int *time_ms = nullptr, int *mem_kb = nullptr)
         {
             std::string _execute = PathUtil::Exe(file_name);
@@ -142,6 +142,21 @@ namespace ns_runner
             char exe_abs[PATH_MAX];
             if (realpath(_execute.c_str(), exe_abs) == nullptr)
                 strncpy(exe_abs, _execute.c_str(), sizeof(exe_abs) - 1);
+            char py_abs[PATH_MAX];
+            const bool python = (language == "python3");
+            const char *program = exe_abs;
+            const char *script = nullptr;
+            if (python)
+            {
+                const std::string py_src = PathUtil::PySrc(file_name);
+                if (realpath(py_src.c_str(), py_abs) == nullptr)
+                {
+                    LOG(ERROR) << "内部找不到 Python 源文件: " << py_src << "\n";
+                    return -1;
+                }
+                program = "/usr/bin/python3";
+                script = py_abs;
+            }
             char temp_abs[PATH_MAX];
             if (realpath(run_dir.c_str(), temp_abs) == nullptr)
                 strncpy(temp_abs, ".", sizeof(temp_abs) - 1);
@@ -196,8 +211,12 @@ namespace ns_runner
                     (char *)"PATH=/usr/bin:/bin",
                     (char *)"LANG=C",
                     (char *)"LC_ALL=C",
+                    (char *)"PYTHONDONTWRITEBYTECODE=1",
                     nullptr};
-                execle(exe_abs, exe_abs, (char *)nullptr, envp);
+                if (python)
+                    execle(program, "python3", script, (char *)nullptr, envp);
+                else
+                    execle(program, exe_abs, (char *)nullptr, envp);
                 // exec 都失败了（多半是权限/文件被删），127 比 1 更准确：
                 // 1 是"答案错误"的约定，别让 exec 失败伪装成 WA
                 _exit(127);

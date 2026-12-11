@@ -42,6 +42,10 @@ namespace ns_util
         {
             return AddSuffix(file_name, ".cpp");
         }
+        static std::string PySrc(const std::string &file_name)
+        {
+            return AddSuffix(file_name, ".py");
+        }
         static std::string CompileError(const std::string &file_name)
         {
             return AddSuffix(file_name, "compile_error");

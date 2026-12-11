@@ -67,7 +67,7 @@
                         <th scope="col">用户</th>
                         <th scope="col">题目</th>
                         <th scope="col">结果</th>
-                        <th scope="col">时间 / 内存限制</th>
+                        <th scope="col">语言 / 限制</th>
                         <th scope="col">提交时间</th>
                     </tr>
                 </thead>
@@ -81,7 +81,7 @@
                         </td>
                         <td><a href="/question/{{number}}">#{{number}}</a></td>
                         <td><span class="pill {{verdict_class}}">{{verdict}}</span></td>
-                        <td class="c-tight">{{limits}}</td>
+                        <td class="c-tight">{{language}} · {{limits}}</td>
                         <td class="c-tight">{{time}}</td>
                     </tr>
                     {{/submission_list}}

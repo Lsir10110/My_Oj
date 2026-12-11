@@ -21,7 +21,7 @@ set -u
 
 cd "$(dirname "$0")/../.." || exit 1
 
-OJ="http://127.0.0.1:8080"
+OJ="${OJ_BASE:-http://127.0.0.1:8080}"
 USER_NAME="regress01"
 USER_PASS="Test12345"
 COOKIE="/tmp/oj_async_cookie.txt"
@@ -39,11 +39,13 @@ pick() { python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get(sys.argv
 
 # 单实例检查：httplib 用 SO_REUSEPORT，两个 oj_server 能同时绑 8080，请求会随机分到不同实例，
 # 一个同步一个异步时会出现"入队了却等不到结果"之类无法解释的现象。
-OJ_COUNT=$(pgrep -x oj_server 2>/dev/null | wc -l)
-if [ "$OJ_COUNT" -gt 1 ]; then
-    echo "[STOP] 发现 $OJ_COUNT 个 oj_server 进程（SO_REUSEPORT 允许同时绑 8080），请先 kill 到只剩一个："
-    pgrep -ax oj_server | sed 's/^/       /'
-    exit 1
+if [ -z "${OJ_BASE:-}" ]; then
+    OJ_COUNT=$(pgrep -x oj_server 2>/dev/null | wc -l)
+    if [ "$OJ_COUNT" -gt 1 ]; then
+        echo "[STOP] 发现 $OJ_COUNT 个 oj_server 进程（SO_REUSEPORT 允许同时绑 8080），请先 kill 到只剩一个："
+        pgrep -ax oj_server | sed 's/^/       /'
+        exit 1
+    fi
 fi
 
 echo "== 0. 连通性与模式探测 =="
@@ -96,6 +98,8 @@ w("acm_ac.json", "#include <iostream>\nusing namespace std;\n"
                  "int main(){long long a,b;if(!(cin>>a>>b))return 0;cout<<a+b<<endl;return 0;}\n")
 w("slow.json", head % """        std::this_thread::sleep_for(std::chrono::milliseconds(1500)); return true;""",
   cpu_limit=5, mem_limit=30000)
+w("py_ac.json", "import sys\na,b=map(int,sys.stdin.read().split())\nprint(a+b)\n",
+  language="python3")
 PY
 
 submit() { # submit <题号> <payload 文件>
@@ -344,6 +348,21 @@ if [ "$code" = "302" ] && [ -n "$BULK_NUM" ]; then
 else
     bad "批量重判临时题创建失败（HTTP $code）"
 fi
+
+echo "== 8. Python 3 异步判题 =="
+pyresp=$(submit 13 py_ac.json)
+pysid=$(printf '%s' "$pyresp" | pick submission_id)
+[ "$(printf '%s' "$pyresp" | pick verdict)" = "PENDING" ] && ok "Python 提交进入异步队列（id=$pysid）" \
+    || bad "Python 提交没有返回 PENDING：$pyresp"
+for _ in $(seq 1 60); do
+    pystate=$(sql "select concat(state,'|',language,'|',verdict) from submission where id=$pysid")
+    [ "${pystate%%|*}" = "done" ] && break
+    sleep 0.5
+done
+[ "$pystate" = "done|python3|AC" ] && ok "Python 异步判题 AC 且 language 落库（$pystate）" \
+    || bad "Python 异步判题异常：$pystate"
+curl -s "$OJ/submission/$pysid" | grep -q "Python 3" && ok "Python 异步详情页显示语言" \
+    || bad "Python 异步详情页没有 Python 3"
 
 echo "============================================================"
 echo "  PASS=$PASS  FAIL=$FAIL"

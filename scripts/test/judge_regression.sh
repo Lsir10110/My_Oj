@@ -23,7 +23,7 @@ set -u
 cd "$(dirname "$0")/../.." || exit 1
 REPO_ABS="$(pwd)"
 
-OJ="http://127.0.0.1:8080"
+OJ="${OJ_BASE:-http://127.0.0.1:8080}"
 # 默认打本机的 8081；排查/灰度时可以指到别的实例（例如临时起的 8099：OJ_RUNNER=http://127.0.0.1:8099）
 RUNNER="${OJ_RUNNER:-http://127.0.0.1:8081}"
 # 判题机共享口令（S10d）：脚本直连 8081 的请求都要带上，值取自 compile_server 的本地配置
@@ -90,12 +90,15 @@ ok "compile_server 8081 可达"
 
 # 0) 单实例检查：httplib 在 Linux 给监听 socket 设了 SO_REUSEPORT，两个 oj_server 能同时绑 8080，
 #    内核把请求分给任意一个。若一个是同步、一个是异步，就会出现"探测说同步、判题却拿到 PENDING"的怪象。
-OJ_COUNT=$(pgrep -x oj_server 2>/dev/null | wc -l)
-if [ "$OJ_COUNT" -gt 1 ]; then
-    echo "[STOP] 发现 $OJ_COUNT 个 oj_server 进程（SO_REUSEPORT 允许同时绑 8080），结果会随机分到不同实例。"
-    echo "       请先 kill 到只剩一个再跑："
-    pgrep -ax oj_server | sed 's/^/       /'
-    exit 1
+#    用 OJ_BASE 指向临时实例时跳过：生产 8080 + 临时 18080 会同时存在，这是测试隔离，不是冲突。
+if [ -z "${OJ_BASE:-}" ]; then
+    OJ_COUNT=$(pgrep -x oj_server 2>/dev/null | wc -l)
+    if [ "$OJ_COUNT" -gt 1 ]; then
+        echo "[STOP] 发现 $OJ_COUNT 个 oj_server 进程（SO_REUSEPORT 允许同时绑 8080），结果会随机分到不同实例。"
+        echo "       请先 kill 到只剩一个再跑："
+        pgrep -ax oj_server | sed 's/^/       /'
+        exit 1
+    fi
 fi
 
 # ---------- 1. 准备测试账号 ----------
@@ -145,8 +148,8 @@ public:
 %s
 };
 """
-def w(name, code):
-    json.dump({"code": code, "input": ""}, open(out + "/" + name, "w"))
+def w(name, code, language="cpp"):
+    json.dump({"code": code, "input": "", "language": language}, open(out + "/" + name, "w"))
 
 w("ac.json", head % body % "        if (x < 0) return false;\n"
                             "        string s = to_string(x), r = s;\n"
@@ -182,6 +185,18 @@ w("acm_exit1.json", acm_acm.replace("return 0;", "return 1;"))
 # 行尾空格 + 末尾多个空行，应该被抹平后判 AC
 w("acm_ws.json", "#include <iostream>\nusing namespace std;\n"
                  "int main(){long long a=0,b=0;cin>>a>>b;cout<<a+b<<\"   \"<<endl<<endl<<endl;return 0;}\n")
+
+# ---- Python 3（M3-2a）----
+# 只支持 ACM；用第 13 题 A+B 的 3 组用例覆盖 AC/WA/CE/TLE/MLE/RE。
+w("py_ac.json", "import sys\na,b=map(int,sys.stdin.read().split())\nprint(a+b)\n", "python3")
+w("py_wa.json", "print(0)\n", "python3")
+w("py_ce.json", "print(\n", "python3")
+w("py_tle.json", "while True:\n    pass\n", "python3")
+w("py_mle.json", "a = bytearray(200 * 1024 * 1024)\nprint(len(a))\n", "python3")
+w("py_re.json", "raise RuntimeError('boom')\n", "python3")
+# Python 不支持函数式题：第 1 题是 func，应该在调度层直接 CE，不进入判题机。
+w("py_func.json", "print(1)\n", "python3")
+w("py_badlang.json", "print(1)\n", "ruby")
 PY
 
 # ---------- 3. 判题结果矩阵 ----------
@@ -452,6 +467,53 @@ got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: applicat
         --data-binary "@$TMPD/sb_secret.json" | pick_runner)
 if [ "$got" = "0|SECRET_DENIED" ]; then ok "题目之外的源码（oj_server）读不到"; else
     bad "能读到 oj_server 源码：期望 0|SECRET_DENIED，实际 $got"
+fi
+
+# ---------- 6.3 Python 3 判题（M3-2a）----------
+echo "== 6.3 Python 3 判题 =="
+# 第 13 题是 ACM A+B，3 组用例；Python 走同一套 batch 接口。
+check "Python AC"          13 "$TMPD/py_ac.json"  AC  0
+check "Python WA"          13 "$TMPD/py_wa.json"  WA  1
+check "Python CE"          13 "$TMPD/py_ce.json"  CE  -3
+check "Python TLE"         13 "$TMPD/py_tle.json" TLE 152
+check "Python MLE"         13 "$TMPD/py_mle.json" MLE 134
+check "Python RE"          13 "$TMPD/py_re.json"  RE  1
+check "Python 不支持函数式" 1  "$TMPD/py_func.json" CE -4
+check "Python 非法语言"     13 "$TMPD/py_badlang.json" SE -1
+
+pylang=$(sql "select language from submission where user_id=$uid order by id desc limit 1")
+if [ "$pylang" = "python3" ]; then ok "Python 提交 language 落库"; else
+    bad "Python 提交 language 落库异常：$pylang"
+fi
+pyid=$(sql "select max(id) from submission where user_id=$uid and language='python3'")
+pydetail=$(curl -s -m 10 "$OJ/submission/$pyid")
+if echo "$pydetail" | grep -q "Python 3"; then ok "Python 详情页显示语言"; else
+    bad "Python 详情页没有显示 Python 3"
+fi
+pylist=$(curl -s -m 10 "$OJ/submissions")
+if echo "$pylist" | grep -q "Python 3"; then ok "Python 列表页显示语言"; else
+    bad "Python 列表页没有显示 Python 3"
+fi
+
+# 函数式题被拒绝时的提示要明确，不能只给一个空 CE。
+pyfunc_resp=$(curl -s -m 20 -X POST "$OJ/judge/1" -b "$COOKIE" \
+              -H 'Content-Type: application/json' --data-binary "@$TMPD/py_func.json")
+if printf '%s' "$pyfunc_resp" | grep -q "只支持 ACM"; then ok "函数式题拒绝提示明确"; else
+    bad "函数式题拒绝提示缺失：$pyfunc_resp"
+fi
+
+# 直接打 compile_server 的 Python 批量接口，确认语言参数在 API 层也生效。
+python3 - "$TMPD" <<'PYEOF'
+import json, sys
+out = sys.argv[1]
+json.dump({"code": "import sys\nprint(sum(map(int, sys.stdin.read().split())))\n",
+           "inputs": ["1 2\n", "3 4\n"], "language": "python3",
+           "cpu_limit": 1, "mem_limit": 30000}, open(out + "/py_batch.json", "w"))
+PYEOF
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
+        --data-binary "@$TMPD/py_batch.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); rs=d.get("results") or []; print("%s|%s|%s" % (d.get("status"), len(rs), ",".join(str(len((r.get("stdout") or "").encode())) for r in rs)))')
+if [ "$got" = "0|2|2,2" ]; then ok "compile_server Python 批量接口（2 组输出 3/7）"; else
+    bad "compile_server Python 批量接口异常：期望 0|2|2,2，实际 $got"
 fi
 
 # ---------- 7. 判题机下线 ----------
@@ -727,7 +789,7 @@ CODE='#include <iostream>
 int main(){char b[512];std::cout<<getcwd(b,sizeof(b))<<std::endl;return 0;}'
 j=$(sandbox_post "$(mkjson "$CODE")")
 case "$(printf '%s' "$j" | pick stdout | tr -d '\n')" in
-    "$TEMP_ABS"|*/temp) ok "用户程序的工作目录被切到 temp" ;;
+    "$TEMP_ABS"|"$TEMP_ABS"/*|*/temp|*/temp/run_*) ok "用户程序的工作目录被切到 temp" ;;
     *) bad "工作目录不对：$(printf '%s' "$j" | pick stdout)" ;;
 esac
 
