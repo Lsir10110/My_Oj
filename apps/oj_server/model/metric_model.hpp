@@ -47,6 +47,7 @@ namespace ns_metric_model
             }
             mysql_set_character_set(&mysql_, "utf8mb4");
             LOG(INFO) << "连接MySQL成功(metric)\n";
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
 

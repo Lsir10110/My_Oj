@@ -133,6 +133,7 @@ namespace ns_forum_model
                 exit(1);
             }
             // DB 自愈：注册本连接的存活探测，mysqld 重启后由 main 的看护线程重启进程
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
         ~ForumModel()

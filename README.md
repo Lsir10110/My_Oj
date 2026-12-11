@@ -124,7 +124,7 @@ my-oj/
 │   │   │       ├── ui/          arena.css、nav-arena.js
 │   │   │       └── icons/       操作图标 SVG（24×24，currentColor）
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–019）
+├── db/migrations/               数据库脚本（建库与增量升级 001–020）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本
 ├── scripts/
 │   ├── test/                    回归脚本与数据层单测
@@ -163,8 +163,8 @@ cd /path/to/my-oj
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–019），全新库可整目录顺序执行
-for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-9]_*.sql; do
+# 其余升级脚本按编号顺序执行（002–020），全新库可整目录顺序执行
+for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-9]_*.sql db/migrations/02[0-9]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
 

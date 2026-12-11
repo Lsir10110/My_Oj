@@ -40,6 +40,7 @@ namespace ns_user_draft_model
                 LOG(FATAL) << "连接MySQL失败(user_draft): " << mysql_error(&mysql_) << "\n";
                 exit(1);
             }
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
         ~UserDraftModel() { mysql_close(&mysql_); }

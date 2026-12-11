@@ -54,6 +54,7 @@ namespace ns_problem_set_model
                 LOG(FATAL) << "连接MySQL失败(problem_set): " << mysql_error(&mysql_) << "\n";
                 exit(1);
             }
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
         ~ProblemSetModel() { mysql_close(&mysql_); }

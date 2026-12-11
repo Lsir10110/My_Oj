@@ -6,6 +6,7 @@
 // 支持的变量：OJ_DB_HOST / OJ_DB_PORT / OJ_DB_USER / OJ_DB_PASS / OJ_DB_NAME。
 #include <cstdlib>
 #include <string>
+#include <mysql/mysql.h>
 
 namespace ns_db
 {
@@ -22,6 +23,17 @@ namespace ns_db
             return fallback;
         int n = std::atoi(v);
         return n > 0 ? n : fallback;
+    }
+
+    // 连接建立后的统一会话设置：字符集 + 东八区。
+    // 每个 model 连接都要调用；MySQL 的 session time_zone 不随连接池/重连自动继承。
+    inline bool ConfigureSession(MYSQL *conn)
+    {
+        if (conn == nullptr)
+            return false;
+        if (mysql_set_character_set(conn, "utf8mb4") != 0)
+            return false;
+        return mysql_query(conn, "SET time_zone='+08:00'") == 0;
     }
 
     // 开发默认值只用于本机起步；生产请在 db.env 中改成强口令与最小权限账号。

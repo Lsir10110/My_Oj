@@ -22,7 +22,7 @@ void RegisterJudgeRoutes(httplib::Server &svr, ns_control::Control &ctrl)
     svr.Post(R"(/judge/(\d+))", [&ctrl](const Request &req, Response &res)
              {
                  Json::Value user;
-                 if (!user_ctrl.CheckToken(req.get_header_value("Cookie"), &user))
+                 if (!user_ctrl.CheckToken(req.get_header_value("Cookie"), &user, false))
                  {
                      res.status = 401;
                      res.set_content(R"({"code":4001,"msg":"请先登录后再提交代码","data":null})",
@@ -52,7 +52,11 @@ void RegisterJudgeRoutes(httplib::Server &svr, ns_control::Control &ctrl)
                  }
                  std::string result;
                  if (ctrl.AsyncJudgeEnabled())
-                     ctrl.JudgeAsync(user_id, number, req.body, &result);
+                 {
+                     // 队列满：必须让前端看到 429，而不是 200 + SE 让用户以为判题机坏了。
+                     if (ctrl.JudgeAsync(user_id, number, req.body, &result) == 1)
+                         res.status = 429;
+                 }
                  else
                      ctrl.Judge(user_id, number, req.body, &result);
                  res.set_content(result, "application/json;charset=utf-8"); });

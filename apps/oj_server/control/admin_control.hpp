@@ -66,7 +66,7 @@ namespace ns_admin_control
         int CheckAdmin(const std::string &cookie_header, User *out)
         {
             Json::Value payload;
-            if (!user_ctrl_->CheckToken(cookie_header, &payload))
+            if (!user_ctrl_->CheckToken(cookie_header, &payload, false))
                 return -1;
 
             uint64_t uid = static_cast<uint64_t>(payload["sub"].asInt64());
@@ -243,16 +243,18 @@ namespace ns_admin_control
                        const std::string &error, std::string *html)
         {
             const int kPageSize = 50;
+            // 搜索词只用于展示和 LIKE；超长输入在入口截断，避免进入 SQL 和页面。
+            const std::string kw = keyword.size() > 128 ? keyword.substr(0, 128) : keyword;
             std::vector<ns_user_model::UserRow> rows;
             std::string err = error;
             int total = 0;
-            if (!user_ctrl_->ListUsers(keyword, status_filter, page, kPageSize, &rows, &total))
+            if (!user_ctrl_->ListUsers(kw, status_filter, page, kPageSize, &rows, &total))
                 err = "读取用户列表失败";
             int max_page = (total + kPageSize - 1) / kPageSize;
             if (max_page < 1)
                 max_page = 1;
             int cur = page < 1 ? 1 : (page > max_page ? max_page : page);
-            return view_.AdminUsersExpandHtml(rows, keyword, status_filter, cur, max_page, total, err, html);
+            return view_.AdminUsersExpandHtml(rows, kw, status_filter, cur, max_page, total, err, html);
         }
 
         bool ChangeUserRole(uint64_t id, int role, const ns_user_model::User &admin, std::string *err)

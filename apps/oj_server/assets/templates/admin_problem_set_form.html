@@ -55,7 +55,7 @@
                 <label class="field" style="display:block; margin-bottom: 18px;">可见性
                     <select name="is_public" style="display:block; margin-top:6px;">
                         <option value="1"{{#public_checked}} selected{{/public_checked}}>公开</option>
-                        <option value="0">私有（仅管理员）</option>
+                        <option value="0"{{#private_checked}} selected{{/private_checked}}>私有（仅管理员）</option>
                     </select>
                 </label>
                 <button class="btn primary" type="submit">保存</button>

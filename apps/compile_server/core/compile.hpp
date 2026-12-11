@@ -7,6 +7,10 @@
 #include <fcntl.h>
 #include <climits>
 #include <cstring>
+#include <chrono>
+#include <cerrno>
+#include <signal.h>
+#include <sys/resource.h>
 #include "../../../libs/common/Util.hpp"
 #include "../../../libs/common/Log.hpp"
 #include "sandbox.hpp"
@@ -18,7 +22,7 @@ namespace ns_compiler
     {
     public:
         compiler() {}
-        static bool Compile(std::string &file_name)
+        static bool Compile(std::string &file_name, const std::string &run_dir)
         {
             int pid = fork();
             if (pid < 0)
@@ -37,11 +41,34 @@ namespace ns_compiler
                 }
                 dup2(_stderr, 2);
 
+                // 编译器也跑不可信输入：限制 CPU/内存/输出/文件数，防止一个恶意模板把 g++ 拖死。
+                // CPU 软限制 10s、硬限制 11s；墙钟兜底在父进程（15s）。
+                struct rlimit cpu_rlimit;
+                cpu_rlimit.rlim_cur = 10;
+                cpu_rlimit.rlim_max = 11;
+                setrlimit(RLIMIT_CPU, &cpu_rlimit);
+                struct rlimit as_rlimit;
+                as_rlimit.rlim_cur = 1024ULL * 1024 * 1024;
+                as_rlimit.rlim_max = 1024ULL * 1024 * 1024;
+                setrlimit(RLIMIT_AS, &as_rlimit);
+                struct rlimit fsize_rlimit;
+                fsize_rlimit.rlim_cur = 64ULL * 1024 * 1024;
+                fsize_rlimit.rlim_max = 64ULL * 1024 * 1024;
+                setrlimit(RLIMIT_FSIZE, &fsize_rlimit);
+                struct rlimit core_rlimit;
+                core_rlimit.rlim_cur = 0;
+                core_rlimit.rlim_max = 0;
+                setrlimit(RLIMIT_CORE, &core_rlimit);
+                struct rlimit nofile_rlimit;
+                nofile_rlimit.rlim_cur = 256;
+                nofile_rlimit.rlim_max = 256;
+                setrlimit(RLIMIT_NOFILE, &nofile_rlimit);
+
                 // 编译器同样跑不可信输入：恶意 #include 会把任意文件内容塞进报错信息，
                 // 再原样回传给用户（等于一个"读文件"原语）。所以 g++ 也上同一套文件系统沙箱，
-                // 只放开系统目录和 temp；TMPDIR 指到 temp，编译中间产物也落在里面。
+                // 但只放开本次请求的 run 目录，而不是整个 temp；TMPDIR 也指到 run 目录。
                 char temp_abs[PATH_MAX];
-                if (realpath(temp_path.c_str(), temp_abs) == nullptr)
+                if (realpath(run_dir.c_str(), temp_abs) == nullptr)
                     strncpy(temp_abs, ".", sizeof(temp_abs) - 1);
                 setenv("TMPDIR", temp_abs, 1);
                 // 编译器也需要 NO_NEW_PRIVS + seccomp：恶意 #include 不该顺手联网。
@@ -72,7 +99,45 @@ namespace ns_compiler
             }
             else
             {
-                int n = waitpid(pid, nullptr, 0);
+                // 父进程墙钟兜底：g++ 被恶意模板/超长 include 卡住时，不能永久占住编译槽位。
+                int status = 0;
+                bool timed_out = false;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+                while (true)
+                {
+                    const pid_t r = waitpid(pid, &status, WNOHANG);
+                    if (r == pid)
+                        break;
+                    if (r < 0)
+                    {
+                        if (errno == EINTR)
+                            continue;
+                        LOG(ERROR) << "内部等待编译进程失败: " << strerror(errno) << "\n";
+                        return false;
+                    }
+                    if (std::chrono::steady_clock::now() >= deadline)
+                    {
+                        timed_out = true;
+                        LOG(WARNING) << "编译超过墙钟上限 15s，强制杀死 pid=" << pid << "\n";
+                        kill(pid, SIGKILL);
+                        while (waitpid(pid, &status, 0) < 0)
+                        {
+                            if (errno != EINTR)
+                            {
+                                LOG(ERROR) << "回收被墙钟杀死的编译进程失败: " << strerror(errno) << "\n";
+                                return false;
+                            }
+                        }
+                        break;
+                    }
+                    usleep(10000);
+                }
+                if (timed_out)
+                {
+                    // 给用户一个明确的编译失败原因，而不是空错误文件。
+                    FileUtil::WriteFile(PathUtil::CompileError(file_name), "编译超时（上限 15 秒）\n");
+                    return false;
+                }
                 if (FileUtil::IsFileExists(PathUtil::Exe(file_name)))
                 {
                     // 编译子进程里 umask(0)，g++ 产出的可执行文件是 0777（谁都能改）。

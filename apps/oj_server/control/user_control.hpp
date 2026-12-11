@@ -210,6 +210,14 @@ namespace ns_user_control
                                                             : in["username"].asString());
             std::string password = in["password"].asString();
 
+            // 账号 = 用户名或邮箱。长度在入口拦截，避免超长输入进入 SQL/哈希。
+            if (account.size() > 254 || password.size() > 128)
+            {
+                *http_code = 400;
+                *out_json = MakeResp(1001, "账号或密码过长", Json::Value());
+                return;
+            }
+
             // 1. 限流：同一"账号+IP"连续失败5次，锁10分钟（邮箱撞完再用用户名也绕不过去）
             std::string limit_key = LowerAscii(account) + "@" + client_ip;
             long long retry_after = 0;
@@ -225,8 +233,10 @@ namespace ns_user_control
             bool exists = model_.SelectByAccount(account, &u);
             if (!exists)
             {
-                // 用户不存在也走一次完整哈希，让两种失败的耗时一致，防时序侧信道枚举用户名
-                CryptoUtil::VerifyPassword(password, CryptoUtil::HashPassword(password));
+                // 用户不存在也走一次完整 PBKDF2，让两种失败的耗时一致，防时序侧信道枚举用户名。
+                // dummy 哈希只算一次，避免每次失败都重新生成盐+哈希（两倍开销）。
+                static const std::string dummy_hash = CryptoUtil::HashPassword(CryptoUtil::RandomHex(16));
+                CryptoUtil::VerifyPassword(password, dummy_hash);
                 RecordFail(limit_key);
                 *http_code = 401;
                 *out_json = MakeResp(1003, "用户名或密码错误", Json::Value());
@@ -661,7 +671,7 @@ namespace ns_user_control
 
         // ==================== 鉴权 ====================
         // 从 Cookie 头解析并校验 token，成功返回 true 并填充 payload
-        bool CheckToken(const std::string &cookie_header, Json::Value *payload)
+        bool CheckToken(const std::string &cookie_header, Json::Value *payload, bool check_status = true)
         {
             std::string token;
             Json::Value p;
@@ -672,6 +682,8 @@ namespace ns_user_control
             // 改密/重置密码会让 token_version+1：旧 token 里的 tv 对不上，立刻失效
             User u;
             if (!model_.SelectById((uint64_t)p["sub"].asInt64(), &u))
+                return false;
+            if (check_status && u.status != 0) // 封禁立即生效，不必等 token 过期
                 return false;
             if (p.get("tv", 0).asInt() != u.token_version)
                 return false;
@@ -1005,11 +1017,14 @@ namespace ns_user_control
         {
             int count = 0;
             time_t lock_until = 0;
+            time_t last_fail = 0;
         };
         std::map<std::string, FailItem> fail_map_;
         std::mutex fail_mtx_;
         const int kMaxFail = 5;
         const int kLockSeconds = 600;
+        const time_t kFailTtl = 3600;
+        const size_t kFailMax = 10000;
 
         bool IsLocked(const std::string &key, long long *retry_after)
         {
@@ -1017,23 +1032,43 @@ namespace ns_user_control
             auto it = fail_map_.find(key);
             if (it == fail_map_.end())
                 return false;
-            time_t now = time(nullptr);
+            const time_t now = time(nullptr);
             if (it->second.lock_until > now)
             {
                 *retry_after = (long long)(it->second.lock_until - now);
                 return true;
             }
+            // 锁已过期且长期没再失败：顺手清掉，避免 map 只增不减
+            if (it->second.last_fail > 0 && now - it->second.last_fail > kFailTtl)
+                fail_map_.erase(it);
             return false;
         }
         void RecordFail(const std::string &key)
         {
             std::lock_guard<std::mutex> lock(fail_mtx_);
+            const time_t now = time(nullptr);
+            if (fail_map_.size() >= kFailMax)
+                PruneFailMap(now);
+            if (fail_map_.size() >= kFailMax)
+                fail_map_.erase(fail_map_.begin()); // 极端洪泛时宁可误放一个，也不让内存无限增长
             FailItem &item = fail_map_[key];
             item.count++;
+            item.last_fail = now;
             if (item.count >= kMaxFail)
             {
-                item.lock_until = time(nullptr) + kLockSeconds;
+                item.lock_until = now + kLockSeconds;
                 item.count = 0; // 锁定期结束后重新计数
+            }
+        }
+        void PruneFailMap(time_t now)
+        {
+            for (auto it = fail_map_.begin(); it != fail_map_.end();)
+            {
+                if (it->second.lock_until <= now && it->second.last_fail > 0 &&
+                    now - it->second.last_fail > kFailTtl)
+                    it = fail_map_.erase(it);
+                else
+                    ++it;
             }
         }
         void RecordSuccess(const std::string &key)

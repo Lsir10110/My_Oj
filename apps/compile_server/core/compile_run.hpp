@@ -1,6 +1,12 @@
 #include <iostream>
 #include <fstream>
 #include <sys/stat.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <ftw.h>
+#include <ctime>
+#include <cerrno>
+#include <cstring>
 #include <jsoncpp/json/json.h>
 #include <signal.h>
 #include "../../../libs/common/Util.hpp"
@@ -26,7 +32,30 @@ namespace compile_run
         返回码
         请求结果
         */
-        static void RemoveTempFile(const std::string &file_name)
+        // 递归删除：用户程序可以在自己的 run 目录里建任意多子目录/文件，
+        // 只 unlink 已知文件会留下垃圾，最终把判题机磁盘吃满。
+        static int RemoveTreeEntry(const char *path, const struct stat *, int type, struct FTW *)
+        {
+            if (type == FTW_DP)
+                rmdir(path);
+            else
+                unlink(path);
+            return 0;
+        }
+        static void RemoveTree(const std::string &path)
+        {
+            struct stat st;
+            if (lstat(path.c_str(), &st) != 0)
+                return;
+            if (!S_ISDIR(st.st_mode))
+            {
+                unlink(path.c_str());
+                return;
+            }
+            nftw(path.c_str(), RemoveTreeEntry, 32, FTW_DEPTH | FTW_PHYS);
+        }
+
+        static void RemoveTempFile(const std::string &file_name, const std::string &run_dir)
         {
             std::string _src = PathUtil::Src(file_name);
             if (FileUtil::IsFileExists(_src))
@@ -51,6 +80,48 @@ namespace compile_run
             std::string _stdin = PathUtil::StdIn(file_name);
             if (FileUtil::IsFileExists(_stdin))
                 unlink(_stdin.c_str());
+
+            if (!run_dir.empty())
+                RemoveTree(run_dir);
+        }
+
+        // 每次请求一个 0700 的独立目录：编译和运行都只在这个目录里有写权限。
+        // file_name 里带 run_xxx/ 前缀，PathUtil 生成的所有路径自然落进该目录。
+        static std::string PrepareRunFile(std::string *run_dir)
+        {
+            const std::string id = FileUtil::UniqFileName();
+            const std::string rel = "run_" + id;
+            const std::string dir = temp_path + rel;
+            if (mkdir(dir.c_str(), 0700) != 0)
+            {
+                LOG(ERROR) << "创建运行临时目录失败: " << dir << " " << strerror(errno) << "\n";
+                run_dir->clear();
+                return "";
+            }
+            *run_dir = dir;
+            return rel + "/" + id;
+        }
+
+        // 启动时清掉上次异常退出留下的 run_*。只删超过 1 小时的目录，避免误删正在跑的请求。
+        static void CleanupStaleRuns(int max_age_sec = 3600)
+        {
+            DIR *dirp = opendir(temp_path.c_str());
+            if (dirp == nullptr)
+                return;
+            const time_t now = time(nullptr);
+            struct dirent *entry = nullptr;
+            while ((entry = readdir(dirp)) != nullptr)
+            {
+                if (strncmp(entry->d_name, "run_", 4) != 0)
+                    continue;
+                const std::string path = temp_path + entry->d_name;
+                struct stat st;
+                if (lstat(path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+                    continue;
+                if (now - st.st_mtime > max_age_sec)
+                    RemoveTree(path);
+            }
+            closedir(dirp);
         }
         /*
         code < 0 : 内部错误或者代码为空
@@ -60,6 +131,24 @@ namespace compile_run
         // 单个输出文件最多往回读 1MB。用户程序可以往 stdout 写任意大的东西，
         // 而这份内容要进内存、进 JSON、过 HTTP、再进数据库，不设上限就是一条打爆全链路的路径。
         static const size_t kMaxOutputBytes = 1024 * 1024;
+
+        // 编译错误最多回传 64KB：恶意 #include 能把系统头/源码片段塞进报错，
+        // 不截断会让错误信息本身变成放大器。
+        static const size_t kMaxCompileErrorBytes = 64 * 1024;
+        static bool ReadCompileError(const std::string &path, std::string *out)
+        {
+            out->clear();
+            std::ifstream in(path, std::ios::in | std::ios::binary);
+            if (!in.is_open())
+                return false;
+            out->resize(kMaxCompileErrorBytes);
+            in.read(&(*out)[0], static_cast<std::streamsize>(kMaxCompileErrorBytes));
+            out->resize(static_cast<size_t>(in.gcount()));
+            TrimIncompleteTail(out);
+            if (!in.eof())
+                *out += "\n...(编译错误过长，已截断)\n";
+            return true;
+        }
 
         // 内容可能被硬切在半个多字节字符上（磁盘上的文件是不管边界写进来的），
         // 把结尾那截不完整的字符丢掉，保证返回的 JSON 里是合法 UTF-8。
@@ -120,7 +209,8 @@ namespace compile_run
                 mes = "答案错误：部分测试用例未通过";
                 break;
             case -3:
-                FileUtil::ReadFile(PathUtil::CompileError(file_name), &mes, true);
+                if (!ReadCompileError(PathUtil::CompileError(file_name), &mes))
+                    mes = "编译失败（无错误输出）";
                 break;
             case -2:
                 mes = "发生未知错误";
@@ -166,7 +256,7 @@ namespace compile_run
         static const size_t kMaxCodeBytes = 64 * 1024;
         // 编译阶段：只做"写源码 + 编译"，跟运行完全分开。
         // 返回 0 成功；-1 代码为空；-4 代码过长；-2 写文件失败；-3 编译失败
-        static int Build(const std::string &code, std::string file_name)
+        static int Build(const std::string &code, std::string file_name, const std::string &run_dir)
         {
             if (code.size() == 0)
                 return -1;
@@ -174,12 +264,13 @@ namespace compile_run
                 return -4;
             if (!FileUtil::WriteFile(PathUtil::Src(file_name), code))
                 return -2;
-            if (!compiler::Compile(file_name))
+            if (!compiler::Compile(file_name, run_dir))
                 return -3;
             return 0;
         }
         // 运行阶段：喂一组输入跑一次。返回 0 / 信号编号(128+n) / -2 内部错误
         static int RunOnce(const std::string &file_name, const std::string &input, int cpu_limit, int mem_limit,
+                           const std::string &run_dir,
                            int *time_ms = nullptr, int *mem_kb = nullptr)
         {
             // 把这次要喂给程序的输入落盘：run.hpp 会把它 dup2 到子进程的 fd 0。
@@ -190,7 +281,7 @@ namespace compile_run
                 LOG(ERROR) << "写入标准输入文件失败: " << PathUtil::StdIn(file_name) << "\n";
                 return -2;
             }
-            int run_code = Runner::Run(file_name, cpu_limit, mem_limit, time_ms, mem_kb);
+            int run_code = Runner::Run(file_name, cpu_limit, mem_limit, run_dir, time_ms, mem_kb);
             if (run_code < 0)
                 return -2;
             return run_code;
@@ -255,15 +346,26 @@ namespace compile_run
             int cpu_limit = in_value["cpu_limit"].asInt();
             int mem_limit = in_value["mem_limit"].asInt();
 
-            std::string file_name = FileUtil::UniqFileName();
-            int status_code = Build(code, file_name);
+            std::string run_dir;
+            std::string file_name = PrepareRunFile(&run_dir);
+            if (file_name.empty())
+            {
+                Json::Value v;
+                v["status"] = -2;
+                v["reason"] = "内部错误：创建运行目录失败";
+                v["time"] = 0;
+                v["memory"] = 0;
+                *out_json = ToJson(v);
+                return;
+            }
+            int status_code = Build(code, file_name, run_dir);
             int time_ms = 0;
             int mem_kb = 0;
             if (status_code == 0)
-                status_code = RunOnce(file_name, input, cpu_limit, mem_limit, &time_ms, &mem_kb);
+                status_code = RunOnce(file_name, input, cpu_limit, mem_limit, run_dir, &time_ms, &mem_kb);
 
             *out_json = ToJson(MakeResultValue(status_code, file_name, time_ms, mem_kb));
-            RemoveTempFile(file_name);
+            RemoveTempFile(file_name, run_dir);
         }
         // 新接口：编译一次、按顺序跑 N 组输入（ACM 判题走这条）。
         // 返回 {"status": 编译状态, "reason": ..., "results":[{status,reason,stdout,stderr}, ...]}
@@ -286,8 +388,17 @@ namespace compile_run
             int mem_limit = in_value["mem_limit"].asInt();
             const Json::Value &inputs = in_value["inputs"];
 
-            std::string file_name = FileUtil::UniqFileName();
-            int status_code = Build(code, file_name);
+            std::string run_dir;
+            std::string file_name = PrepareRunFile(&run_dir);
+            if (file_name.empty())
+            {
+                out_value["status"] = -2;
+                out_value["reason"] = "内部错误：创建运行目录失败";
+                out_value["results"] = Json::Value(Json::arrayValue);
+                *out_json = ToJson(out_value);
+                return;
+            }
+            int status_code = Build(code, file_name, run_dir);
             out_value["status"] = status_code;
             out_value["reason"] = CodeToDesc(status_code, file_name);
 
@@ -298,14 +409,14 @@ namespace compile_run
                 {
                     int time_ms = 0;
                     int mem_kb = 0;
-                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit, &time_ms, &mem_kb);
+                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit, run_dir, &time_ms, &mem_kb);
                     results.append(MakeResultValue(run_code, file_name, time_ms, mem_kb));
                 }
             }
             out_value["results"] = results;
 
             *out_json = ToJson(out_value);
-            RemoveTempFile(file_name);
+            RemoveTempFile(file_name, run_dir);
         }
     };
 }

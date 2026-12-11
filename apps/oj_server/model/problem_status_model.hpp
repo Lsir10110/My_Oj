@@ -72,6 +72,7 @@ namespace ns_problem_status_model
                 LOG(FATAL) << "连接MySQL失败(problem_status): " << mysql_error(&mysql_) << "\n";
                 exit(1);
             }
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
         ~ProblemStatusModel() { mysql_close(&mysql_); }

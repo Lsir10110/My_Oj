@@ -34,6 +34,19 @@ void Recovery(int signal)
     ctrl_ptr->Recovery();
 }
 
+// SIGTERM/SIGINT：只做 async-signal-safe 的事——写一个字节唤醒停机线程。
+// 真正的 svr.stop()/worker join 在普通线程里做。
+static int g_shutdown_fd = -1;
+static void RequestShutdown(int)
+{
+    if (g_shutdown_fd >= 0)
+    {
+        const char c = 1;
+        ssize_t ignored = ::write(g_shutdown_fd, &c, 1);
+        (void)ignored;
+    }
+}
+
 // 用户系统全局对象（内部有互斥锁，多线程安全）
 UserControl user_ctrl;
 
@@ -105,6 +118,30 @@ int main()
     Server svr;
     Control ctrl;
     ctrl_ptr = &ctrl;
+
+    // 优雅停机：SIGTERM/SIGINT 唤醒该线程，调 svr.stop() 让 listen 返回；
+    // 随后 main 里 ctrl.Stop() join worker，把仍在判的提交判完再退出。
+    int shutdown_pipe[2] = {-1, -1};
+    std::thread shutdown_thread;
+    if (pipe(shutdown_pipe) == 0)
+    {
+        g_shutdown_fd = shutdown_pipe[1];
+        signal(SIGTERM, RequestShutdown);
+        signal(SIGINT, RequestShutdown);
+        const int read_fd = shutdown_pipe[0];
+        shutdown_thread = std::thread([&svr, read_fd]() {
+            char c = 0;
+            while (::read(read_fd, &c, 1) < 0 && errno == EINTR)
+            {
+            }
+            svr.stop();
+            ::close(read_fd);
+        });
+    }
+    else
+    {
+        LOG(ERROR) << "创建停机管道失败，SIGTERM 将无法优雅停机: " << strerror(errno) << "\n";
+    }
     // 管理端：共用同一个 user_ctrl（注销黑名单/限流状态都在里面），不能自己 new 一个
     ns_admin_control::AdminControl admin_ctrl(
         &user_ctrl,
@@ -219,6 +256,10 @@ int main()
         }
     }
 
+    // 未认证请求体上限：正常提交/评论远小于 1MB；先由 httplib 直接返回 413，
+    // 业务层原有的 64KB 校验继续保留作为第二道闸。
+    svr.set_payload_max_length(1024 * 1024);
+
     // 静态资源（assets/static 下放 index.html / login.html / register.html）
     svr.set_base_dir("./assets/static");
     ns_routes::RegisterPublicRoutes(svr, ctrl, admin_ctrl, user_home_ctrl, user_ctrl, ps_ctrl);
@@ -228,6 +269,34 @@ int main()
     ns_routes::RegisterJudgeRoutes(svr, ctrl);
     ns_routes::RegisterDraftRoutes(svr, draft_ctrl);
 
-    svr.listen("0.0.0.0", 8080);
-    return 0;
+    // 端口可用环境变量覆盖，方便本机临时实例/测试；生产默认 8080 不变。
+    int listen_port = 8080;
+    {
+        const char *p = getenv("OJ_LISTEN_PORT");
+        const int v = (p != nullptr && *p != '\0') ? atoi(p) : 0;
+        if (v > 0 && v <= 65535)
+            listen_port = v;
+    }
+    const char *listen_addr = getenv("OJ_LISTEN_ADDR");
+    if (listen_addr == nullptr || *listen_addr == '\0')
+        listen_addr = "0.0.0.0";
+    const bool listen_ok = svr.listen(listen_addr, listen_port);
+    if (!listen_ok)
+        LOG(ERROR) << "HTTP listen 失败（" << listen_addr << ":" << listen_port << " 可能被占用）\n";
+
+    // 唤醒/收尾停机线程；listen 失败时关闭写端让它从 read 返回。
+    if (shutdown_pipe[1] >= 0)
+    {
+        g_shutdown_fd = -1;
+        ::close(shutdown_pipe[1]);
+        shutdown_pipe[1] = -1;
+    }
+    if (shutdown_thread.joinable())
+        shutdown_thread.join();
+
+    // 服务器不再接收请求后，worker 把手上的那条判完；join 后仍卡在 judging 的
+    // 只可能是异常/被杀路径，无条件放回 pending，保证重启后不会永久卡住。
+    ctrl.Stop();
+
+    return listen_ok ? 0 : 1;
 }

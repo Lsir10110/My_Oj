@@ -170,6 +170,8 @@ namespace ns_problem_set_view
             }
             if (!is_edit || s.is_public)
                 root.AddSectionDictionary("public_checked");
+            else
+                root.AddSectionDictionary("private_checked");
             if (is_edit)
             {
                 root.AddSectionDictionary("is_edit");

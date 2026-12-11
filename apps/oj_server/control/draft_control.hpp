@@ -205,7 +205,7 @@ namespace ns_draft_control
         {
             Json::Value payload;
             if (cookie.empty() || user_ctrl_ == nullptr ||
-                !user_ctrl_->CheckToken(cookie, &payload))
+                !user_ctrl_->CheckToken(cookie, &payload, false))
             {
                 *http_code = 401;
                 *json = ns_user_control::UserControl::MakeResp(

@@ -902,7 +902,8 @@ namespace ns_forum_control
             if (cookie.empty() || user_ctrl_ == nullptr)
                 return false;
             Json::Value payload;
-            if (!user_ctrl_->CheckToken(cookie, &payload))
+            // 封禁由 LoadUser 统一给 403；这里不提前把 token 判死，避免写接口变成 401。
+            if (!user_ctrl_->CheckToken(cookie, &payload, false))
                 return false;
             if (!user_ctrl_->GetUserById(static_cast<uint64_t>(payload["sub"].asUInt64()), u))
                 return false;

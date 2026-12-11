@@ -12,6 +12,7 @@
 #include "../../../libs/common/Log.hpp"
 #include "../../../libs/common/DbWatchdog.hpp"
 #include "db_conf.hpp"
+#include "sql_util.hpp"
 
 namespace ns_email_model
 {
@@ -33,6 +34,7 @@ namespace ns_email_model
             }
             LOG(INFO) << "连接MySQL成功(email_token)\n";
             // DB 自愈：注册本连接的存活探测，mysqld 重启后由 main 的看护线程重启进程
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
         ~EmailTokenModel() { mysql_close(&mysql_); }
@@ -48,18 +50,13 @@ namespace ns_email_model
                     const std::string &purpose, long long ttl_sec, std::string *err)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc[512] = {0};
-            mysql_real_escape_string(&mysql_, esc, email.c_str(), (unsigned long)email.size());
-            char esc_hash[128] = {0};
-            mysql_real_escape_string(&mysql_, esc_hash, token_hash.c_str(),
-                                     (unsigned long)token_hash.size());
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(),
-                                     (unsigned long)purpose.size());
+            const std::string esc = ns_sql_util::Escape(&mysql_, email);
+            const std::string esc_hash = ns_sql_util::Escape(&mysql_, token_hash);
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
             std::string sql =
                 "INSERT INTO email_token(user_id, email, token_hash, purpose, expire_time) VALUES(" +
-                std::to_string(user_id) + ", '" + std::string(esc) + "', '" +
-                std::string(esc_hash) + "', '" + std::string(esc_purpose) +
+                std::to_string(user_id) + ", '" + esc + "', '" +
+                esc_hash + "', '" + esc_purpose +
                 "', DATE_ADD(NOW(), INTERVAL " + std::to_string(ttl_sec) + " SECOND))";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
@@ -75,15 +72,11 @@ namespace ns_email_model
                      uint64_t *user_id, std::string *email)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_hash[128] = {0};
-            mysql_real_escape_string(&mysql_, esc_hash, token_hash.c_str(),
-                                     (unsigned long)token_hash.size());
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(),
-                                     (unsigned long)purpose.size());
+            const std::string esc_hash = ns_sql_util::Escape(&mysql_, token_hash);
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
             std::string sql =
-                "UPDATE email_token SET used=1 WHERE token_hash='" + std::string(esc_hash) +
-                "' AND purpose='" + std::string(esc_purpose) +
+                "UPDATE email_token SET used=1 WHERE token_hash='" + esc_hash +
+                "' AND purpose='" + esc_purpose +
                 "' AND used=0 AND expire_time > NOW()";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
@@ -94,7 +87,7 @@ namespace ns_email_model
                 return false; // 不存在 / 已用 / 已过期
 
             if (mysql_query(&mysql_, ("SELECT user_id, email FROM email_token WHERE token_hash='" +
-                                      std::string(esc_hash) + "' LIMIT 1").c_str()) != 0)
+                                      esc_hash + "' LIMIT 1").c_str()) != 0)
                 return false;
             MYSQL_RES *res = mysql_store_result(&mysql_);
             if (res == nullptr)
@@ -118,19 +111,15 @@ namespace ns_email_model
                         const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_email[512] = {0};
-            mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
-            char esc_hash[128] = {0};
-            mysql_real_escape_string(&mysql_, esc_hash, code_hash.c_str(), (unsigned long)code_hash.size());
-            char esc_ip[128] = {0};
-            mysql_real_escape_string(&mysql_, esc_ip, ip.c_str(), (unsigned long)ip.size());
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
+            const std::string esc_email = ns_sql_util::Escape(&mysql_, email);
+            const std::string esc_hash = ns_sql_util::Escape(&mysql_, code_hash);
+            const std::string esc_ip = ns_sql_util::Escape(&mysql_, ip);
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
             std::string sql =
                 "INSERT INTO email_token(user_id, email, token_hash, purpose, expire_time, ip) VALUES(0, '" +
-                std::string(esc_email) + "', '" + std::string(esc_hash) + "', '" + std::string(esc_purpose) +
+                esc_email + "', '" + esc_hash + "', '" + esc_purpose +
                 "', DATE_ADD(NOW(), INTERVAL " +
-                std::to_string(ttl_sec) + " SECOND), '" + std::string(esc_ip) + "')";
+                std::to_string(ttl_sec) + " SECOND), '" + esc_ip + "')";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 *err = mysql_error(&mysql_);
@@ -145,13 +134,11 @@ namespace ns_email_model
                        const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_email[512] = {0};
-            mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
+            const std::string esc_email = ns_sql_util::Escape(&mysql_, email);
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
             std::string sel =
-                "SELECT id, token_hash, attempts FROM email_token WHERE email='" + std::string(esc_email) +
-                "' AND purpose='" + std::string(esc_purpose) + "' AND used=0 AND expire_time > NOW() ORDER BY id DESC LIMIT 1";
+                "SELECT id, token_hash, attempts FROM email_token WHERE email='" + esc_email +
+                "' AND purpose='" + esc_purpose + "' AND used=0 AND expire_time > NOW() ORDER BY id DESC LIMIT 1";
             if (mysql_query(&mysql_, sel.c_str()) != 0)
                 return 0;
             MYSQL_RES *res = mysql_store_result(&mysql_);
@@ -194,12 +181,10 @@ namespace ns_email_model
                                const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_email[512] = {0};
-            mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
-            std::string sql = "SELECT COUNT(*) FROM email_token WHERE email='" + std::string(esc_email) +
-                              "' AND purpose='" + std::string(esc_purpose) + "' AND create_time > DATE_SUB(NOW(), INTERVAL " +
+            const std::string esc_email = ns_sql_util::Escape(&mysql_, email);
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
+            std::string sql = "SELECT COUNT(*) FROM email_token WHERE email='" + esc_email +
+                              "' AND purpose='" + esc_purpose + "' AND create_time > DATE_SUB(NOW(), INTERVAL " +
                               std::to_string(window_sec) + " SECOND)" + (only_unused ? " AND used=0" : "");
             if (mysql_query(&mysql_, sql.c_str()) != 0)
                 return -1;
@@ -217,12 +202,10 @@ namespace ns_email_model
                             const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_ip[128] = {0};
-            mysql_real_escape_string(&mysql_, esc_ip, ip.c_str(), (unsigned long)ip.size());
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
-            std::string sql = "SELECT COUNT(*) FROM email_token WHERE ip='" + std::string(esc_ip) +
-                              "' AND purpose='" + std::string(esc_purpose) + "' AND create_time > DATE_SUB(NOW(), INTERVAL " +
+            const std::string esc_ip = ns_sql_util::Escape(&mysql_, ip);
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
+            std::string sql = "SELECT COUNT(*) FROM email_token WHERE ip='" + esc_ip +
+                              "' AND purpose='" + esc_purpose + "' AND create_time > DATE_SUB(NOW(), INTERVAL " +
                               std::to_string(window_sec) + " SECOND)";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
                 return -1;
@@ -239,12 +222,10 @@ namespace ns_email_model
         bool InvalidateEmail(const std::string &email, const std::string &purpose = "register")
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_email[512] = {0};
-            mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(), (unsigned long)purpose.size());
-            std::string sql = "UPDATE email_token SET used=1 WHERE email='" + std::string(esc_email) +
-                              "' AND purpose='" + std::string(esc_purpose) + "' AND used=0";
+            const std::string esc_email = ns_sql_util::Escape(&mysql_, email);
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
+            std::string sql = "UPDATE email_token SET used=1 WHERE email='" + esc_email +
+                              "' AND purpose='" + esc_purpose + "' AND used=0";
             return mysql_query(&mysql_, sql.c_str()) == 0;
         }
 
@@ -254,12 +235,10 @@ namespace ns_email_model
         long long RecentCount(uint64_t user_id, const std::string &purpose, long long window_sec)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(),
-                                     (unsigned long)purpose.size());
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
             std::string sql =
                 "SELECT COUNT(*) FROM email_token WHERE user_id=" + std::to_string(user_id) +
-                " AND purpose='" + std::string(esc_purpose) +
+                " AND purpose='" + esc_purpose +
                 "' AND create_time > DATE_SUB(NOW(), INTERVAL " +
                 std::to_string(window_sec) + " SECOND)";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -277,12 +256,10 @@ namespace ns_email_model
         bool InvalidateUser(uint64_t user_id, const std::string &purpose)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_purpose[64] = {0};
-            mysql_real_escape_string(&mysql_, esc_purpose, purpose.c_str(),
-                                     (unsigned long)purpose.size());
+            const std::string esc_purpose = ns_sql_util::Escape(&mysql_, purpose);
             std::string sql = "UPDATE email_token SET used=1 WHERE user_id=" +
                               std::to_string(user_id) + " AND purpose='" +
-                              std::string(esc_purpose) + "' AND used=0";
+                              esc_purpose + "' AND used=0";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
                 return false;
             return true;

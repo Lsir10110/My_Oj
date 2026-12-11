@@ -34,6 +34,7 @@ namespace ns_submission_model
         std::string create_time;
         std::string state = "done"; // S11：pending / judging / done
         std::string judge_time;
+        int judge_attempt = 0; // 本次认领的令牌：回填时必须匹配，防止旧 worker 覆盖新结果
     };
 
     // 列表页要展示的一行（只有读页面需要的字段，不含 code/stdout/stderr 这些大字段）
@@ -98,6 +99,7 @@ namespace ns_submission_model
                 exit(1);
             }
             // DB 自愈：注册本连接的存活探测，mysqld 重启后由 main 的看护线程重启进程
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
         ~SubmissionModel()
@@ -190,7 +192,9 @@ namespace ns_submission_model
             uint64_t id = row[0] ? std::strtoull(row[0], nullptr, 10) : 0;
             mysql_free_result(res);
 
-            std::string upd = "UPDATE submission SET state='judging', judge_time=NOW() WHERE id=" +
+            // judge_attempt 每次认领自增；回填时带上这个值，超时重置后旧 worker 就写不进来。
+            std::string upd = "UPDATE submission SET state='judging', judge_time=NOW(), "
+                              "judge_attempt=judge_attempt+1 WHERE id=" +
                               std::to_string(id) + " AND state='pending'";
             if (mysql_query(&mysql_, upd.c_str()) != 0)
             {
@@ -205,7 +209,7 @@ namespace ns_submission_model
         // 判完回填（S11a）。verdict/status/输出/耗时内存一次性写回，并把 state 置 done。
         bool Finish(uint64_t id, const std::string &verdict, int status, const std::string &reason,
                     const std::string &stdout_s, const std::string &stderr_s,
-                    int time_ms, int memory_kb, bool truncated)
+                    int time_ms, int memory_kb, bool truncated, int judge_attempt = -1)
         {
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql =
@@ -214,13 +218,20 @@ namespace ns_submission_model
                 "', stdout='" + Escape(TruncateUtf8(stdout_s, kMaxTextBytes)) + "', stderr='" +
                 Escape(TruncateUtf8(stderr_s, kMaxTextBytes)) + "', time_ms=" + std::to_string(time_ms) +
                 ", memory_kb=" + std::to_string(memory_kb) + ", truncated=" + (truncated ? "1" : "0") +
-                ", state='done', finish_time=NOW() WHERE id=" + std::to_string(id);
+                ", state='done', finish_time=NOW() WHERE id=" + std::to_string(id) + " AND state='judging'";
+            if (judge_attempt >= 0)
+                sql += " AND judge_attempt=" + std::to_string(judge_attempt);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "回填判题结果失败: " << mysql_error(&mysql_) << "\n";
                 return false;
             }
-            return mysql_affected_rows(&mysql_) == 1;
+            if (mysql_affected_rows(&mysql_) != 1)
+            {
+                LOG(WARNING) << "回填被拒绝（提交 #" << id << " 已不是本次认领的 judging 状态）\n";
+                return false;
+            }
+            return true;
         }
 
         // 把卡在 judging 太久的记录放回 pending（worker 崩溃/重启留下的）。
@@ -234,6 +245,35 @@ namespace ns_submission_model
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "重置卡住的判题记录失败: " << mysql_error(&mysql_) << "\n";
+                return 0;
+            }
+            return static_cast<int>(mysql_affected_rows(&mysql_));
+        }
+
+        // 判题机繁忙/暂时不可用：把本次认领放回 pending，等下一轮再试。
+        // 必须带 judge_attempt，避免把已经被别的 worker 重新认领的记录踩回去。
+        bool Requeue(uint64_t id, int judge_attempt, std::string *why)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::string sql = "UPDATE submission SET state='pending', judge_time=NULL WHERE id=" +
+                              std::to_string(id) + " AND state='judging' AND judge_attempt=" +
+                              std::to_string(judge_attempt);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                if (why) *why = mysql_error(&mysql_);
+                return false;
+            }
+            return mysql_affected_rows(&mysql_) == 1;
+        }
+
+        // 优雅停机用：worker 已 join，所有还写着 judging 的记录都不可能再有结果，
+        // 无条件放回 pending，保证重启后不会永久卡住。
+        int ResetAllJudging()
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (mysql_query(&mysql_, "UPDATE submission SET state='pending', judge_time=NULL WHERE state='judging'") != 0)
+            {
+                LOG(ERROR) << "停机重置 judging 失败: " << mysql_error(&mysql_) << "\n";
                 return 0;
             }
             return static_cast<int>(mysql_affected_rows(&mysql_));
@@ -355,7 +395,7 @@ namespace ns_submission_model
             std::string sql =
                 "SELECT s.id, u.username, s.question_number, s.verdict, s.status, s.reason, s.cpu_limit, "
                 "s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.truncated, s.create_time, "
-                "s.state, s.judge_time "
+                "s.state, s.judge_time, s.judge_attempt "
                 "FROM submission s LEFT JOIN user u ON u.id = s.user_id WHERE s.id = " +
                 std::to_string(id);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -414,6 +454,7 @@ namespace ns_submission_model
             std::string state = field(15);
             out->state = state.empty() ? "done" : state;
             out->judge_time = field(16);
+            out->judge_attempt = row[17] ? std::atoi(row[17]) : 0;
             mysql_free_result(res);
             return true;
         }
@@ -571,6 +612,26 @@ namespace ns_submission_model
                 return -1;
             MYSQL_ROW row = mysql_fetch_row(res);
             int n = (row && row[0]) ? std::atoi(row[0]) : -1;
+            mysql_free_result(res);
+            return n;
+        }
+
+        // 每用户 pending 上限用：只数还没被 worker 认领的，不把正在判的算进去。
+        int CountPendingByUser(uint64_t user_id)
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            const std::string sql = "SELECT COUNT(*) FROM submission WHERE state='pending' AND user_id=" +
+                                    std::to_string(user_id);
+            if (mysql_query(&mysql_, sql.c_str()) != 0)
+            {
+                LOG(ERROR) << "统计用户待判提交失败: " << mysql_error(&mysql_) << "\n";
+                return -1;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return -1;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            const int n = (row && row[0]) ? std::atoi(row[0]) : -1;
             mysql_free_result(res);
             return n;
         }

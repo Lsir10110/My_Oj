@@ -14,6 +14,7 @@
 #include "../../../libs/common/Log.hpp"
 #include "../../../libs/common/DbWatchdog.hpp"
 #include "db_conf.hpp"
+#include "sql_util.hpp"
 
 namespace ns_user_model
 {
@@ -65,6 +66,7 @@ namespace ns_user_model
             }
             LOG(INFO) << "连接MySQL成功\n";
             // DB 自愈：注册本连接的存活探测，mysqld 重启后由 main 的看护线程重启进程
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
         ~UserModel()
@@ -92,14 +94,12 @@ namespace ns_user_model
                 return -1;
             }
 
-            char esc_name[256] = {0};
-            char esc_email[512] = {0};
-            mysql_real_escape_string(&mysql_, esc_name, username.c_str(), (unsigned long)username.size());
-            mysql_real_escape_string(&mysql_, esc_email, email.c_str(), (unsigned long)email.size());
+            const std::string esc_name = ns_sql_util::Escape(&mysql_, username);
+            const std::string esc_email = ns_sql_util::Escape(&mysql_, email);
 
             // password_hash 只含 hex 与 '$'，无注入风险
             std::string sql = "INSERT INTO user(username, password_hash) VALUES('" +
-                              std::string(esc_name) + "', '" + password_hash + "')";
+                              esc_name + "', '" + password_hash + "')";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 int err = mysql_errno(&mysql_);
@@ -113,7 +113,7 @@ namespace ns_user_model
 
             std::string sql2 = "INSERT INTO user_identity(user_id, type, value, verified, is_primary) "
                                "VALUES(" + std::to_string(user_id) + ", 'email', '" +
-                               std::string(esc_email) + "', " + std::to_string(email_verified ? 1 : 0) + ", 1)";
+                               esc_email + "', " + std::to_string(email_verified ? 1 : 0) + ", 1)";
             if (mysql_query(&mysql_, sql2.c_str()) != 0)
             {
                 int err = mysql_errno(&mysql_);
@@ -146,19 +146,17 @@ namespace ns_user_model
         bool SelectByName(const std::string &username, User *out)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc[256] = {0};
-            mysql_real_escape_string(&mysql_, esc, username.c_str(), (unsigned long)username.size());
-            return FetchOneLocked("u.username='" + std::string(esc) + "'", out);
+            const std::string esc = ns_sql_util::Escape(&mysql_, username);
+            return FetchOneLocked("u.username='" + esc + "'", out);
         }
 
         // 按邮箱（主身份）查询：找回密码用。调用方负责先做 lower+trim 归一化。
         bool SelectByEmail(const std::string &email, User *out)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc[512] = {0};
-            mysql_real_escape_string(&mysql_, esc, email.c_str(), (unsigned long)email.size());
+            const std::string esc = ns_sql_util::Escape(&mysql_, email);
             return FetchOneLocked(
-                "i.type='email' AND i.value='" + std::string(esc) + "'", out);
+                "i.type='email' AND i.value='" + esc + "'", out);
         }
 
         // 登录用：含 '@' 当邮箱，否则当用户名（用户名规则 [A-Za-z0-9_] 天然不含 '@'，无歧义）
@@ -173,10 +171,9 @@ namespace ns_user_model
         bool EmailExists(const std::string &email)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc[512] = {0};
-            mysql_real_escape_string(&mysql_, esc, email.c_str(), (unsigned long)email.size());
+            const std::string esc = ns_sql_util::Escape(&mysql_, email);
             std::string sql = "SELECT 1 FROM user_identity WHERE type='email' AND value='" +
-                              std::string(esc) + "' LIMIT 1";
+                              esc + "' LIMIT 1";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
                 return false;
             MYSQL_RES *res = mysql_store_result(&mysql_);
@@ -206,9 +203,8 @@ namespace ns_user_model
         bool ReplacePrimaryEmail(uint64_t user_id, const std::string &email, std::string *err)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc[512] = {0};
-            mysql_real_escape_string(&mysql_, esc, email.c_str(), (unsigned long)email.size());
-            std::string upd = "UPDATE user_identity SET value='" + std::string(esc) +
+            const std::string esc = ns_sql_util::Escape(&mysql_, email);
+            std::string upd = "UPDATE user_identity SET value='" + esc +
                               "', verified=1, is_primary=1 WHERE user_id=" + std::to_string(user_id) +
                               " AND type='email' AND is_primary=1";
             if (mysql_query(&mysql_, upd.c_str()) != 0)
@@ -220,7 +216,7 @@ namespace ns_user_model
             if (mysql_affected_rows(&mysql_) > 0)
                 return true;
             std::string ins = "INSERT INTO user_identity(user_id, type, value, verified, is_primary) VALUES(" +
-                              std::to_string(user_id) + ", 'email', '" + std::string(esc) + "', 1, 1)";
+                              std::to_string(user_id) + ", 'email', '" + esc + "', 1, 1)";
             if (mysql_query(&mysql_, ins.c_str()) != 0)
             {
                 if (err) *err = mysql_error(&mysql_);
@@ -234,10 +230,8 @@ namespace ns_user_model
         bool SetPassword(uint64_t id, const std::string &password_hash)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            char esc_hash[512] = {0};
-            mysql_real_escape_string(&mysql_, esc_hash, password_hash.c_str(),
-                                     (unsigned long)password_hash.size());
-            std::string sql = "UPDATE user SET password_hash='" + std::string(esc_hash) +
+            const std::string esc_hash = ns_sql_util::Escape(&mysql_, password_hash);
+            std::string sql = "UPDATE user SET password_hash='" + esc_hash +
                               "' WHERE id=" + std::to_string(id);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
@@ -267,10 +261,9 @@ namespace ns_user_model
             if (jti.empty())
                 return true;
             std::lock_guard<std::mutex> lock(mtx_);
-            char ebuf[sizeof(jti) * 2 + 1];
-            unsigned long elen = mysql_real_escape_string(&mysql_, ebuf, jti.c_str(), jti.size());
+            const std::string ebuf = ns_sql_util::Escape(&mysql_, jti);
             std::string sql = "INSERT IGNORE INTO revoked_token(jti,expire_at) VALUES('" +
-                              std::string(ebuf, elen) + "',FROM_UNIXTIME(" +
+                              ebuf + "',FROM_UNIXTIME(" +
                               std::to_string(expire_at) + "))";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
@@ -289,10 +282,9 @@ namespace ns_user_model
             if (jti.empty())
                 return false;
             std::lock_guard<std::mutex> lock(mtx_);
-            char ebuf[sizeof(jti) * 2 + 1];
-            unsigned long elen = mysql_real_escape_string(&mysql_, ebuf, jti.c_str(), jti.size());
+            const std::string ebuf = ns_sql_util::Escape(&mysql_, jti);
             const std::string sql = "SELECT 1 FROM revoked_token WHERE jti='" +
-                                    std::string(ebuf, elen) + "' AND expire_at > NOW() LIMIT 1";
+                                    ebuf + "' AND expire_at > NOW() LIMIT 1";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "查询登出黑名单失败: " << mysql_error(&mysql_) << "\n";
@@ -317,6 +309,8 @@ namespace ns_user_model
                 page_size = 200;
             if (page < 1)
                 page = 1;
+            // 管理端搜索词只用于 LIKE；入口再做一次硬限制，避免超长输入进入 SQL。
+            const std::string kw = keyword.size() > 128 ? keyword.substr(0, 128) : keyword;
             std::lock_guard<std::mutex> lock(mtx_);
 
             const std::string from =
@@ -325,12 +319,11 @@ namespace ns_user_model
 
             std::string where;
             std::vector<std::string> conds;
-            if (!keyword.empty())
+            if (!kw.empty())
             {
-                char esc[512] = {0};
-                mysql_real_escape_string(&mysql_, esc, keyword.c_str(), (unsigned long)keyword.size());
-                conds.push_back("(u.username LIKE '%" + std::string(esc) +
-                                "%' OR i.value LIKE '%" + std::string(esc) + "%')");
+                const std::string esc = ns_sql_util::Escape(&mysql_, kw);
+                conds.push_back("(u.username LIKE '%" + esc +
+                                "%' OR i.value LIKE '%" + esc + "%')");
             }
             if (status_filter == 0 || status_filter == 1)
                 conds.push_back("u.status=" + std::to_string(status_filter));

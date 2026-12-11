@@ -63,6 +63,9 @@ int main(int argc, char *argv[])
         USAGE(argv[0]);
         return 1;
     }
+    // 上次异常退出可能留下 run_*；启动时清理一小时前的残留，避免 temp 无限增长。
+    CompileAndRun::CleanupStaleRuns();
+
     Server svr;
     // 请求体上限 4MB：代码本身有 64KB 的硬上限（见 compile_run.hpp），
     // 这里留的大头是批量接口要一次带上 N 组输入。默认值不写死，免得哪天题面数据变大。

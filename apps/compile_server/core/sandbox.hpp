@@ -128,10 +128,19 @@ namespace ns_sandbox
         return false;
 #else
         static const int kDenied[] = {
+            // 网络
             SYS_socket, SYS_socketpair, SYS_connect, SYS_bind, SYS_listen,
             SYS_accept, SYS_accept4, SYS_sendto, SYS_recvfrom, SYS_sendmsg,
             SYS_recvmsg, SYS_sendmmsg, SYS_recvmmsg, SYS_shutdown,
-            SYS_getsockname, SYS_getpeername, SYS_setsockopt, SYS_getsockopt};
+            SYS_getsockname, SYS_getpeername, SYS_setsockopt, SYS_getsockopt,
+            // 跨进程控制：不能给父进程/其他判题进程发信号，也不能调试/读写别人的内存。
+            // tgkill 保留：glibc 的 pthread_kill/raise/abort 依赖它；tkill 可被拿来找任意 tid，拒绝。
+            SYS_kill, SYS_tkill, SYS_ptrace, SYS_process_vm_readv, SYS_process_vm_writev,
+            SYS_setsid, SYS_setpgid, SYS_unshare, SYS_setns,
+            // pidfd 同样可以绕过 kill 的限制，直接拒绝。
+            SYS_pidfd_open, SYS_pidfd_send_signal,
+            // 内核攻击面/调试接口：判题用户程序不需要。
+            SYS_bpf, SYS_perf_event_open, SYS_userfaultfd};
 
         std::vector<struct sock_filter> filter;
         filter.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
@@ -163,7 +172,7 @@ namespace ns_sandbox
 
     // 在"即将 exec 用户程序"的子进程里调用：给 rw_dir 读写权限，其余路径只读白名单。
     // 返回 false 时调用方必须放弃执行（沙箱没上成功就不能跑不可信代码）。
-    inline bool Restrict(const std::string &rw_dir, std::string *err)
+    inline bool Restrict(const std::string &rw_dir, std::string *err, bool allow_etc = true)
     {
         const int abi = Abi();
         if (abi < 1)
@@ -196,9 +205,15 @@ namespace ns_sandbox
 
         // 只读白名单：缺哪个跳哪个（不同发行版目录布局不同）
         const unsigned long long ro = FS_READ_FILE | FS_READ_DIR | FS_EXECUTE;
-        const char *ro_dirs[] = {"/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"};
+        const char *ro_dirs[] = {"/usr", "/bin", "/sbin", "/lib", "/lib64"};
         for (const char *p : ro_dirs)
             add_path(p, ro);
+        // 用户程序不需要整个 /etc（里面可能有 shadow、服务配置）；动态链接只需要 ld.so.cache。
+        // 编译器仍保留 /etc（g++ 的 specs/locale 配置会用到）。
+        if (allow_etc)
+            add_path("/etc", ro);
+        else
+            add_path("/etc/ld.so.cache", FS_READ_FILE);
 
         // 设备文件：读（/dev/urandom）和写（/dev/null）都要
         const unsigned long long dev = FS_READ_FILE | FS_WRITE_FILE;

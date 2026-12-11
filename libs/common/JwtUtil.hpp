@@ -120,7 +120,18 @@ namespace ns_jwt
             if (parts.size() != 3)
                 return false;
 
-            // 2. 重算签名并常量时间比较（防止逐字节试探）
+            // 2. 只接受固定头部：防 alg 混淆/大小写变体；签名仍按 HMAC-SHA256 重算
+            std::string header_raw;
+            if (!Base64UrlDecode(parts[0], &header_raw))
+                return false;
+            Json::Value header;
+            if (!ParseJson(header_raw, &header) || !header.isObject())
+                return false;
+            if (header.get("alg", "").asString() != "HS256" ||
+                header.get("typ", "").asString() != "JWT")
+                return false;
+
+            // 3. 重算签名并常量时间比较（防止逐字节试探）
             std::string expect = HmacSha256(parts[0] + "." + parts[1], secret);
             std::string actual;
             if (!Base64UrlDecode(parts[2], &actual))
@@ -130,13 +141,22 @@ namespace ns_jwt
             if (CRYPTO_memcmp(actual.data(), expect.data(), expect.size()) != 0)
                 return false;
 
-            // 3. 解 payload，校验过期时间
+            // 4. 解 payload，校验必需声明与过期时间
             std::string payload_raw;
             if (!Base64UrlDecode(parts[1], &payload_raw))
                 return false;
-            if (!ParseJson(payload_raw, payload))
+            if (!ParseJson(payload_raw, payload) || !payload->isObject())
                 return false;
-            if (payload->isMember("exp") && (*payload)["exp"].asInt64() < (Json::Int64)time(nullptr))
+            if (!payload->isMember("sub") || !payload->isMember("exp") ||
+                !payload->isMember("jti") || !payload->isMember("tv"))
+                return false;
+            if ((*payload)["sub"].asInt64() <= 0 ||
+                (*payload)["jti"].asString().empty())
+                return false;
+            const Json::Int64 now = (Json::Int64)time(nullptr);
+            if ((*payload)["exp"].asInt64() <= now)
+                return false;
+            if (payload->isMember("iat") && (*payload)["iat"].asInt64() > now + 300)
                 return false;
             return true;
         }

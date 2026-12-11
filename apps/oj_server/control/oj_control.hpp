@@ -193,10 +193,34 @@ namespace ns_control
             }
             mtx.unlock();
         }
+        // 判题机 token 配错：这不是"临时抖动"，探活恢复不能把它反复捞回来。
+        // 标记后一直离线，直到改对 token 并重启 oj_server。
+        void MarkAuthFailed(int id)
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            if (std::find(auth_failed_.begin(), auth_failed_.end(), id) == auth_failed_.end())
+            {
+                auth_failed_.push_back(id);
+                LOG(ERROR) << "判题机 " << machines[id].ip << ":" << machines[id].port
+                           << " 鉴权失败（401），已摘除；请检查两边 conf/judge_token\n";
+            }
+            auto iter = std::find(online_machines.begin(), online_machines.end(), id);
+            if (iter != online_machines.end())
+            {
+                machines[id].ResetLoad();
+                offline_machines.push_back(id);
+                online_machines.erase(iter);
+            }
+        }
+
         void OnlineMachine()
         {
             mtx.lock();
-            online_machines.insert(online_machines.end(), offline_machines.begin(), offline_machines.end());
+            for (int id : offline_machines)
+            {
+                if (std::find(auth_failed_.begin(), auth_failed_.end(), id) == auth_failed_.end())
+                    online_machines.push_back(id);
+            }
             offline_machines.erase(offline_machines.begin(), offline_machines.end());
             mtx.unlock();
             LOG(INFO) << "全部主机重新上线！\n";
@@ -239,7 +263,9 @@ namespace ns_control
             std::vector<int> candidates;
             {
                 std::lock_guard<std::mutex> lock(mtx);
-                candidates = offline_machines;
+                for (int id : offline_machines)
+                    if (std::find(auth_failed_.begin(), auth_failed_.end(), id) == auth_failed_.end())
+                        candidates.push_back(id);
             }
             if (candidates.empty())
                 return 0;
@@ -335,7 +361,8 @@ namespace ns_control
                         }
                     }
                 }
-                else if (!items[i].online && ok)
+                else if (!items[i].online && ok &&
+                         std::find(auth_failed_.begin(), auth_failed_.end(), id) == auth_failed_.end())
                 {
                     auto iter = std::find(offline_machines.begin(), offline_machines.end(), id);
                     if (iter != offline_machines.end())
@@ -364,6 +391,7 @@ namespace ns_control
                 m["online"] = std::find(online_machines.begin(), online_machines.end(), (int)i) != online_machines.end();
                 m["load"] = (Json::UInt64)machines[i].Load();
                 m["fail_streak"] = machines[i].FailStreak();
+                m["auth_failed"] = std::find(auth_failed_.begin(), auth_failed_.end(), (int)i) != auth_failed_.end();
                 arr.append(m);
             }
             return arr;
@@ -394,6 +422,7 @@ namespace ns_control
         std::vector<int> online_machines;
 
         std::vector<int> offline_machines;
+        std::vector<int> auth_failed_;
 
         std::mutex mtx;
 
@@ -408,12 +437,15 @@ namespace ns_control
     public:
         // M3-1：重判时队列积压上限（pending+judging）
         static const int kRejudgeQueueLimit = 200;
+        static const int kUserPendingLimit = 5;
+        static const int kGlobalQueueLimit = 200;
 
         Control()
         {
         }
         ~Control()
         {
+            Stop();
         }
         // 手动静默恢复（SIGQUIT）：不探测，直接把全部离线机器标回在线。
         // 保留它是因为线上出问题时需要一个"我说了算"的开关；探测式的恢复见 RecoverJudgeMachines。
@@ -528,18 +560,23 @@ namespace ns_control
         // 之前全离线后只能 kill -QUIT oj_server 才能恢复，判题会一直报"暂时不可用"。
         void StartRecoveryLoop()
         {
-            std::thread([this]() {
+            if (recovery_running_)
+                return;
+            recovery_running_ = true;
+            recovery_ = std::thread([this]() {
                 std::this_thread::sleep_for(std::chrono::seconds(5)); // 启动时先让判题机就位
-                while (true)
+                while (recovery_running_)
                 {
                     // 在线机器也一起探：一台机器悄悄死了、又恰好没被调度选中，
                     // 以前的"只探离线"永远发现不了它（N1 遗留的"死机仍显示 online"）。
                     int changed = loadblance_.ProbeAll();
                     if (changed > 0)
                         LOG(INFO) << "健康检查：判题机在线状态变化 " << changed << " 台\n";
-                    std::this_thread::sleep_for(std::chrono::seconds(5));
+                    // 拆成 100ms 小睡，SIGTERM 时不用等满 5 秒。
+                    for (int i = 0; i < 50 && recovery_running_; ++i)
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 }
-            }).detach();
+            });
         }
         // 管理端改完题库后调用：把题目缓存整张换新（P4 新增题目、后续编辑/下线都要用）
         bool ReloadQuestions()
@@ -887,7 +924,7 @@ namespace ns_control
         }
 
         void Judge(uint64_t user_id, const std::string &number, const std::string in_json, std::string *out_json,
-                   long long existing_id = -1)
+                   long long existing_id = -1, int judge_attempt = -1)
         {
             // 0~1. 题目存在 / 请求合法 / 代码不超限（与异步路径共用同一份校验）
             Question q;
@@ -897,7 +934,7 @@ namespace ns_control
             {
                 *out_json = err;
                 if (rc == -4) // 代码过长也要留一条记录，用户在提交记录里能看到为什么被拒
-                    RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
                 LOG(WARNING) << "判题失败：" << err << "\n";
                 return;
             }
@@ -905,7 +942,7 @@ namespace ns_control
             // 2. ACM 模式：输入由题目自带的用例提供，输出要跟标准答案比，跟函数式完全分开走
             if (q.mode == "acm")
             {
-                JudgeAcm(user_id, number, q, code, out_json, existing_id);
+                JudgeAcm(user_id, number, q, code, out_json, existing_id, judge_attempt);
                 return;
             }
 
@@ -921,7 +958,7 @@ namespace ns_control
             if (RequestBackend(writer.write(compile_value), &body))
             {
                 *out_json = AddVerdict(body);
-                RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
                 LOG(INFO) << "请求编译和运行服务成功...\n";
             }
             else
@@ -939,8 +976,9 @@ namespace ns_control
 
         // 入队：只插一条 state='pending' 就返回，真正的判题交给后台 worker。
         // 注意这里也要挡题目不存在/缺 code/代码过长——不然用户要等到 worker 才能看到错误。
-        void JudgeAsync(uint64_t user_id, const std::string &number,
-                        const std::string in_json, std::string *out_json)
+        // 返回 0 表示入队/已直接返回；返回 1 表示队列满，路由层应回 429。
+        int JudgeAsync(uint64_t user_id, const std::string &number,
+                       const std::string in_json, std::string *out_json)
         {
             Question q;
             std::string code, input, err;
@@ -951,7 +989,24 @@ namespace ns_control
                 if (rc == -4) // 代码过长不排队，直接记一条 CE 返回
                     RecordSubmission(user_id, number, code, q, *out_json);
                 LOG(WARNING) << "提交入队失败：" << err << "\n";
-                return;
+                return 0;
+            }
+
+            // 队列保护：每用户最多 5 条未认领，全局最多 200 条（pending+judging）。
+            // 在 Insert 之前挡，避免先写库再拒绝留下垃圾记录。
+            const int user_pending = submission_model_.CountPendingByUser(user_id);
+            if (user_pending >= kUserPendingLimit)
+            {
+                *out_json = MakeJudgeError(-2, "你的待判提交过多（上限 5 条），请等前面的判完再提交");
+                return 1;
+            }
+            const int pending_all = submission_model_.CountByState("pending");
+            const int judging_all = submission_model_.CountByState("judging");
+            if (pending_all >= 0 && judging_all >= 0 &&
+                pending_all + judging_all >= kGlobalQueueLimit)
+            {
+                *out_json = MakeJudgeError(-2, "判题队列已满，请稍后重试");
+                return 1;
             }
 
             ns_submission_model::Submission s;
@@ -967,7 +1022,7 @@ namespace ns_control
             if (id <= 0)
             {
                 *out_json = MakeJudgeError(-2, "提交入队失败，请稍后重试");
-                return;
+                return 0;
             }
             Json::Value v;
             v["status"] = 0;
@@ -984,6 +1039,7 @@ namespace ns_control
             builder["indentation"] = "";
             *out_json = Json::writeString(builder, v);
             LOG(INFO) << "提交已入队，id=" << id << "\n";
+            return 0;
         }
 
         // S11c：给前端轮询用的轻量接口。只回"判到哪了"，不带代码和输出。
@@ -1055,8 +1111,31 @@ namespace ns_control
         // 后台线程入口（不返回，直到进程退出）
         void StartWorker()
         {
+            if (worker_running_)
+                return;
             worker_running_ = true;
+            // 不再等 worker 连续空闲 4 分钟才扫：启动时无条件把上次遗留的 judging 放回 pending。
+            const int n = submission_model_.ResetStale(120);
+            if (n > 0)
+                LOG(WARNING) << "启动时把 " << n << " 条卡住的 judging 记录放回 pending\n";
             worker_ = std::thread(&Control::WorkerLoop, this);
+        }
+
+        // 优雅停机：停止探活/认领，join worker（正在判的那条会判完再退出），
+        // 最后把仍处于 judging 的记录放回 pending。调用方应在 HTTP listen 返回后调用。
+        void Stop()
+        {
+            recovery_running_ = false;
+            if (recovery_.joinable())
+                recovery_.join();
+
+            worker_running_ = false;
+            if (worker_.joinable())
+                worker_.join();
+
+            const int n = submission_model_.ResetAllJudging();
+            if (n > 0)
+                LOG(WARNING) << "停机时把 " << n << " 条 judging 记录放回 pending\n";
         }
 
     private:
@@ -1064,22 +1143,24 @@ namespace ns_control
         // 顺便每 4 分钟左右清一次卡在 judging 太久的记录（worker 崩过/机器重启过）。
         void WorkerLoop()
         {
-            int idle_ticks = 0;
+            auto last_reset = std::chrono::steady_clock::now();
             while (worker_running_)
             {
+                // 时间驱动：每 60 秒扫一次，不管队列忙不忙；不再依赖"连续空闲 480 个 tick"。
+                const auto now = std::chrono::steady_clock::now();
+                if (now - last_reset >= std::chrono::seconds(60))
+                {
+                    last_reset = now;
+                    int n = submission_model_.ResetStale(120);
+                    if (n > 0)
+                        LOG(WARNING) << "worker：把 " << n << " 条卡住的 judging 记录放回 pending\n";
+                }
                 ns_submission_model::Submission s;
                 if (!submission_model_.ClaimPending(&s))
                 {
-                    if (++idle_ticks % 480 == 0) // 480 * 500ms = 4 分钟
-                    {
-                        int n = submission_model_.ResetStale(120);
-                        if (n > 0)
-                            LOG(WARNING) << "worker：把 " << n << " 条卡住的 judging 记录放回 pending\n";
-                    }
                     std::this_thread::sleep_for(std::chrono::milliseconds(500));
                     continue;
                 }
-                idle_ticks = 0;
                 LOG(INFO) << "worker 认领提交 #" << s.id << "，题目 " << s.question_number << "\n";
 
                 // worker 只存了代码，没存 input：函数式题目的用例在 tail.cpp 里，用不到输入；
@@ -1088,7 +1169,8 @@ namespace ns_control
                 in["code"] = s.code;
                 Json::FastWriter writer;
                 std::string out_json;
-                Judge(s.user_id, s.question_number, writer.write(in), &out_json, static_cast<long long>(s.id));
+                Judge(s.user_id, s.question_number, writer.write(in), &out_json,
+                      static_cast<long long>(s.id), s.judge_attempt);
 
                 // 兜底：Judge 在"题目被删了""判题机全挂了"这类分支上不落库，
                 // 记录会一直卡在 judging。这里发现还卡着就补一条 SE，别让用户永远等。
@@ -1100,7 +1182,23 @@ namespace ns_control
                     Json::Reader r;
                     if (r.parse(out_json, v) && v.isMember("reason"))
                         reason = v["reason"].asString();
-                    submission_model_.Finish(s.id, "SE", -2, reason, "", "", 0, 0, false);
+
+                    // 忙/暂时不可用不是最终结论：最多重排 3 次，避免把"换台机器就好"写成 SE。
+                    const bool retryable = reason.find("繁忙") != std::string::npos ||
+                                           reason.find("暂时不可用") != std::string::npos;
+                    if (retryable && s.judge_attempt < 3)
+                    {
+                        std::string why;
+                        if (submission_model_.Requeue(s.id, s.judge_attempt, &why))
+                        {
+                            LOG(WARNING) << "worker：提交 #" << s.id << " 判题机繁忙，放回队列重试"
+                                         << "（attempt=" << s.judge_attempt << "）\n";
+                            std::this_thread::sleep_for(std::chrono::seconds(1));
+                            continue;
+                        }
+                        LOG(WARNING) << "worker：提交 #" << s.id << " 重排失败：" << why << "\n";
+                    }
+                    submission_model_.Finish(s.id, "SE", -2, reason, "", "", 0, 0, false, s.judge_attempt);
                     LOG(ERROR) << "worker：提交 #" << s.id << " 没能回填，补记为 SE：" << reason << "\n";
                 }
             }
@@ -1136,7 +1234,7 @@ namespace ns_control
 
                 httplib::Client cli(m->ip, m->port);
                 cli.set_connection_timeout(2, 0); // 连不上就别傻等
-                cli.set_read_timeout(15, 0);      // 判题含编译，给 15s
+                cli.set_read_timeout(60, 0);      // 判题含编译和批量用例，给 60s
 
                 m->IncLoad();
                 LOG(INFO) << "判题请求 -> " << m->ip << ":" << m->port << "（当前负载 " << m->Load() << "）\n";
@@ -1149,9 +1247,27 @@ namespace ns_control
                 {
                     if (res->status == 200)
                     {
+                        // 判题机并发满了会返回 200 + status=-2；这不是这条提交的最终结果。
+                        // 换一台/退避重试，不能把"繁忙"写成 SE 让用户以为代码/判题机坏了。
+                        Json::Value busy;
+                        Json::Reader reader;
+                        if (reader.parse(res->body, busy) && busy["status"].asInt() == -2 &&
+                            busy["reason"].asString().find("繁忙") != std::string::npos)
+                        {
+                            m->DecLoad();
+                            LOG(WARNING) << "主机 " << m->ip << ":" << m->port << " 繁忙，换机/退避重试\n";
+                            std::this_thread::sleep_for(std::chrono::milliseconds(100 * retry));
+                            continue;
+                        }
                         *body = res->body;
                         m->DecLoad();
                         return true;
+                    }
+                    if (res->status == 401 || res->status == 403)
+                    {
+                        m->DecLoad();
+                        loadblance_.MarkAuthFailed(id);
+                        continue;
                     }
                     LOG(ERROR) << "主机 " << m->ip << ":" << m->port << " 返回 HTTP " << res->status << "\n";
                     m->DecLoad();
@@ -1220,7 +1336,8 @@ namespace ns_control
         // ACM 模式：整份代码编译一次，然后把所有用例的输入一起发给后端跑。
         // 后端返回每组一条结果，这里逐组比答案；任意一组不过立刻返回。
         void JudgeAcm(uint64_t user_id, const std::string &number, const Question &q,
-                      const std::string &code, std::string *out_json, long long existing_id = -1)
+                      const std::string &code, std::string *out_json, long long existing_id = -1,
+                      int judge_attempt = -1)
         {
             std::vector<std::string> stems;
             if (!LoadCases(number, &stems))
@@ -1274,7 +1391,7 @@ namespace ns_control
             if (build_status == -3)
             {
                 *out_json = MakeResult(-3, "CE", value.get("reason", "编译错误").asString(), "", "");
-                RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
                 return;
             }
             if (build_status != 0)
@@ -1320,7 +1437,7 @@ namespace ns_control
                                            "第 " + std::to_string(i + 1) + " 组：程序异常退出（退出码 " +
                                                std::to_string(status) + "）",
                                            got, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
                     return;
                 }
                 // 被信号杀死：128+n，TLE / MLE / RE 由 ToVerdict 判断
@@ -1330,7 +1447,7 @@ namespace ns_control
                                            "第 " + std::to_string(i + 1) + " 组：" +
                                                r.get("reason", "程序异常退出").asString(),
                                            got, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
                     return;
                 }
 
@@ -1343,20 +1460,21 @@ namespace ns_control
                     *out_json = MakeResult(1, "WA",
                                            "答案错误：第 " + std::to_string(i + 1) + " 组测试用例未通过",
                                            diff, err, case_time, case_mem);
-                    RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
                     return;
                 }
             }
 
             *out_json = MakeResult(0, "AC", "答案正确：" + total + " 组测试用例全部通过", "", "",
                                    max_time, max_mem);
-            RecordSubmission(user_id, number, code, q, *out_json, existing_id);
+            RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt);
         }
 
         // 把一次判题结果写进 submission 表。失败只记日志，不影响本次返回给用户的结果。
         void RecordSubmission(uint64_t user_id, const std::string &number,
                               const std::string &code, const Question &q,
-                              const std::string &result_json, long long existing_id = -1)
+                              const std::string &result_json, long long existing_id = -1,
+                              int judge_attempt = -1)
         {
             Json::Value value;
             Json::Reader reader;
@@ -1385,7 +1503,8 @@ namespace ns_control
             if (existing_id >= 0) // S11b：认领来的记录，回填而不是新插
             {
                 if (submission_model_.Finish(static_cast<uint64_t>(existing_id), s.verdict, s.status, s.reason,
-                                             s.stdout_text, s.stderr_text, s.time_ms, s.memory_kb, s.truncated))
+                                             s.stdout_text, s.stderr_text, s.time_ms, s.memory_kb, s.truncated,
+                                             judge_attempt))
                     LOG(INFO) << "提交记录已回填，id=" << existing_id << "，verdict=" << s.verdict << "\n";
                 return;
             }
@@ -1400,5 +1519,7 @@ namespace ns_control
         bool async_ = false;
         std::atomic<bool> worker_running_{false};
         std::thread worker_;
+        std::atomic<bool> recovery_running_{false};
+        std::thread recovery_;
     };
 }

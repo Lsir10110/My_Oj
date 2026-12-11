@@ -59,6 +59,7 @@ namespace ns_admin_log_model
             mysql_set_character_set(&mysql_, "utf8mb4");
             LOG(INFO) << "连接MySQL成功(admin_log)\n";
             // DB 自愈：注册本连接的存活探测，mysqld 重启后由 main 的看护线程重启进程
+            ns_db::ConfigureSession(&mysql_);
             ns_db_guard::Registry::Add([this]() { return Ping(); });
         }
 
