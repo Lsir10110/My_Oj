@@ -101,6 +101,8 @@
 - 编译有超时与输出上限，编译失败把 stderr 回传（前端截断展示）；
 - 函数式题在调度层拼接 `header.cpp` + 用户代码 + `tail.cpp` 后再送编译；
   ACM 题直接编译用户代码。
+- Python 3（仅 ACM）写 `main.py`，用 `/usr/bin/python3 -m py_compile` 做语法检查（15s 上限），
+  不生成可执行文件；函数式题不接受 Python（调度层直接 CE，status `-4`）。
 
 ### 运行
 
@@ -108,10 +110,12 @@
 
 - `setrlimit(RLIMIT_CPU)` 按题目时限设置（上限留 1 秒余量）、`RLIMIT_AS` 按内存限制、
   `RLIMIT_FSIZE` 限制写文件；
-- 子进程关闭继承 fd、`umask(0077)`、`chdir` 到本次运行目录；
+- 子进程关闭继承 fd、`umask(0077)`、`chdir` 到本次运行目录；Python 以 `/usr/bin/python3 main.py` 启动，仍走同一套 Landlock/seccomp/rlimit；
 - `prctl(PR_SET_NO_NEW_PRIVS, 1)` 禁止提权；
 - stdin/stdout/stderr 重定向到文件，运行结束由 `wait4` 取 `rusage`（CPU 时间、峰值内存）；
 - stdout/stderr 单次回传上限 1 MB，超出标记 `truncated` 并按上限截断；
+- Python 的 CPU 上限按题目 ×3、内存 ×2；`MemoryError`（RLIMIT_AS 触发、退出码 1）归一为 `MLE`（134），
+  其它未捕获异常按 `RE`（退出码 1）。
 - 退出状态映射：正常退出 0 → AC；非 0 → WA/RE；被信号杀死 → `128 + 信号值`。
 
 ### 结果映射
@@ -123,7 +127,7 @@
 | `0` | AC | 进程正常退出且输出匹配 |
 | `1` | WA | 函数式 `tail.cpp` 返回 1 |
 | `-3` | CE | 编译失败 |
-| `-4` | CE | 代码超过 64 KB |
+| `-4` | CE | 代码超过 64 KB，或 Python 提交函数式题 |
 | `< 0`（其它） | SE | 请求错误、判题机不可用/繁忙 |
 | `128 + 信号` | TLE / MLE / RE | SIGXCPU / SIGABRT / 其它信号 |
 

@@ -67,7 +67,7 @@
 需要登录，且账号未被封禁、邮箱已验证。
 
 ```json
-{ "code": "int main(){ ... }", "input": "可选，自定义输入" }
+{ "code": "int main(){ ... }", "input": "可选，自定义输入", "language": "cpp" }
 ```
 
 异步模式（默认）返回：
@@ -83,6 +83,8 @@
 }
 ```
 
+`language` 可选，默认 `cpp`，当前支持 `cpp` 与 `python3`；Python 只支持 ACM 题（函数式题会返回 `CE`，status `-4`）。
+
 同步模式（`OJ_ASYNC_JUDGE=0`）返回最终结果，另含 `verdict / reason / stdout / stderr / time / memory`：
 
 ```json
@@ -97,6 +99,8 @@
 | 账号被封禁 | 403 | `{"code":4003,"msg":"账号已被封禁，请联系管理员","data":null}` |
 | 邮箱未验证 | 403 | `{"code":4004,"msg":"请先完成邮箱验证后再提交代码","data":null}` |
 | 代码超过 64 KB | 200 | `{"status":-4,"verdict":"CE","reason":"提交的代码过长（上限 64KB）",...}` |
+| 不支持的语言 | 200 | `{"status":-1,"verdict":"SE","reason":"不支持的语言：ruby",...}` |
+| Python 提交函数式题 | 200 | `{"status":-4,"verdict":"CE","reason":"Python 目前只支持 ACM 模式的题目",...}` |
 | 题目不存在 | 200 | `{"status":-1,"verdict":"SE","reason":"题目 999 不存在",...}` |
 
 ### GET `/submission/{id}/status`
@@ -271,7 +275,7 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 `/compile_and_run_batch` 请求：
 
 ```json
-{ "code": "...", "inputs": ["1 2\n", "3 4\n"] }
+{ "code": "...", "inputs": ["1 2\n", "3 4\n"], "language": "cpp" }
 ```
 
 响应：
@@ -287,7 +291,7 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 }
 ```
 
-`status=-2` 表示判题机繁忙（并发已达上限），调度层会把该次提交记为 `SE`。
+`status=-2` 表示判题机繁忙（并发已达上限），调度层会把该次提交记为 `SE`。`language` 默认 `cpp`；传 `python3` 时用 Python 解释器运行（仅 ACM 题）。Python 的 `MemoryError` 归一为 `MLE`（status `134`），未捕获异常按 `RE`（退出码 1）处理。
 
 ## 业务错误码
 

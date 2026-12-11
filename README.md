@@ -1,6 +1,6 @@
 # OnlineJudge
 
-一个用 **C++11 从零实现**的在线判题系统（Online Judge）。页面由服务端用 ctemplate 渲染，
+一个用 **C++11 从零实现**的在线判题系统（Online Judge）；用户代码支持 C++11 与 Python 3（Python 仅 ACM 题）。页面由服务端用 ctemplate 渲染，
 样式与前端交互自行实现；调度服务与编译运行服务分离，通过 HTTP 通信，支持多台判题机负载均衡与异步判题。
 
 系统内置 **140 道题**（12 道函数式题 + 128 道 ACM 题），提供完整的用户体系、提交记录、管理后台、
@@ -15,7 +15,7 @@
 | 模块 | 能力 |
 | --- | --- |
 | 题库 | 140 道题；题面用 Markdown（服务端渲染，输入/输出样例独立成卡片）；函数式（服务端拼接测试用例）与 ACM（标准输入输出、逐组比对）两种模式；按题号/标题/难度/标签筛选，服务端分页（页码可输入跳转，带首页/尾页） |
-| 判题 | AC / WA / CE / TLE / MLE / RE / SE 七类结论；CPU 时间与峰值内存度量；单次提交多组用例一次编译、多次运行 |
+| 判题 | 用户代码支持 C++11 与 Python 3（Python 仅 ACM 题）；AC / WA / CE / TLE / MLE / RE / SE 七类结论；CPU 时间与峰值内存度量；单次提交多组用例一次编译、多次运行 |
 | 用户 | 用户名 + 邮箱（6 位验证码）注册；用户名或邮箱登录；忘记密码；登录态改密；PBKDF2 密码哈希；JWT 会话，改密/重置/强制下线后旧会话立即失效 |
 | 用户主页 | 公开可访问的 `/user/{用户名}`：做题数、已解决、通过率、最近提交与最近 365 天提交热力图（SVG，5 级色阶）；提交记录列表中的用户名可点入 |
 | 题单 / 每日一题 | 公开题单列表与详情（登录后显示完成度进度与每题通过标记）；每日一题按本地日期确定性选取（全站同一题），已完成时首页显示通过状态；管理端维护题单（公开/私有、条目增删与上下移、审计） |
@@ -124,7 +124,7 @@ my-oj/
 │   │   │       ├── ui/          arena.css、nav-arena.js
 │   │   │       └── icons/       操作图标 SVG（24×24，currentColor）
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–021）
+├── db/migrations/               数据库脚本（建库与增量升级 001–022）
 ├── deploy/                      systemd 单元、备份/恢复与部署脚本
 ├── scripts/
 │   ├── test/                    回归脚本与数据层单测
@@ -135,7 +135,8 @@ my-oj/
 
 | 依赖 | 版本/说明 | 用途 |
 | --- | --- | --- |
-| g++ | 支持 C++11 | 编译项目与用户代码 |
+| g++ | 支持 C++11 | 编译项目与 C++ 用户代码 |
+| python3 | 3.8+，路径 `/usr/bin/python3` | Python 判题（仅 ACM 题）的语法检查与运行 |
 | MySQL | 5.7+ / 8.x | 用户、提交、题目元数据、审计、验证码 |
 | jsoncpp | `-ljsoncpp` | 请求/响应 JSON |
 | ctemplate | `-lctemplate` | 服务端模板渲染 |
@@ -150,7 +151,7 @@ Ubuntu / Debian 安装示例：
 ```bash
 sudo apt update
 sudo apt install -y build-essential default-libmysqlclient-dev \
-    libjsoncpp-dev libctemplate-dev libssl-dev libboost-dev mysql-server curl
+    libjsoncpp-dev libctemplate-dev libssl-dev libboost-dev mysql-server curl python3
 ```
 
 ## 快速开始
@@ -163,7 +164,7 @@ cd /path/to/my-oj
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–021），全新库可整目录顺序执行
+# 其余升级脚本按编号顺序执行（002–022），全新库可整目录顺序执行
 for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-9]_*.sql db/migrations/02[0-9]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
@@ -340,6 +341,16 @@ scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再
 
 单条提交的输入输出上限：代码 64 KB；判题机单次回传 stdout/stderr 各 1 MB；
 落库保留前 16 KB（超出会在详情页提示"输出过长"）。
+
+## 多语言判题
+
+当前支持 C++11 与 Python 3（`language=cpp|python3`，默认 `cpp`）：
+
+- **Python 仅支持 ACM 模式**（标准输入输出、逐组比对）；函数式题依赖 C++ `tail.cpp` 拼接用例，提交 Python 会直接返回 `CE`（status `-4`），不会进入判题机。
+- 判题机用 `/usr/bin/python3 -m py_compile` 做语法检查（15 秒上限），运行阶段把解释器放进同一套 Landlock/seccomp/rlimit 沙箱；Python 的 CPU 上限按题目限制 ×3、内存上限 ×2 留出解释器启动开销。
+- Python 的 `MemoryError` 会归一为 `MLE`（status `134`）；普通未捕获异常仍按 `RE`（退出码 1）处理。
+- 提交记录与详情页显示“语言”；旧数据迁移 022 默认回填为 `cpp`。
+- 迁移：`db/migrations/022_add_submission_language.sql`；前端在题目页提供语言选择，提交时带 `language` 字段。
 
 ## 运行沙箱
 
@@ -529,14 +540,14 @@ systemctl list-timers my-oj-backup.timer
 ./deploy/release.sh --dry-run
 
 # 正式发布；--migrate 只传本次新增迁移（备份成功后才会执行）
-./deploy/release.sh --migrate db/migrations/021_xxx.sql
+./deploy/release.sh --migrate db/migrations/022_xxx.sql
 
 # 开发机只验证构建和冒烟，不重启 systemd
 ./deploy/release.sh --allow-dirty --skip-restart
 ```
 
 - 默认要求 git 工作区干净；`--allow-dirty` 仅供开发机。
-- 迁移文件必须显式传入，脚本不会自动跑 `db/migrations/` 全目录（`020` 等 `ALTER` 不幂等）。执行过的迁移写入 `schema_migration`，重复传入会跳过。
+- 迁移文件必须显式传入，脚本不会自动跑 `db/migrations/` 全目录（`020`、`022` 等 `ALTER` 不幂等）。执行过的迁移写入 `schema_migration`，重复传入会跳过。
 - 重启使用 `sudo -n systemctl restart oj_server`；没有无交互 sudo 会失败并回滚二进制。
 - 数据库失败回滚不自动执行，脚本会打印备份路径和 `restore.sh` 命令，由人工确认后恢复。
 - 发布记录追加到本地 `.release/releases.log`（不跟踪、不 push）；题库/配置密钥仍按备份章节单独保管。
@@ -586,9 +597,9 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
 | `run_regression.sh` | 14 相位 | 一条命令按相位编排下表全部脚本（需 root 切换服务）；用法见本节开头 |
-| `judge_regression.sh` | 80 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
+| `judge_regression.sh` | 93 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
-| `async_regression.sh` | 35 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量） |
+| `async_regression.sh` | 38 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量）、Python 3 异步入队/AC/语言落库 |
 | `admin_regression.sh` | 170 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `scale_check.sh` | 12 | 判题机扩容：conf 一致性、N×2 并发分摊、停一台探活摘除、重启自动回池；需要 root 与同步模式 |
