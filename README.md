@@ -318,6 +318,7 @@ scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再
 | `OJ_METRIC_PENDING_ALERT` / `OJ_METRIC_OFFLINE_ALERT` / `OJ_METRIC_FAIL_RATE_PCT` | 环境变量 | 待判题条数 / 离线判题机台数 / 近 1 小时 SE 率阈值；`0` 关闭对应告警 |
 | `OJ_METRIC_FAIL_MIN_DONE` | 环境变量，默认 `5` | 计算 SE 率前至少需要多少条已判完样本，避免单条提交误报 |
 | `OJ_METRIC_ALERT_EMAILS` | 环境变量 | 告警收件人，逗号/分号分隔；空则不发电邮，只写审计和日志 |
+| `OJ_LOG_LEVEL` | 环境变量，默认 `INFO` | 日志级别：`DEBUG/INFO/WARNING/ERROR/FATAL`；低于该级别的日志直接丢弃，`DEBUG` 默认关闭 |
 | 数据库连接 | 环境变量 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` | 默认本机 `oj@127.0.0.1/l_oj`；生产写 `/etc/my-oj/db.env`（root 600，模板 `deploy/db.env.example`） |
 | 判题机列表 | `apps/oj_server/conf/service_machine.conf` | 每行 `IP: 端口` |
 | 题目元数据 | MySQL `l_oj.problem` | 题号、标题、难度、时限、内存限制、模式、上下线、标签 |
@@ -443,6 +444,12 @@ ExecStart=/path/to/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 - **过渡期说明**：M1-1（HTTPS/Caddy）完成前，`oj_server` 仍监听 `0.0.0.0:8080`；上线 Caddy 后应把
   调度层监听改回 `127.0.0.1`，只由 Caddy 对外提供 80/443。
 
+### 日志与审计导出
+
+- 服务日志写 stdout，由 systemd-journald 收集和轮转，不需要额外 logrotate；用 `OJ_LOG_LEVEL` 控制输出级别。
+- 管理端「操作日志」页支持按动作/管理员/对象/日期筛选，并可用「导出 CSV」下载当前筛选结果（最多 10000 行，UTF-8 BOM，Excel 可直接打开）；导出动作本身也会写一条 `log_export` 审计。
+- 审计表保留 90 天，由 `OJ_LOG_RETENTION_DAYS` 控制；轮转不影响数据库审计。
+
 ### 运行指标
 
 - `/admin/metrics`：队列积压、近一小时判题耗时/内存/SE 失败率、判题机在线状态、最近 60 个采样点的趋势，
@@ -511,6 +518,29 @@ systemctl list-timers my-oj-backup.timer
 
 排查：`systemctl status my-oj-backup` / `journalctl -u my-oj-backup`；脚本失败打印 `[backup][ERROR]`
 并以非 0 退出；同一备份目录用 flock 串行化，手动备份与 timer 重叠时会提示"已有备份任务在运行"。
+
+### 发布与回滚（M2-3）
+
+版本号在仓库根 `VERSION`。发布脚本按固定顺序执行：**备份 → 构建 → 迁移 → 重启 → 冒烟**，任一步失败会恢复旧二进制并重启旧服务：
+
+```bash
+# 先看步骤，不产生任何修改
+./deploy/release.sh --dry-run
+
+# 正式发布；--migrate 只传本次新增迁移（备份成功后才会执行）
+./deploy/release.sh --migrate db/migrations/021_xxx.sql
+
+# 开发机只验证构建和冒烟，不重启 systemd
+./deploy/release.sh --allow-dirty --skip-restart
+```
+
+- 默认要求 git 工作区干净；`--allow-dirty` 仅供开发机。
+- 迁移文件必须显式传入，脚本不会自动跑 `db/migrations/` 全目录（`020` 等 `ALTER` 不幂等）。执行过的迁移写入 `schema_migration`，重复传入会跳过。
+- 重启使用 `sudo -n systemctl restart oj_server`；没有无交互 sudo 会失败并回滚二进制。
+- 数据库失败回滚不自动执行，脚本会打印备份路径和 `restore.sh` 命令，由人工确认后恢复。
+- 发布记录追加到本地 `.release/releases.log`（不跟踪、不 push）；题库/配置密钥仍按备份章节单独保管。
+
+**验证**：2026-12-11 在开发机执行 `--allow-dirty --skip-restart`，备份、两个服务构建、`GET /` 冒烟均通过；`--dry-run` 不落盘。无 sudo 环境尚未执行真实 `systemctl restart`，上线前需在目标机跑一次完整发布并验证回滚。
 
 ## UI/UX 改版（P0–P4）
 
