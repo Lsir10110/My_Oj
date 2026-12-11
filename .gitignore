@@ -29,3 +29,6 @@ apps/oj_server/oj_server
 
 # 清理脚本的整库备份（含测试数据，不进版本库）
 **/cleanup_backups/
+
+# 发布临时目录/记录（本地，不跟踪）
+.release/
