@@ -923,10 +923,10 @@ namespace ns_control
                 *err_json = MakeJudgeError(-1, "不支持的语言：" + *language);
                 return -1;
             }
-            // 函数式题目依赖 C++ tail 头文件，Python 只支持 ACM 题。
-            if (*language == "python3" && q->mode != "acm")
+            // 支持性由题目模板决定：ACM 恒支持 Python；函数式要求 header.py 与 tail.py 成对存在。
+            if (*language == "python3" && !q->supports_python)
             {
-                *err_json = MakeResult(-4, "CE", "Python 目前只支持 ACM 模式的题目", "", "");
+                *err_json = MakeResult(-4, "CE", "本题暂不支持 Python 提交", "", "");
                 return -4;
             }
             if (code->size() > kMaxCodeBytes)
@@ -960,9 +960,10 @@ namespace ns_control
                 return;
             }
 
-            // 3. 函数式：尾部拼上 tail.cpp 里的测试，交给后端跑一次
+            // 3. 函数式：尾部拼上对应语言的测试（C++ 用 tail.cpp，Python 用 tail.py），交给后端跑一次
+            const std::string &tail = (language == "python3") ? q.tail_py : q.tail;
             Json::Value compile_value;
-            compile_value["code"] = code + "\n" + q.tail;
+            compile_value["code"] = code + "\n" + tail;
             compile_value["language"] = language;
             compile_value["input"] = input;
             compile_value["cpu_limit"] = q.cpu_limit;

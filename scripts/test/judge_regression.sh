@@ -186,17 +186,125 @@ w("acm_exit1.json", acm_acm.replace("return 0;", "return 1;"))
 w("acm_ws.json", "#include <iostream>\nusing namespace std;\n"
                  "int main(){long long a=0,b=0;cin>>a>>b;cout<<a+b<<\"   \"<<endl<<endl<<endl;return 0;}\n")
 
-# ---- Python 3（M3-2a）----
-# 只支持 ACM；用第 13 题 A+B 的 3 组用例覆盖 AC/WA/CE/TLE/MLE/RE。
+# ---- Python 3（M3-2a）ACM ----
+# 用第 13 题 A+B 的 3 组用例覆盖 AC/WA/CE/TLE/MLE/RE。
 w("py_ac.json", "import sys\na,b=map(int,sys.stdin.read().split())\nprint(a+b)\n", "python3")
 w("py_wa.json", "print(0)\n", "python3")
 w("py_ce.json", "print(\n", "python3")
 w("py_tle.json", "while True:\n    pass\n", "python3")
 w("py_mle.json", "a = bytearray(200 * 1024 * 1024)\nprint(len(a))\n", "python3")
 w("py_re.json", "raise RuntimeError('boom')\n", "python3")
-# Python 不支持函数式题：第 1 题是 func，应该在调度层直接 CE，不进入判题机。
-w("py_func.json", "print(1)\n", "python3")
 w("py_badlang.json", "print(1)\n", "ruby")
+
+# ---- Python 函数式题（A3）----
+# 12 道函数题都提供 header.py/tail.py：调度层把用户代码与 tail.py 拼起来交给
+# compile_server，判题机按完整 Python 脚本运行（退出 0=AC、1=WA、2=RE）。
+pyfunc_solutions = {
+    1: """class Solution:
+    def isPalindrome(self, x: int) -> bool:
+        s = str(x)
+        return s == s[::-1]
+""",
+    2: """class Solution:
+    def Max(self, v):
+        return max(v)
+""",
+    3: """class Solution:
+    def sumArray(self, nums):
+        return sum(nums)
+""",
+    4: """class Solution:
+    def twoSum(self, nums, target):
+        seen = {}
+        for i, x in enumerate(nums):
+            if target - x in seen:
+                return [seen[target - x], i]
+            seen[x] = i
+        return []
+""",
+    5: """class Solution:
+    def fib(self, n: int) -> int:
+        a, b = 0, 1
+        for _ in range(n):
+            a, b = b, a + b
+        return a
+""",
+    6: """class Solution:
+    def reverseString(self, s):
+        s.reverse()
+""",
+    7: """class ListNode:
+    def __init__(self, val=0, next=None):
+        self.val = val
+        self.next = next
+class Solution:
+    def mergeTwoLists(self, list1, list2):
+        dummy = ListNode()
+        cur = dummy
+        while list1 and list2:
+            if list1.val <= list2.val:
+                cur.next = list1; list1 = list1.next
+            else:
+                cur.next = list2; list2 = list2.next
+            cur = cur.next
+        cur.next = list1 or list2
+        return dummy.next
+""",
+    8: """class Solution:
+    def search(self, nums, target):
+        return nums.index(target) if target in nums else -1
+""",
+    9: """class TreeNode:
+    def __init__(self, val=0, left=None, right=None):
+        self.val = val
+        self.left = left
+        self.right = right
+class Solution:
+    def maxDepth(self, root):
+        if not root: return 0
+        return 1 + max(self.maxDepth(root.left), self.maxDepth(root.right))
+""",
+    10: """class Solution:
+    def lengthOfLIS(self, nums):
+        import bisect
+        tails = []
+        for x in nums:
+            i = bisect.bisect_left(tails, x)
+            if i == len(tails): tails.append(x)
+            else: tails[i] = x
+        return len(tails)
+""",
+    11: """class Solution:
+    def permute(self, nums):
+        import itertools
+        return [list(p) for p in itertools.permutations(nums)]
+""",
+    12: """class LRUCache:
+    def __init__(self, capacity: int):
+        from collections import OrderedDict
+        self.capacity = capacity
+        self.cache = OrderedDict()
+    def get(self, key: int) -> int:
+        if key not in self.cache: return -1
+        self.cache.move_to_end(key)
+        return self.cache[key]
+    def put(self, key: int, value: int) -> None:
+        if key in self.cache: self.cache.move_to_end(key)
+        self.cache[key] = value
+        if len(self.cache) > self.capacity:
+            self.cache.popitem(last=False)
+""",
+}
+for q, sol in pyfunc_solutions.items():
+    w("pyf_%d.json" % q, sol, "python3")
+
+# 第 1 题的 Python 函数式错误矩阵：WA / CE / TLE / MLE / 顶层异常 RE / 方法异常 RE
+w("pyf_wa.json", "class Solution:\n    def isPalindrome(self, x: int) -> bool:\n        return False\n", "python3")
+w("pyf_ce.json", "class Solution:\n    def isPalindrome(self, x: int) -> bool:\n        return (\n", "python3")
+w("pyf_tle.json", "while True:\n    pass\n", "python3")
+w("pyf_mle.json", "x = bytearray(200 * 1024 * 1024)\n", "python3")
+w("pyf_re.json", "raise RuntimeError('boom')\n", "python3")
+w("pyf_re_method.json", "class Solution:\n    def isPalindrome(self, x: int) -> bool:\n        raise RuntimeError('boom')\n", "python3")
 PY
 
 # ---------- 3. 判题结果矩阵 ----------
@@ -477,9 +585,17 @@ check "Python WA"          13 "$TMPD/py_wa.json"  WA  1
 check "Python CE"          13 "$TMPD/py_ce.json"  CE  -3
 check "Python TLE"         13 "$TMPD/py_tle.json" TLE 152
 check "Python MLE"         13 "$TMPD/py_mle.json" MLE 134
-check "Python RE"          13 "$TMPD/py_re.json"  RE  1
-check "Python 不支持函数式" 1  "$TMPD/py_func.json" CE -4
+check "Python RE"          13 "$TMPD/py_re.json"  RE  2
 check "Python 非法语言"     13 "$TMPD/py_badlang.json" SE -1
+for q in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    check "Python 函数题 AC #$q" "$q" "$TMPD/pyf_$q.json" AC 0
+done
+check "Python 函数题 WA"      1 "$TMPD/pyf_wa.json" WA 1
+check "Python 函数题 CE"      1 "$TMPD/pyf_ce.json" CE -3
+check "Python 函数题 TLE"     1 "$TMPD/pyf_tle.json" TLE 152
+check "Python 函数题 MLE"     1 "$TMPD/pyf_mle.json" MLE 134
+check "Python 函数题顶层异常" 1 "$TMPD/pyf_re.json" RE 2
+check "Python 函数题方法异常" 1 "$TMPD/pyf_re_method.json" RE 2
 
 pylang=$(sql "select language from submission where user_id=$uid order by id desc limit 1")
 if [ "$pylang" = "python3" ]; then ok "Python 提交 language 落库"; else
@@ -493,13 +609,6 @@ fi
 pylist=$(curl -s -m 10 "$OJ/submissions")
 if echo "$pylist" | grep -q "Python 3"; then ok "Python 列表页显示语言"; else
     bad "Python 列表页没有显示 Python 3"
-fi
-
-# 函数式题被拒绝时的提示要明确，不能只给一个空 CE。
-pyfunc_resp=$(curl -s -m 20 -X POST "$OJ/judge/1" -b "$COOKIE" \
-              -H 'Content-Type: application/json' --data-binary "@$TMPD/py_func.json")
-if printf '%s' "$pyfunc_resp" | grep -q "只支持 ACM"; then ok "函数式题拒绝提示明确"; else
-    bad "函数式题拒绝提示缺失：$pyfunc_resp"
 fi
 
 # 直接打 compile_server 的 Python 批量接口，确认语言参数在 API 层也生效。
@@ -823,6 +932,9 @@ esac
 RUNNER_PORT="${RUNNER##*:}"
 SVC_UID=""
 SVC_PID=$(ss -lntpH "sport = :$RUNNER_PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
+# 临时实例（OJ_RUNNER 指向 8099 等）下，ss 可能因权限拿不到 pid；按端口匹配进程参数，
+# 避免回退到生产 8081 的 compile_server（uid 不同会造成误报）。
+[ -z "$SVC_PID" ] && SVC_PID=$(pgrep -af compile_server 2>/dev/null | awk -v p="$RUNNER_PORT" '$0 ~ ("compile_server " p "( |$)") {print $1; exit}')
 [ -n "$SVC_PID" ] && SVC_UID=$(awk '/^Uid:/{print $2}' "/proc/$SVC_PID/status" 2>/dev/null)
 [ -z "$SVC_UID" ] && SVC_UID=$(ps -o uid= -C compile_server 2>/dev/null | head -1 | tr -d ' ')
 CODE='#include <iostream>

@@ -515,9 +515,10 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         std::string number = req.matches[1];
         std::map<std::string, std::string> form;
         const char *keys[] = {"title", "star", "mode", "cpu_limit", "mem_limit",
-                              "desc", "header", "tail", "cases", "tags"};
+                              "desc", "header", "tail", "header_py", "tail_py", "cases", "tags"};
         for (const char *k : keys)
-            form[k] = req.get_param_value(k);
+            if (req.has_param(k))
+                form[k] = req.get_param_value(k);
         std::string err;
         if (admin_ctrl.UpdateProblem(number, form, &err))
         {
@@ -556,9 +557,10 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
 
         std::map<std::string, std::string> form;
         const char *keys[] = {"title", "star", "mode", "cpu_limit", "mem_limit",
-                              "desc", "header", "tail", "cases", "tags"};
+                              "desc", "header", "tail", "header_py", "tail_py", "cases", "tags"};
         for (const char *k : keys)
-            form[k] = req.get_param_value(k);
+            if (req.has_param(k))
+                form[k] = req.get_param_value(k);
 
         std::string err, number;
         if (!admin_ctrl.CreateProblem(form, &err, &number))

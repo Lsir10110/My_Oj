@@ -44,7 +44,7 @@
             <div>
                 <p class="kicker">ADMIN / PROBLEM</p>
                 <h1>{{head_title}}</h1>
-                <p class="sub">{{#is_new}}题号由系统按当前最大题号 +1 自动分配；保存前会先用 g++ 做一次语法检查。{{/is_new}}{{#is_edit}}题号不可修改；保存前会先用 g++ 做一次语法检查，检查不过不会改动磁盘文件。{{/is_edit}}</p>
+                <p class="sub">{{#is_new}}题号由系统按当前最大题号 +1 自动分配；保存前会先用 g++ 做一次语法检查，如果填了 Python 模板也会做一次 Python 语法检查。{{/is_new}}{{#is_edit}}题号不可修改；保存前会先用 g++ 做一次语法检查，如果填了 Python 模板也会做一次 Python 语法检查，检查不过不会改动磁盘文件。{{/is_edit}}</p>
             </div>
         </div>
 
@@ -116,6 +116,21 @@
                     <p class="hint">判题时会拼在用户代码之后。有测试用例未通过时 main 要 return 1。</p>
                 </div>
 
+                <details class="field-row wide" id="py-block">
+                    <summary><strong>Python 模板（可选）</strong>：header.py 与 tail.py 必须同时填写，留空表示该题不支持 Python</summary>
+                    <div class="field" style="margin-top:10px">
+                        <label for="header_py">初始代码（header.py）</label>
+                        <textarea id="header_py" name="header_py" class="mono code-edit" maxlength="65536" spellcheck="false">{{f_header_py}}</textarea>
+                        <p class="hint">Python 函数式的编辑器初始代码，包含 Solution 类 / ListNode / TreeNode / LRUCache 等骨架。</p>
+                    </div>
+                    <div class="field" style="margin-top:10px">
+                        <label for="tail_py">测试代码（tail.py）</label>
+                        <textarea id="tail_py" name="tail_py" class="mono code-edit" maxlength="65536" spellcheck="false"
+                                  placeholder="# 测试脚本；失败 return 1，通过 return 0">{{f_tail_py}}</textarea>
+                        <p class="hint">判题时拼在用户代码后作为完整 Python 脚本运行；退出码 0=AC、1=WA、2=RE。ACM 题忽略这两个字段。</p>
+                    </div>
+                </details>
+
                 <div class="field-row wide" id="cases-block">
                     <label for="cases">测试用例</label>
                     <textarea id="cases" name="cases" class="mono code-edit" maxlength="262144" spellcheck="false"
@@ -138,10 +153,12 @@
             var mode = document.getElementById('mode');
             var tail = document.getElementById('tail-block');
             var cases = document.getElementById('cases-block');
+            var pyblock = document.getElementById('py-block');
             function sync() {
                 var acm = mode.value === 'acm';
                 tail.hidden = acm;
                 cases.hidden = !acm;
+                pyblock.hidden = acm;
             }
             mode.addEventListener('change', sync);
             sync();

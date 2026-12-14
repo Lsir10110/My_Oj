@@ -101,8 +101,8 @@
 - 编译有超时与输出上限，编译失败把 stderr 回传（前端截断展示）；
 - 函数式题在调度层拼接 `header.cpp` + 用户代码 + `tail.cpp` 后再送编译；
   ACM 题直接编译用户代码。
-- Python 3（仅 ACM）写 `main.py`，用 `/usr/bin/python3 -m py_compile` 做语法检查（15s 上限），
-  不生成可执行文件；函数式题不接受 Python（调度层直接 CE，status `-4`）。
+- Python 3 写 `main.py`，用 `/usr/bin/python3 -m py_compile` 做语法检查（15s 上限），不生成可执行文件；
+  函数式题要求题目目录同时有 `header.py` 与 `tail.py`，调度层组合成完整脚本后送判题机；缺少模板时直接 CE（status `-4`）。
 
 ### 运行
 
@@ -114,8 +114,8 @@
 - `prctl(PR_SET_NO_NEW_PRIVS, 1)` 禁止提权；
 - stdin/stdout/stderr 重定向到文件，运行结束由 `wait4` 取 `rusage`（CPU 时间、峰值内存）；
 - stdout/stderr 单次回传上限 1 MB，超出标记 `truncated` 并按上限截断；
-- Python 的 CPU 上限按题目 ×3、内存 ×2；`MemoryError`（RLIMIT_AS 触发、退出码 1）归一为 `MLE`（134），
-  其它未捕获异常按 `RE`（退出码 1）。
+- Python 的 CPU 上限按题目 ×3、内存 ×2；`MemoryError`（RLIMIT_AS 触发、退出码 1）归一为 `MLE`（134）；
+  退出码 1 且 stderr 含 `Traceback (most recent call last)` 的顶层未捕获异常归一为 `RE`（status `2`）。
 - 退出状态映射：正常退出 0 → AC；非 0 → WA/RE；被信号杀死 → `128 + 信号值`。
 
 ### 结果映射
@@ -125,9 +125,9 @@
 | status | verdict | 来源 |
 | --- | --- | --- |
 | `0` | AC | 进程正常退出且输出匹配 |
-| `1` | WA | 函数式 `tail.cpp` 返回 1 |
+| `1` | WA | 函数式 `tail.cpp` / `tail.py` 返回 1 |
 | `-3` | CE | 编译失败 |
-| `-4` | CE | 代码超过 64 KB，或 Python 提交函数式题 |
+| `-4` | CE | 代码超过 64 KB，或函数式题没有 Python 模板（调度层直接拒绝） |
 | `< 0`（其它） | SE | 请求错误、判题机不可用/繁忙 |
 | `128 + 信号` | TLE / MLE / RE | SIGXCPU / SIGABRT / 其它信号 |
 
@@ -154,7 +154,9 @@ apps/oj_server/questions/
 ├── 1/                       函数式题
 │   ├── desc.txt             题面（Markdown）
 │   ├── header.cpp           初始模板
-│   └── tail.cpp             测试用例（服务端拼接）
+│   ├── tail.cpp             测试用例（服务端拼接）
+│   ├── header.py            Python 初始模板（可选，与 tail.py 成对）
+│   └── tail.py              Python 测试用例（可选，与 header.py 成对）
 ├── 13/                      ACM 题
 │   ├── desc.txt
 │   ├── header.cpp
@@ -165,7 +167,7 @@ apps/oj_server/questions/
 └── _deleted/                下线归档（N-时间戳/）
 ```
 
-- 题目元数据在 `problem` 表，正文在磁盘，两边以题号关联；
+- 题目元数据在 `problem` 表，正文在磁盘，两边以题号关联；函数式题是否支持 Python 由 `header.py`/`tail.py` 是否成对存在派生（不新增数据库列）；
 - 题面是 Markdown，`Reload()` 时由 `markdown.hpp` 渲染成 HTML 存进 `Question.desc_html`，
   页面直接输出；样例用 ```input / ```output 围栏，渲染成独立的输入/输出卡片；
   管理端编辑页的"预览"调用同一渲染器，所见即所得；

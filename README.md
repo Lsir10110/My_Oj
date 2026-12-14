@@ -1,6 +1,6 @@
 # OnlineJudge
 
-一个用 **C++11 从零实现**的在线判题系统（Online Judge）；用户代码支持 C++11 与 Python 3（Python 仅 ACM 题）。页面由服务端用 ctemplate 渲染，
+一个用 **C++11 从零实现**的在线判题系统（Online Judge）；用户代码支持 C++11 与 Python 3（函数式题需题目提供 header.py/tail.py）。页面由服务端用 ctemplate 渲染，
 样式与前端交互自行实现；调度服务与编译运行服务分离，通过 HTTP 通信，支持多台判题机负载均衡与异步判题。
 
 系统内置 **140 道题**（12 道函数式题 + 128 道 ACM 题），提供完整的用户体系、提交记录、管理后台、
@@ -15,14 +15,14 @@
 | 模块 | 能力 |
 | --- | --- |
 | 题库 | 140 道题；题面用 Markdown（服务端渲染，输入/输出样例独立成卡片）；函数式（服务端拼接测试用例）与 ACM（标准输入输出、逐组比对）两种模式；按题号/标题/难度/标签筛选，服务端分页（页码可输入跳转，带首页/尾页） |
-| 判题 | 用户代码支持 C++11 与 Python 3（Python 仅 ACM 题）；AC / WA / CE / TLE / MLE / RE / SE 七类结论；CPU 时间与峰值内存度量；单次提交多组用例一次编译、多次运行 |
+| 判题 | 用户代码支持 C++11 与 Python 3（Python 支持 ACM 与带模板的函数式题）；AC / WA / CE / TLE / MLE / RE / SE 七类结论；CPU 时间与峰值内存度量；单次提交多组用例一次编译、多次运行 |
 | 用户 | 用户名 + 邮箱（6 位验证码）注册；用户名或邮箱登录；忘记密码；登录态改密；PBKDF2 密码哈希；JWT 会话，改密/重置/强制下线后旧会话立即失效 |
 | 用户主页 | 公开可访问的 `/user/{用户名}`：做题数、已解决、通过率、最近提交与最近 365 天提交热力图（SVG，5 级色阶）；提交记录列表中的用户名可点入 |
 | 题单 / 每日一题 | 公开题单列表与详情（登录后显示完成度进度与每题通过标记）；每日一题按本地日期确定性选取（全站同一题），已完成时首页显示通过状态；管理端维护题单（公开/私有、条目增删与上下移、审计） |
 | 草稿 | 登录用户在作答页写的代码自动保存到服务端（停止输入约 1.2 秒 + 本地缓冲 400ms，刷新/关页/断电可恢复）；按用户+题号+语言隔离，C++/Python 各一份，切换语言不丢；提交成功或"恢复初始代码"只清当前语言；单份 ≤64KB、每人 ≤600 份、同题同语言 1 次/秒 |
 | 做题状态 | 题库、题单详情、题目页与首页每日一题/推荐按登录用户展示状态：通过（绿，有 AC）/尝试过（琥珀，有任意提交但无 AC，含在途与 CE/SE/WA/TLE/MLE/RE）；无提交显示"—"（草稿不参与状态）；匿名显示"—"；状态只作展示，不增加新页面 |
 | 提交 | 异步判题（默认）与同步判题可切换；列表页筛选分页；详情页展示代码、输出、耗时、内存、失败原因与截断提示 |
-| 管理端 | 题库一致性自检、题目新增/编辑（题面 Markdown 预览）/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、邮件自检与测试发信（失败原因可见）、判题机探活与恢复、重判（单条/按题，异步队列） |
+| 管理端 | 题库一致性自检、题目新增/编辑（题面 Markdown 预览、函数式 Python 模板成对编辑）/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、邮件自检与测试发信（失败原因可见）、判题机探活与恢复、重判（单条/按题，异步队列） |
 | 论坛 | 版块（站务公告 / 提问求助 / 闲聊灌水）与每道题的讨论区；最新/最热排序、只看题解筛选、服务端分页、标题/正文搜索；登录后可发帖与回复（题解需该题 AC、公告版仅管理员），作者可编辑/软删除；帖子/回复点赞、楼主采纳最佳答案、我的主题与我的回复；举报（主题/回复，理由与日限）；管理员可隐藏/恢复、置顶、加精、处理举报，动作全部写入审计日志；Markdown 预览与渲染、频率限制、邮箱验证门槛 |
 | 沙箱 | 独立系统用户身份、`RLIMIT_CPU/AS/FSIZE`、关闭继承 fd、`umask`、`NO_NEW_PRIVS`、Landlock 文件系统白名单、seccomp 禁网 |
 | 运维 | 多判题机最小负载调度、故障摘除与自动恢复、共享 token 鉴权、systemd 加固单元、指标 JSON |
@@ -116,7 +116,7 @@ my-oj/
 │   │   │   ├── forum_view.hpp   论坛页面、发帖表单与互动控件渲染
 │   │   │   ├── markdown.hpp     题面 Markdown 渲染（header-only）
 │   │   │   └── problem_set_view.hpp 题单列表/详情/管理端渲染
-│   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，ACM 题另有 cases/）
+│   │   ├── questions/           题库（每题目录含 desc.txt / header.cpp / tail.cpp，函数式题可选 header.py / tail.py，ACM 题另有 cases/）
 │   │   ├── assets/
 │   │   │   ├── templates/       服务端模板（27 个页面）
 │   │   │   │   └── partials/      nav_arena.html（{{NAV}}）、footer.html（{{FOOT}}）
@@ -136,7 +136,7 @@ my-oj/
 | 依赖 | 版本/说明 | 用途 |
 | --- | --- | --- |
 | g++ | 支持 C++11 | 编译项目与 C++ 用户代码 |
-| python3 | 3.8+，路径 `/usr/bin/python3` | Python 判题（仅 ACM 题）的语法检查与运行 |
+| python3 | 3.8+，路径 `/usr/bin/python3` | Python 判题与判题机 Python 语法检查（ACM 与函数式） |
 | MySQL | 5.7+ / 8.x | 用户、提交、题目元数据、审计、验证码 |
 | jsoncpp | `-ljsoncpp` | 请求/响应 JSON |
 | ctemplate | `-lctemplate` | 服务端模板渲染 |
@@ -324,18 +324,18 @@ scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再
 | 数据库连接 | 环境变量 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` | 默认本机 `oj@127.0.0.1/l_oj`；生产写 `/etc/my-oj/db.env`（root 600，模板 `deploy/db.env.example`） |
 | 判题机列表 | `apps/oj_server/conf/service_machine.conf` | 每行 `IP: 端口` |
 | 题目元数据 | MySQL `l_oj.problem` | 题号、标题、难度、时限、内存限制、模式、上下线、标签 |
-| 题目正文 | `apps/oj_server/questions/{题号}/` | `desc.txt`、`header.cpp`、`tail.cpp`；ACM 题另有 `cases/N.in`、`cases/N.out` |
+| 题目正文 | `apps/oj_server/questions/{题号}/` | `desc.txt`、`header.cpp`、`tail.cpp`；函数式题可选 `header.py`、`tail.py`；ACM 题另有 `cases/N.in`、`cases/N.out` |
 
 ## 判题结果
 
 | verdict | 含义 | status 约定 |
 | --- | --- | --- |
 | `AC` | 通过 | `0` |
-| `WA` | 答案错误 | `1`（函数式题由 `tail.cpp` 返回 1） |
+| `WA` | 答案错误 | `1`（函数式题由 `tail.cpp` / `tail.py` 返回 1） |
 | `CE` | 编译错误 | `-3`；代码超长 `-4` |
 | `TLE` | 超时 | `152`（`128 + SIGXCPU`） |
 | `MLE` | 内存超限 | `134`（`128 + SIGABRT`） |
-| `RE` | 运行错误 | `2–127`；被信号杀死为 `128 + 信号值` |
+| `RE` | 运行错误 | `2–127`（Python 顶层未捕获异常为 `2`）；被信号杀死为 `128 + 信号值` |
 | `SE` | 系统错误 | `-1` 请求/题目问题；`-2` 判题机不可用或繁忙 |
 | `PENDING` | 排队中（异步模式） | `0` |
 
@@ -346,11 +346,11 @@ scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再
 
 当前支持 C++11 与 Python 3（`language=cpp|python3`，默认 `cpp`）：
 
-- **Python 仅支持 ACM 模式**（标准输入输出、逐组比对）；函数式题依赖 C++ `tail.cpp` 拼接用例，提交 Python 会直接返回 `CE`（status `-4`），不会进入判题机。
+- **Python 支持 ACM 与函数式题**：ACM 题直接运行用户代码；函数式题要求题目目录同时提供 `header.py` 与 `tail.py`，调度层把 `header.py + 用户代码 + tail.py` 作为完整脚本送判题机执行。没有 Python 模板的函数题提交 Python 会直接返回 `CE`（status `-4`，reason“本题暂不支持 Python 提交”），不会进入判题机。
+- 函数式 `tail.py` 自带断言：全部通过退出 0（AC）、断言失败退出 1（WA）、测试代码异常退出 2（RE）；判题机对 Python 退出 1 且 stderr 含 `Traceback (most recent call last)` 的顶层未捕获异常兜底为 RE（status `2`），`MemoryError` 归一为 `MLE`（status `134`）。
 - 判题机用 `/usr/bin/python3 -m py_compile` 做语法检查（15 秒上限），运行阶段把解释器放进同一套 Landlock/seccomp/rlimit 沙箱；Python 的 CPU 上限按题目限制 ×3、内存上限 ×2 留出解释器启动开销。
-- Python 的 `MemoryError` 会归一为 `MLE`（status `134`）；普通未捕获异常仍按 `RE`（退出码 1）处理。
 - 提交记录与详情页显示“语言”；旧数据迁移 022 默认回填为 `cpp`。
-- 迁移：`db/migrations/022_add_submission_language.sql`；前端在题目页提供语言选择，提交时带 `language` 字段。
+- 迁移：`db/migrations/022_add_submission_language.sql`；前端在题目页提供语言选择，提交时带 `language` 字段；题目是否支持 Python 由文件派生，语言下拉只显示可用语言。管理后台可编辑 `header.py`/`tail.py`（必须成对，单份 ≤64KB），判题时自动加载。
 
 ## 运行沙箱
 
@@ -597,10 +597,10 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
 | `run_regression.sh` | 14 相位 | 一条命令按相位编排下表全部脚本（需 root 切换服务）；用法见本节开头 |
-| `judge_regression.sh` | 93 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
+| `judge_regression.sh` | 109 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 38 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量）、Python 3 异步入队/AC/语言落库 |
-| `admin_regression.sh` | 170 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
+| `admin_regression.sh` | 180 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、Python 模板成对校验与兼容编辑、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `scale_check.sh` | 12 | 判题机扩容：conf 一致性、N×2 并发分摊、停一台探活摘除、重启自动回池；需要 root 与同步模式 |
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |

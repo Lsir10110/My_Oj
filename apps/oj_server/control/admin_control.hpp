@@ -115,6 +115,8 @@ namespace ns_admin_control
                 loaded["desc"] = np.desc;
                 loaded["header"] = np.header;
                 loaded["tail"] = np.tail;
+                loaded["header_py"] = np.header_py;
+                loaded["tail_py"] = np.tail_py;
                 loaded["cases"] = np.cases;
                 loaded["tags"] = np.tags;
                 return view_.AdminProblemFormExpandHtml(loaded, "", true, number, html);
@@ -128,6 +130,24 @@ namespace ns_admin_control
             ns_admin_model::NewProblem np;
             if (!BuildNewProblem(form, &np, err))
                 return false;
+            // 兼容 A3 之前只认识 C++ 模板的调用方：表单里完全没带 Python 字段时，
+            // 保留磁盘上已有的 header.py/tail.py；显式提交（哪怕为空）才覆盖或清空。
+            if (np.mode == "func" && form.find("header_py") == form.end() && form.find("tail_py") == form.end())
+            {
+                ns_admin_model::NewProblem old;
+                std::string old_err;
+                if (admin_model_.LoadForEdit(number, &old, &old_err))
+                {
+                    np.header_py = old.header_py;
+                    np.tail_py = old.tail_py;
+                    // 旧磁盘若是半套模板，不把不完整状态再写回去
+                    if (np.header_py.empty() != np.tail_py.empty())
+                    {
+                        *err = "Python 模板 header.py 与 tail.py 必须同时填写";
+                        return false;
+                    }
+                }
+            }
             if (!admin_model_.UpdateProblem(number, np, err))
                 return false;
             if (!reload_())
@@ -179,6 +199,8 @@ namespace ns_admin_control
             np->desc = Field(form, "desc");
             np->header = Field(form, "header");
             np->tail = Field(form, "tail");
+            np->header_py = Field(form, "header_py");
+            np->tail_py = Field(form, "tail_py");
             np->cases = Field(form, "cases");
             // 标签：逗号分隔，归一化成"无空格、去重、最多 8 个、每个 ≤16 字节"。
             // 存库形式必须规范，否则题库页的 FIND_IN_SET 筛选会漏掉带空格的写法。
@@ -193,6 +215,12 @@ namespace ns_admin_control
                 return Fail(err, "难度字段过长（上限 16 字节）");
             if (np->mode != "func" && np->mode != "acm")
                 return Fail(err, "判题模式只能选 func 或 acm");
+            // Python 函数式模板只对函数式题有意义；ACM 走通用模板，提交时忽略这两个字段。
+            if (np->mode != "func")
+            {
+                np->header_py.clear();
+                np->tail_py.clear();
+            }
             if (!ParseInt(Field(form, "cpu_limit"), 1, 60, &np->cpu_limit))
                 return Fail(err, "时间限制必须是 1~60 之间的整数（秒）");
             if (!ParseInt(Field(form, "mem_limit"), 1, 1048576, &np->mem_limit))
@@ -211,6 +239,12 @@ namespace ns_admin_control
                     return Fail(err, "函数式题目必须提供测试代码（tail.cpp）");
                 if (np->tail.size() > 65536)
                     return Fail(err, "测试代码过长（上限 65536 字节）");
+                if (np->header_py.empty() != np->tail_py.empty())
+                    return Fail(err, "Python 模板 header.py 与 tail.py 必须同时填写");
+                if (np->header_py.size() > 65536)
+                    return Fail(err, "Python 模板 header.py 过长（上限 65536 字节）");
+                if (np->tail_py.size() > 65536)
+                    return Fail(err, "Python 测试代码 tail.py 过长（上限 65536 字节）");
             }
             else if (np->cases.size() > 256 * 1024)
             {

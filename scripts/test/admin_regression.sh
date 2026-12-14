@@ -22,7 +22,7 @@ set -u
 
 cd "$(dirname "$0")/../.." || exit 1
 
-OJ="http://127.0.0.1:8080"
+OJ="${OJ_BASE:-http://127.0.0.1:8080}"
 ADMIN_NAME="admin01"
 ADMIN_PASS="Test12345"
 NORMAL_NAME="regress01"
@@ -39,6 +39,23 @@ bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 # 数据库连接参数：环境变量 / /etc/my-oj/db.env 优先，默认本机开发库
 . "$(cd "$(dirname "$0")" && pwd)/db_env.sh"
 sql() { mysql_oj -N -B -e "$1" 2>/dev/null; }
+
+# 判一次并拿到最终 verdict：同步实例直接返回结果，异步实例（PENDING）轮询 DB
+judge_verdict_json() {
+    local num="$1" payload="$2" resp sid v
+    resp=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$num" \
+        -H 'Content-Type: application/json' --data @"$payload")
+    sid=$(printf '%s' "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
+    v=$(printf '%s' "$resp" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("verdict",""))' 2>/dev/null)
+    if [ -z "$v" ] || [ "$v" = "PENDING" ]; then
+        for _ in $(seq 1 20); do
+            sleep 0.5
+            v=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
+            [ -n "$v" ] && [ "$v" != "PENDING" ] && break
+        done
+    fi
+    printf '%s\n' "$v"
+}
 
 # 无论脚本怎么退出，都别把测试账号留在"普通用户"状态（否则下次跑要先手工改库）
 cleanup() {
@@ -68,7 +85,7 @@ code() {
 
 echo "== 0. 前置检查 =="
 if [ "$(code '' GET /all_questions)" != "200" ]; then
-    echo "  [FAIL] oj_server(8080) 未响应，请先启动：cd oj_server && ./oj_server"
+    echo "  [FAIL] oj_server($OJ) 未响应，请先启动：cd oj_server && ./oj_server"
     exit 1
 fi
 ok "oj_server 8080 可达"
@@ -247,8 +264,21 @@ code=$(curl -s -o /tmp/oj_admin_bad.html -w '%{http_code}' -b "$ADMIN_COOKIE" \
 int main(){ return 0; }
 " --data-urlencode 'tail=int main( {')
 [ "$code" = "400" ] && ok "编译不过的题目被 400 拦下" || bad "非法题目返回 $code（期望 400）"
-case "$(cat /tmp/oj_admin_bad.html)" in *"代码编译失败"*) ok "错误页带编译失败原因";; *) bad "错误页没有编译失败提示";; esac
+case "$(cat /tmp/oj_admin_bad.html)" in *"代码检查失败"*) ok "错误页带编译失败原因";; *) bad "错误页没有编译失败提示";; esac
 [ -z "$(sql "SELECT number FROM problem WHERE title='坏题目不该落库'")" ] && ok "非法题目没有写进数据库" || bad "非法题目竟然入库了"
+
+# 7.1b Python 模板必须成对：只填 header_py 不填 tail_py -> 400
+code=$(curl -s -o /tmp/oj_admin_bad_py.html -w '%{http_code}' -b "$ADMIN_COOKIE" \
+    -X POST "$OJ/admin/problems/create" \
+    --data-urlencode "title=坏题目缺 Python 模板" \
+    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30000" \
+    --data-urlencode "mode=func" --data-urlencode "desc=测试 Python 模板成对校验" \
+    --data-urlencode "header=#include <iostream>
+int main(){ return 0; }
+" --data-urlencode "tail=int main( {" \
+    --data-urlencode 'header_py=class Solution: pass')
+[ "$code" = "400" ] && ok "只填 header.py 的题目被 400 拦下" || bad "Python 模板不成对返回 $code（期望 400）"
+case "$(cat /tmp/oj_admin_bad_py.html)" in *"必须同时填写"*) ok "错误页提示 Python 模板必须成对";; *) bad "错误页没有提示 Python 模板必须成对";; esac
 
 # 7.2 正常创建
 code=$(curl -s -o /tmp/oj_admin_new.html -w '%{http_code}' -b "$ADMIN_COOKIE" \
@@ -276,16 +306,18 @@ if [ -n "$NEW_NUM" ]; then
 
     # 7.3 新题能正常判题（AC）
     python3 -c "import json,sys; json.dump({'code': sys.argv[1]}, open('/tmp/oj_admin_sub.json','w'))" "$NEW_HDR"
-    sid=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$NEW_NUM" \
-        -H 'Content-Type: application/json' --data @/tmp/oj_admin_sub.json \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
-    verdict=""
-    for _ in $(seq 1 20); do
-        sleep 0.5
-        verdict=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
-        [ -n "$verdict" ] && [ "$verdict" != "PENDING" ] && break
-    done
+    verdict=$(judge_verdict_json "$NEW_NUM" /tmp/oj_admin_sub.json)
     [ "$verdict" = "AC" ] && ok "新题判题链路正常（AC）" || bad "新题判题结果 verdict=$verdict（期望 AC）"
+
+    # 7.3b 这道临时题没有 header.py/tail.py：Python 提交必须在调度层明确 CE(-4)
+    pyresp=$(curl -s -m 20 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$NEW_NUM" \
+        -H 'Content-Type: application/json' --data '{"language":"python3","code":"print(1)"}')
+    pygot=$(printf '%s' "$pyresp" | python3 -c 'import json,sys;d=json.load(sys.stdin);print("%s|%s" % (d.get("verdict"),d.get("status")))')
+    if [ "$pygot" = "CE|-4" ] && printf '%s' "$pyresp" | grep -q "本题暂不支持 Python 提交"; then
+        ok "无 Python 模板的函数题提交返回明确 CE(-4)"
+    else
+        bad "无 Python 模板的函数题 Python 提交异常：$pyresp"
+    fi
 fi
 
 # 7.4 清理：删掉测试题后 /admin/reload 让它立刻消失
@@ -312,6 +344,7 @@ code=$(curl -s -o /tmp/oj_edit_form.html -w '%{http_code}' -b "$ADMIN_COOKIE" "$
 [ "$code" = "200" ] && ok "编辑表单可以打开" || bad "编辑表单返回 $code（期望 200）"
 case "$(cat /tmp/oj_edit_form.html)" in *"编辑题目 #1"*) ok "表单标题带题号";; *) bad "表单标题没有题号";; esac
 case "$(cat /tmp/oj_edit_form.html)" in *"value=\"$ORIG_TITLE\""*) ok "表单回填了当前标题";; *) bad "表单没有回填原标题";; esac
+case "$(cat /tmp/oj_edit_form.html)" in *'name="header_py"'*) ok "编辑表单带 Python 模板字段";; *) bad "编辑表单缺少 Python 模板字段";; esac
 
 # 8.2 改标题（其余字段用磁盘上的原样内容）
 code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/1/update" \
@@ -328,6 +361,9 @@ case "$(curl -s -m 10 "$OJ/all_questions")" in
     *"【回归】临时改过的标题"*) ok "题库页立刻生效（不用重启）";;
     *) bad "题库页还是旧标题（缓存没刷新？）";;
 esac
+[ -f "apps/oj_server/questions/1/header.py" ] && [ -f "apps/oj_server/questions/1/tail.py" ] \
+    && ok "旧调用方不带 Python 字段编辑时保留原 Python 模板" \
+    || bad "旧调用方编辑后 Python 模板丢失"
 
 # 8.3 语法错误的测试代码必须被拦下，且**不能**覆盖掉原来的文件
 BEFORE_MD5=$(md5sum "apps/oj_server/questions/1/tail.cpp" | awk '{print $1}')
@@ -339,9 +375,27 @@ code=$(curl -s -o /tmp/oj_edit_bad.html -w '%{http_code}' -b "$ADMIN_COOKIE" -X 
     --data-urlencode "header@apps/oj_server/questions/1/header.cpp" \
     --data-urlencode "tail=void Test1(){ 这不是 C++ }")
 [ "$code" = "400" ] && ok "编译不过的修改被 400 拦下" || bad "非法修改返回 $code（期望 400）"
-case "$(cat /tmp/oj_edit_bad.html)" in *"代码编译失败"*) ok "错误页带编译失败原因";; *) bad "错误页没有编译失败提示";; esac
+case "$(cat /tmp/oj_edit_bad.html)" in *"代码检查失败"*) ok "错误页带编译失败原因";; *) bad "错误页没有编译失败提示";; esac
 [ "$(md5sum "apps/oj_server/questions/1/tail.cpp" | awk '{print $1}')" = "$BEFORE_MD5" ] \
     && ok "失败时没有覆盖磁盘上的原文件" || bad "失败时把原文件写坏了"
+
+# 8.3b Python 模板语法错误必须被拦下，且不能覆盖原有 Python 文件
+BEFORE_PY_HDR=$(md5sum "apps/oj_server/questions/1/header.py" | awk '{print $1}')
+BEFORE_PY_TAIL=$(md5sum "apps/oj_server/questions/1/tail.py" | awk '{print $1}')
+code=$(curl -s -o /tmp/oj_edit_bad_py.html -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/1/update" \
+    --data-urlencode "title=【回归】不该被写进去" --data-urlencode "star=$ORIG_STAR" \
+    --data-urlencode "cpu_limit=$ORIG_CPU" --data-urlencode "mem_limit=$ORIG_MEM" \
+    --data-urlencode "mode=func" \
+    --data-urlencode "desc@apps/oj_server/questions/1/desc.txt" \
+    --data-urlencode "header@apps/oj_server/questions/1/header.cpp" \
+    --data-urlencode "tail@apps/oj_server/questions/1/tail.cpp" \
+    --data-urlencode $'header_py=class Solution:\n    def isPalindrome(self, x: int) -> bool:\n        return (\n' \
+    --data-urlencode "tail_py=print(1)")
+[ "$code" = "400" ] && ok "Python 模板语法错误被 400 拦下" || bad "非法 Python 模板返回 $code（期望 400）"
+case "$(cat /tmp/oj_edit_bad_py.html)" in *"Python 模板语法错误"*) ok "错误页提示 Python 语法错误";; *) bad "错误页没有 Python 语法错误提示";; esac
+[ "$(md5sum "apps/oj_server/questions/1/header.py" | awk '{print $1}')" = "$BEFORE_PY_HDR" ] \
+    && [ "$(md5sum "apps/oj_server/questions/1/tail.py" | awk '{print $1}')" = "$BEFORE_PY_TAIL" ] \
+    && ok "Python 模板失败时没有覆盖磁盘原文件" || bad "Python 模板失败时把原文件写坏了"
 
 # 8.4 改回原标题
 curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/1/update" \
@@ -372,10 +426,14 @@ int main() { cout << Solution().add(1, 2) << endl; return 0; }
 curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/create" \
     --data-urlencode "title=$ED_TITLE" --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" \
     --data-urlencode "mem_limit=30000" --data-urlencode "mode=func" \
-    --data-urlencode "desc=模式切换测试" --data-urlencode "header=$EH" --data-urlencode "tail=$ET" >/dev/null
+    --data-urlencode "desc=模式切换测试" --data-urlencode "header=$EH" --data-urlencode "tail=$ET" \
+    --data-urlencode $'header_py=class Solution:\n    def add(self, a, b):\n        return a + b' \
+    --data-urlencode "tail_py=print(Solution().add(1, 2))" >/dev/null
 ED_NUM=$(sql "SELECT number FROM problem WHERE title='$ED_TITLE'")
 
 if [ -n "$ED_NUM" ]; then
+    [ -f "apps/oj_server/questions/$ED_NUM/header.py" ] && [ -f "apps/oj_server/questions/$ED_NUM/tail.py" ] \
+        && ok "创建函数题时 Python 模板落盘" || bad "创建函数题后 Python 模板缺失"
     code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/$ED_NUM/update" \
         --data-urlencode "title=$ED_TITLE" --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" \
         --data-urlencode "mem_limit=30000" --data-urlencode "mode=acm" \
@@ -387,6 +445,8 @@ int main(){ long long a,b; cin>>a>>b; cout<<a+b<<endl; return 0; }
     [ "$(sql "SELECT mode FROM problem WHERE number=$ED_NUM")" = "acm" ] && ok "库里模式已变为 acm" || bad "库里模式没变"
     [ -f "apps/oj_server/questions/$ED_NUM/cases/1.in" ] && ok "ACM 用例已落盘" || bad "没生成 cases/1.in"
     [ ! -f "apps/oj_server/questions/$ED_NUM/tail.cpp" ] && ok "ACM 模式下删掉了 tail.cpp" || bad "tail.cpp 还在"
+    [ ! -f "apps/oj_server/questions/$ED_NUM/header.py" ] && [ ! -f "apps/oj_server/questions/$ED_NUM/tail.py" ] \
+        && ok "ACM 模式下删掉了 Python 模板" || bad "ACM 模式下 Python 模板还在"
 
     # 切到 acm 之后判题链路仍然通
     python3 -c "import json,sys; json.dump({'code': sys.argv[1]}, open('/tmp/oj_admin_sub2.json','w'))" \
@@ -394,15 +454,7 @@ int main(){ long long a,b; cin>>a>>b; cout<<a+b<<endl; return 0; }
 using namespace std;
 int main(){ long long a,b; cin>>a>>b; cout<<a+b<<endl; return 0; }
 '
-    sid=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$ED_NUM" \
-        -H 'Content-Type: application/json' --data @/tmp/oj_admin_sub2.json \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
-    verdict=""
-    for _ in $(seq 1 20); do
-        sleep 0.5
-        verdict=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
-        [ -n "$verdict" ] && [ "$verdict" != "PENDING" ] && break
-    done
+    verdict=$(judge_verdict_json "$ED_NUM" /tmp/oj_admin_sub2.json)
     [ "$verdict" = "AC" ] && ok "编辑后的 ACM 题判题正常（AC）" || bad "编辑后的 ACM 题 verdict=$verdict（期望 AC）"
 
     rm -rf "apps/oj_server/questions/$ED_NUM"
@@ -473,15 +525,7 @@ if [ -n "$OFF_NUM" ]; then
 
     # 恢复后判题链路仍然正常
     python3 -c "import json,sys; json.dump({'code': sys.argv[1]}, open('/tmp/oj_admin_sub3.json','w'))" "$OH"
-    sid=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$OFF_NUM" \
-        -H 'Content-Type: application/json' --data @/tmp/oj_admin_sub3.json \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
-    verdict=""
-    for _ in $(seq 1 20); do
-        sleep 0.5
-        verdict=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
-        [ -n "$verdict" ] && [ "$verdict" != "PENDING" ] && break
-    done
+    verdict=$(judge_verdict_json "$OFF_NUM" /tmp/oj_admin_sub3.json)
     [ "$verdict" = "AC" ] && ok "恢复后判题正常（AC）" || bad "恢复后 verdict=$verdict"
 
     rm -rf "apps/oj_server/questions/$OFF_NUM"
@@ -501,18 +545,9 @@ code = '#include <iostream>\nint main(){long long a,b;std::cin>>a>>b;std::cout<<
 json.dump({"code": code}, open(sys.argv[1], "w"))
 PYJSON
 
-# 判一次并等结果（异步）——把 submission_id 换成最终 verdict
+# 判一次并等结果——把 submission_id 换成最终 verdict
 judge_verdict() {
-    local num="$1" sid="" v=""
-    sid=$(curl -s -m 10 -b "$NORMAL_COOKIE" -X POST "$OJ/judge/$num" \
-        -H 'Content-Type: application/json' --data @"$CASE_SUB" \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("submission_id",""))' 2>/dev/null)
-    for _ in $(seq 1 20); do
-        sleep 0.5
-        v=$(sql "SELECT verdict FROM submission WHERE id='$sid'")
-        [ -n "$v" ] && [ "$v" != "PENDING" ] && break
-    done
-    echo "$v"
+    judge_verdict_json "$1" "$CASE_SUB"
 }
 
 if [ -n "$ACM_NUM" ]; then
@@ -807,7 +842,7 @@ else
     bad "metrics.json 结构不对：$(printf '%s' "$mj" | head -c 120)"
 fi
 
-conf_n=$(grep -c ':' apps/oj_server/conf/service_machine.conf)
+conf_n=$(grep -c ':' "${OJ_SERVICE_CONF:-apps/oj_server/conf/service_machine.conf}")
 mach_n=$(printf '%s' "$mj" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["machines"]))' 2>/dev/null)
 [ "$conf_n" = "$mach_n" ] && ok "判题机台数与 conf 一致（$mach_n 台）" || bad "判题机台数不一致：conf=$conf_n json=${mach_n:-?}"
 

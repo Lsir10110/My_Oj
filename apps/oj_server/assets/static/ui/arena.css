@@ -1398,6 +1398,35 @@ a.author:hover { color: var(--accent); text-decoration: none; }
   color: var(--muted);
 }
 
+/* 密码框显示/隐藏按钮：自绘，不依赖浏览器原生小眼睛（原生图标会忽隐忽现）。 */
+.pwd-wrap { position: relative; }
+.pwd-wrap .input { padding-right: 38px; }
+.pwd-eye {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pwd-eye:hover { color: var(--text); background: var(--hover); }
+.pwd-eye:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pwd-eye svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.pwd-eye .icon-eye-off { display: none; }
+.pwd-eye[aria-pressed="true"] .icon-eye { display: none; }
+.pwd-eye[aria-pressed="true"] .icon-eye-off { display: block; }
+/* 隐藏 Edge 原生密码眼睛，避免与自绘按钮重叠/忽隐忽现 */
+#password::-ms-reveal,
+#password::-ms-clear { display: none; }
+
 /* 验证码行：输入框与上方输入框同高（34px），发送按钮在右侧，横向按需伸展。 */
 .code-row { display: flex; gap: 8px; align-items: center; }
 .code-row .field { flex: 1; }

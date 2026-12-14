@@ -46,7 +46,13 @@
             </div>
             <div class="field">
                 <label class="label" for="password">密码</label>
-                <input class="input" id="password" type="password" autocomplete="current-password" placeholder="输入密码">
+                <div class="pwd-wrap">
+                    <input class="input" id="password" type="password" autocomplete="current-password" placeholder="输入密码">
+                    <button type="button" class="pwd-eye" id="pwd-eye" aria-label="显示密码" aria-pressed="false" title="显示密码">
+                        <svg class="icon-eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path><circle cx="12" cy="12" r="2.7"></circle></svg>
+                        <svg class="icon-eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1c.5-.1.9-.1 1.4-.1 6 0 9.5 6 9.5 6a16 16 0 0 1-2.3 3M6.6 7.4A16 16 0 0 0 2.5 12s3.5 6 9.5 6c1.5 0 2.8-.4 4-1"></path><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg>
+                    </button>
+                </div>
             </div>
             <p class="err" id="msg" role="status" aria-live="polite" hidden></p>
             <button type="button" class="btn btn-primary btn-lg btn-block" id="btn">登 录</button>
@@ -90,6 +96,17 @@
             var msg = document.getElementById('msg');
             var u = document.getElementById('username');
             var p = document.getElementById('password');
+            var eye = document.getElementById('pwd-eye');
+            if (eye) {
+                eye.addEventListener('click', function () {
+                    var show = p.type === 'password';
+                    p.type = show ? 'text' : 'password';
+                    eye.setAttribute('aria-pressed', show ? 'true' : 'false');
+                    eye.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+                    eye.title = show ? '隐藏密码' : '显示密码';
+                    p.focus();
+                });
+            }
 
             function showError(text) {
                 if (!text) { msg.hidden = true; msg.textContent = ''; return; }

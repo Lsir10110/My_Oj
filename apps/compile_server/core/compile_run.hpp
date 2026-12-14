@@ -315,6 +315,8 @@ namespace compile_run
                 ReadOutput(PathUtil::StdErr(file_name), &err, &trun);
                 if (err.find("MemoryError") != std::string::npos)
                     run_code = 128 + SIGABRT;
+                else if (err.find("Traceback (most recent call last)") != std::string::npos)
+                    run_code = 2; // 顶层未捕获异常：函数式 tail 自己捕获方法内异常，这里兜底导入期/模块级异常
             }
             return run_code;
         }

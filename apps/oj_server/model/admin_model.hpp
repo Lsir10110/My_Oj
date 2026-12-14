@@ -437,6 +437,9 @@ namespace ns_admin_model
         std::string desc;
         std::string header;
         std::string tail;
+        // Python 函数式模板（可选，必须成对）；ACM 题忽略
+        std::string header_py;
+        std::string tail_py;
         std::string cases; // ACM 用例原文，格式见 ParseCases()
         std::string tags;  // 标签，已归一化成"逗号分隔、无空格"
         int cpu_limit = 1;
@@ -541,7 +544,7 @@ namespace ns_admin_model
             std::string check_err;
             if (!SyntaxCheck(np, &check_err))
             {
-                *err = "代码编译失败（模板与测试代码拼起来必须能通过编译）：\n" + check_err;
+                *err = "代码检查失败（模板/测试代码必须能通过语法检查）：\n" + check_err;
                 return false;
             }
 
@@ -613,7 +616,12 @@ namespace ns_admin_model
             ns_util::FileUtil::ReadFile(dir + "desc.txt", &np->desc, true);
             ns_util::FileUtil::ReadFile(dir + "header.cpp", &np->header, true);
             if (p.mode != "acm")
+            {
                 ns_util::FileUtil::ReadFile(dir + "tail.cpp", &np->tail, true);
+                // Python 模板是可选的；只回显实际存在的文件，缺失时保持空串。
+                ns_util::FileUtil::ReadFile(dir + "header.py", &np->header_py, true);
+                ns_util::FileUtil::ReadFile(dir + "tail.py", &np->tail_py, true);
+            }
             else
                 np->cases = CasesToText(dir + "cases/");
             return true;
@@ -637,7 +645,7 @@ namespace ns_admin_model
             std::string check_err;
             if (!SyntaxCheck(np, &check_err))
             {
-                *err = "代码编译失败（模板与测试代码拼起来必须能通过编译）：\n" + check_err;
+                *err = "代码检查失败（模板/测试代码必须能通过语法检查）：\n" + check_err;
                 return false;
             }
 
@@ -678,8 +686,9 @@ namespace ns_admin_model
                 return false;
             }
 
-            // 3) 逐个原子覆盖，并记录"已经覆盖了哪些"（回滚只认这个清单）
+            // 3) 逐个原子覆盖，并记录"已经覆盖/删除哪些"（回滚只认这两个清单）
             std::vector<std::string> applied;
+            std::vector<std::string> removed;
             auto apply = [&](const std::string &rel) -> bool
             {
                 size_t pos = rel.rfind('/');
@@ -702,6 +711,20 @@ namespace ns_admin_model
                 applied.push_back(rel);
                 return true;
             };
+            auto remove = [&](const std::string &rel) -> bool
+            {
+                std::string path = dir + rel;
+                struct stat st;
+                if (stat(path.c_str(), &st) != 0)
+                    return true; // 本来就没有，视为已清理
+                if (unlink(path.c_str()) != 0)
+                {
+                    *err = "删除文件失败：" + path + "（" + std::strerror(errno) + "）";
+                    return false;
+                }
+                removed.push_back(rel);
+                return true;
+            };
 
             auto rollback = [&]()
             {
@@ -715,7 +738,15 @@ namespace ns_admin_model
                     else
                         unlink(dst.c_str());                  // 原来没有（新增的用例）-> 删掉
                 }
-                LOG(ERROR) << "题目 #" << number << " 更新失败，已回滚 " << applied.size() << " 个文件\n";
+                for (const auto &rel : removed)
+                {
+                    std::string src = backup + "/" + rel;
+                    std::string dst = dir + rel;
+                    struct stat bst;
+                    if (stat(src.c_str(), &bst) == 0)
+                        ProblemLifecycle::CopyFile(src, dst); // 原来有但被删除 -> 从快照恢复
+                }
+                LOG(ERROR) << "题目 #" << number << " 更新失败，已回滚 " << (applied.size() + removed.size()) << " 个文件\n";
             };
 
             size_t case_count = 0;
@@ -737,10 +768,17 @@ namespace ns_admin_model
                     std::string idx = std::to_string(i + 1);
                     ok = apply("cases/" + idx + ".in") && apply("cases/" + idx + ".out");
                 }
+                if (ok)
+                    ok = remove("header.py") && remove("tail.py");
             }
             else if (ok)
             {
                 ok = apply("tail.cpp");
+                const bool has_py = !np.header_py.empty() && !np.tail_py.empty();
+                if (ok && has_py)
+                    ok = apply("header.py") && apply("tail.py");
+                else if (ok)
+                    ok = remove("header.py") && remove("tail.py");
             }
 
             if (!ok)
@@ -906,6 +944,12 @@ namespace ns_admin_model
                 row->tail_ok = Readable(dir + "tail.cpp");
                 if (!row->tail_ok)
                     row->issues.push_back("缺 tail.cpp");
+
+                // Python 模板是可选的，但 header.py/tail.py 必须成对；两个都没有是合法状态。
+                const bool has_header_py = Readable(dir + "header.py");
+                const bool has_tail_py = Readable(dir + "tail.py");
+                if (has_header_py != has_tail_py)
+                    row->issues.push_back("Python 模板不完整（header.py/tail.py 必须成对）");
             }
 
             if (row->p.mode == "acm")
@@ -1094,6 +1138,52 @@ namespace ns_admin_model
                 *out = detail;
                 return false;
             }
+
+            // Python 模板只做语法检查，不执行测试代码（语义错误留给判题/回归暴露）。
+            if (np.mode != "acm" && !np.header_py.empty() && !np.tail_py.empty())
+            {
+                const std::string py_src = np.header_py + "\n" + np.tail_py;
+                char py_base[] = "/tmp/oj_new_py_XXXXXX";
+                int py_fd = mkstemp(py_base);
+                if (py_fd < 0)
+                {
+                    *out = "无法创建临时文件";
+                    return false;
+                }
+                close(py_fd);
+                std::string py = py_base;
+                std::string py_log = py + ".log";
+                if (!ns_util::FileUtil::WriteFile(py, py_src))
+                {
+                    unlink(py.c_str());
+                    *out = "无法写入临时文件";
+                    return false;
+                }
+                // 用 compile 只检查语法，不生成 .pyc，也不会执行模块顶层代码。
+                std::string py_cmd =
+                    "python3 -B -c 'import sys; compile(open(sys.argv[1], \"rb\").read(), sys.argv[1], \"exec\")' '" +
+                    py + "' > '" + py_log + "' 2>&1";
+                int py_rc = system(py_cmd.c_str());
+                std::string py_detail;
+                std::ifstream py_fin(py_log);
+                if (py_fin.is_open())
+                {
+                    std::stringstream ss;
+                    ss << py_fin.rdbuf();
+                    py_detail = ss.str();
+                }
+                py_fin.close();
+                unlink(py.c_str());
+                unlink(py_log.c_str());
+                if (py_rc != 0)
+                {
+                    const size_t kMaxShow = 4000;
+                    if (py_detail.size() > kMaxShow)
+                        py_detail = py_detail.substr(0, kMaxShow) + "\n...（编译输出过长，已截断）";
+                    *out = "Python 模板语法错误：\n" + py_detail;
+                    return false;
+                }
+            }
             return true;
         }
 
@@ -1117,6 +1207,13 @@ namespace ns_admin_model
                 return false;
             if (np.mode != "acm" && !write("tail.cpp", np.tail))
                 return false;
+            if (np.mode != "acm" && !np.header_py.empty() && !np.tail_py.empty())
+            {
+                if (!write("header.py", np.header_py))
+                    return false;
+                if (!write("tail.py", np.tail_py))
+                    return false;
+            }
 
             if (np.mode == "acm")
             {

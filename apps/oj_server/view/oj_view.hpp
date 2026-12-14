@@ -445,6 +445,8 @@ namespace ns_view
             root.SetValue("f_desc", HtmlEscape(get("desc", "")));
             root.SetValue("f_header", HtmlEscape(get("header", "#include <iostream>\nusing namespace std;\n\nclass Solution {\npublic:\n    // 在这里写你的代码\n};\n")));
             root.SetValue("f_tail", HtmlEscape(get("tail", "")));
+            root.SetValue("f_header_py", HtmlEscape(get("header_py", "")));
+            root.SetValue("f_tail_py", HtmlEscape(get("tail_py", "")));
             root.SetValue("f_cases", HtmlEscape(get("cases", "")));
             root.SetValue("f_tags", HtmlEscape(get("tags", "")));
 
@@ -1136,6 +1138,9 @@ namespace ns_view
             }
             root.SetValue("desc_html", q.desc_html);
             root.SetValue("pre_code", q.hander);
+            root.SetValue("pre_code_py", q.header_py);
+            if (q.supports_python)
+                root.AddSectionDictionary("supports_python");
             root.SetValue("cpu_limit", std::to_string(q.cpu_limit));
             root.SetValue("mem_limit", std::to_string(q.mem_limit));
             root.SetValue("mode_text", q.mode == "acm" ? "ACM 模式" : "函数式");

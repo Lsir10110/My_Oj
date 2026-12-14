@@ -83,7 +83,7 @@
 }
 ```
 
-`language` 可选，默认 `cpp`，当前支持 `cpp` 与 `python3`；Python 只支持 ACM 题（函数式题会返回 `CE`，status `-4`）。
+`language` 可选，默认 `cpp`，当前支持 `cpp` 与 `python3`；Python 支持 ACM 题与提供 `header.py`/`tail.py` 的函数式题，缺少模板的函数式题返回 `CE`（status `-4`）。
 
 同步模式（`OJ_ASYNC_JUDGE=0`）返回最终结果，另含 `verdict / reason / stdout / stderr / time / memory`：
 
@@ -100,7 +100,7 @@
 | 邮箱未验证 | 403 | `{"code":4004,"msg":"请先完成邮箱验证后再提交代码","data":null}` |
 | 代码超过 64 KB | 200 | `{"status":-4,"verdict":"CE","reason":"提交的代码过长（上限 64KB）",...}` |
 | 不支持的语言 | 200 | `{"status":-1,"verdict":"SE","reason":"不支持的语言：ruby",...}` |
-| Python 提交函数式题 | 200 | `{"status":-4,"verdict":"CE","reason":"Python 目前只支持 ACM 模式的题目",...}` |
+| 函数式题没有 Python 模板 | 200 | `{"status":-4,"verdict":"CE","reason":"本题暂不支持 Python 提交",...}` |
 | 题目不存在 | 200 | `{"status":-1,"verdict":"SE","reason":"题目 999 不存在",...}` |
 
 ### GET `/submission/{id}/status`
@@ -158,6 +158,7 @@
 | POST | `/admin/problems/{题号}/cases/{序号}/update` | 修改一组用例 |
 | POST | `/admin/problems/{题号}/cases/{序号}/delete` | 删除一组用例 |
 | POST | `/admin/problems/clean-orphans` | 归档"磁盘有、库里无"的孤儿目录 |
+
 | POST | `/admin/reload` | 重新加载题库（改完题目/模板后用） |
 | POST | `/admin/markdown-preview` | 题面 Markdown 预览：`{"text": "..."}` → `{"status":0,"html":"..."}` |
 | GET | `/admin/users?q=&status=&p=` | 用户列表（搜索、状态筛选、分页） |
@@ -183,6 +184,11 @@
 | POST | `/admin/problem_sets/{id}/items/{题号}/remove` | 移除条目 |
 | POST | `/admin/problem_sets/{id}/items/{题号}/move` | 上移/下移条目（`dir=-1`/`dir=1`） |
 | POST | `/admin/rejudge/problem/{题号}` | M3-1 按题批量重判（单次上限 500 条；pending+judging>200 时拒绝） |
+
+题目新增/编辑表单支持可选的 `header_py` / `tail_py` 字段（函数式题）：两者必须同时提供，单份 ≤64KB，
+内容原样写入/读取题目目录的 `header.py` / `tail.py`；ACM 题忽略并清空这两个字段。旧调用方提交表单时
+不带这两个字段则保留磁盘上已有模板；显式提交空值才会清空。题目页的语言下拉根据磁盘模板派生
+（函数式题两文件成对即支持 Python，ACM 题恒支持），不新增数据库列。
 
 重判接口是 JSON 接口，与表单类管理接口不同：成功 `{"status":0,"count":N,"detail":"原结论 AC×3"}`；
 被拒绝（同步模式、队列积压、状态已在队列中）返回 HTTP 400 + `{"status":400,"reason":"..."}`；
@@ -294,7 +300,7 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 }
 ```
 
-`status=-2` 表示判题机繁忙（并发已达上限），调度层会把该次提交记为 `SE`。`language` 默认 `cpp`；传 `python3` 时用 Python 解释器运行（仅 ACM 题）。Python 的 `MemoryError` 归一为 `MLE`（status `134`），未捕获异常按 `RE`（退出码 1）处理。
+`status=-2` 表示判题机繁忙（并发已达上限），调度层会把该次提交记为 `SE`。`language` 默认 `cpp`；传 `python3` 时用 Python 解释器运行（ACM 与函数式题）。函数式题由调度层把 `header.py + 用户代码 + tail.py` 组合成完整脚本，`tail.py` 以退出码 0/1/2 表示 AC/WA/RE；`MemoryError` 归一为 `MLE`（status `134`），顶层未捕获异常（stderr 含 Traceback 的退出码 1）归一为 `RE`（status `2`）。
 
 ## 业务错误码
 

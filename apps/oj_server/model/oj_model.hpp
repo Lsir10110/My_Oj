@@ -26,6 +26,11 @@ namespace ns_model
         std::string desc_html;
         std::string hander;
         std::string tail;
+        // Python 函数式模板：header.py 是编辑器初始内容，tail.py 是测试用例；
+        // ACM 题不走这两个文件，前端使用通用 Python 模板。
+        std::string header_py;
+        std::string tail_py;
+        bool supports_python = false;
         // 判题模式：func（函数式，默认，尾部拼 tail.cpp 里的测试）/ acm（程序式，读 stdin、比标准输出）
         std::string mode;
         // 标签，逗号分隔（存库是同样的规范形式），空串表示没有标签
@@ -77,6 +82,26 @@ namespace ns_model
                 // 只有函数式判题才拼 tail；ACM 题没有 tail.cpp 是正常的，不该刷警告
                 if (q.mode != "acm" && !FileUtil::ReadFile(path + "tail.cpp", &(q.tail), true))
                     LOG(WARNING) << "模板 tail 缺失: " << path << "tail.cpp\n";
+                if (q.mode == "acm")
+                {
+                    // ACM 的 Python 走 stdin/stdout，前端用通用 PY_INIT，不依赖 header.py
+                    q.supports_python = true;
+                }
+                else
+                {
+                    // Python 函数式：header.py 与 tail.py 必须成对存在；
+                    // 只有半套时视为不支持，避免前端展示 Python 后判题拼出空 tail。
+                    bool has_header_py = FileUtil::ReadFile(path + "header.py", &(q.header_py), true);
+                    bool has_tail_py = FileUtil::ReadFile(path + "tail.py", &(q.tail_py), true);
+                    q.supports_python = has_header_py && has_tail_py;
+                    if (has_header_py != has_tail_py)
+                        LOG(WARNING) << "题目 " << q.number << " 的 Python 模板不完整（header.py/tail.py 必须成对）\n";
+                    if (!q.supports_python)
+                    {
+                        q.header_py.clear();
+                        q.tail_py.clear();
+                    }
+                }
                 fresh.insert({q.number, q});
             }
             {
