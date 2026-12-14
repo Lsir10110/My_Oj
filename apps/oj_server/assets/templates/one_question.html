@@ -187,12 +187,15 @@
         if (fallback) fallback.value = v;
     }
 
-    // ==================== 草稿自动保存（M4-4a） ====================
+    // ==================== 草稿自动保存（M4-4a / A1） ====================
     // 服务端草稿是权威数据；localStorage 只是同浏览器的未同步兜底。
+    // 草稿按语言隔离：每道题每种语言一份，localStorage key 也带语言后缀。
     // 恢复决策完成前 draft.ready=false，自动保存不启动，避免用初始代码覆盖草稿。
     var DRAFT_KEY_PREFIX = 'oj_draft_v1:';
+    var LANG_KEY_PREFIX = 'oj_lang_v1:';
     var draft = {
-        num: '', uid: null, logged: false, ready: false, lastSaved: '',
+        num: '', uid: null, logged: false, ready: false, listening: false,
+        language: 'cpp', lastSaved: '', loadSeq: 0,
         saveTimer: null, localTimer: null, saving: false
     };
 
@@ -203,25 +206,49 @@
         el.className = 'draft-state' + (cls ? ' ' + cls : '');
     }
     function draftHint(text) { $('#draft_hint').text(text); }
-    function draftLocalKey() { return DRAFT_KEY_PREFIX + draft.uid + ':' + draft.num; }
+    function normalizeLang(v) { return v === 'python3' ? 'python3' : 'cpp'; }
+    function seedFor(lang) { return lang === 'python3' ? PY_INIT : INIT_CODE; }
+    function modeFor(lang) { return lang === 'python3' ? 'ace/mode/python' : 'ace/mode/c_cpp'; }
+    function currentLang() {
+        var sel = document.getElementById('language');
+        return normalizeLang(sel ? sel.value : draft.language);
+    }
+    function draftLocalKey(lang) {
+        return DRAFT_KEY_PREFIX + draft.uid + ':' + draft.num + ':' + (lang || draft.language);
+    }
+    // A1 之前的旧 key 没有语言后缀，只可能是 C++，读/清时作为 cpp 的兜底。
+    function legacyDraftKey() { return DRAFT_KEY_PREFIX + draft.uid + ':' + draft.num; }
+    function langMemoryKey() { return LANG_KEY_PREFIX + draft.uid + ':' + draft.num; }
+    function readLangMemory() {
+        try { return localStorage.getItem(langMemoryKey()) || ''; } catch (e) { return ''; }
+    }
+    function writeLangMemory(lang) {
+        if (!draft.uid) return;
+        try { localStorage.setItem(langMemoryKey(), lang); } catch (e) {}
+    }
 
-    function readLocalDraft() {
+    function readLocalDraft(lang) {
         try {
-            var raw = localStorage.getItem(draftLocalKey());
+            var raw = localStorage.getItem(draftLocalKey(lang));
+            if (!raw && lang === 'cpp') raw = localStorage.getItem(legacyDraftKey());
             if (!raw) return null;
             var o = JSON.parse(raw);
             if (!o || typeof o.code !== 'string' || typeof o.ts !== 'number') return null;
             return o;
         } catch (e) { return null; }
     }
-    function writeLocalDraft() {
+    function writeLocalDraftFor(lang, code) {
         if (!draft.logged || !draft.uid) return;
         try {
-            localStorage.setItem(draftLocalKey(), JSON.stringify({ code: getCode(), ts: Date.now() }));
+            localStorage.setItem(draftLocalKey(lang), JSON.stringify({ code: code, ts: Date.now() }));
         } catch (e) { /* 隐私模式/配额满：本地兜底失败不影响服务端保存 */ }
     }
-    function clearLocalDraft() {
-        try { localStorage.removeItem(draftLocalKey()); } catch (e) {}
+    function writeLocalDraft() { writeLocalDraftFor(draft.language, getCode()); }
+    function clearLocalDraft(lang) {
+        try {
+            localStorage.removeItem(draftLocalKey(lang));
+            if (lang === 'cpp') localStorage.removeItem(legacyDraftKey());
+        } catch (e) {}
     }
     function scheduleLocalDraft() {
         clearTimeout(draft.localTimer);
@@ -233,28 +260,34 @@
     }
     function flushServerDraft() {
         clearTimeout(draft.saveTimer);
-        if (!draft.ready || !draft.logged || draft.saving) return;
+        if (!draft.ready || !draft.logged || draft.saving || !draft.language) return;
+        var lang = draft.language;
         var code = getCode();
         if (code === draft.lastSaved) return;
         draft.saving = true;
         draftStatus('保存中…', 'saving');
         $.ajax({
             method: 'POST',
-            url: '/api/draft/' + draft.num,
+            url: '/api/draft/' + draft.num + '?language=' + encodeURIComponent(lang),
             dataType: 'json',
             contentType: 'application/json;charset=utf-8',
             data: JSON.stringify({ code: code }),
             success: function (res) {
                 draft.saving = false;
+                // 请求期间可能已经切到另一种语言，旧语言的响应只写回旧 key。
+                writeLocalDraftFor(lang, code);
                 if (res && res.code === 0) {
-                    draft.lastSaved = code;
-                    var at = (res.data && res.data.saved_at) ? res.data.saved_at : '';
-                    draftStatus('已保存' + (at ? ' ' + at.slice(11, 19) : ''), 'ok');
-                    writeLocalDraft();
-                    if (getCode() !== code) scheduleServerSave(500);
+                    if (draft.language === lang) {
+                        draft.lastSaved = code;
+                        var at = (res.data && res.data.saved_at) ? res.data.saved_at : '';
+                        draftStatus('已保存' + (at ? ' ' + at.slice(11, 19) : ''), 'ok');
+                        if (getCode() !== code) scheduleServerSave(500);
+                    }
                 } else {
-                    draftStatus('保存失败，稍后重试', 'error');
-                    scheduleServerSave(3000);
+                    if (draft.language === lang) {
+                        draftStatus('保存失败，稍后重试', 'error');
+                        scheduleServerSave(3000);
+                    }
                 }
             },
             error: function (xhr) {
@@ -266,6 +299,7 @@
                     draftStatus('');
                     return;
                 }
+                if (draft.language !== lang) return;
                 if (xhr.status === 429) {
                     draftStatus('保存太频繁，稍后自动重试', 'saving');
                     scheduleServerSave(1500);
@@ -277,15 +311,21 @@
         });
     }
     function flushDraftOnHide() {
-        writeLocalDraft();
+        if (!draft.ready) return;
+        var lang = draft.language;
         var code = getCode();
-        if (!draft.logged || !draft.ready || code === draft.lastSaved) return;
-        var url = '/api/draft/' + draft.num;
+        if (code === draft.lastSaved) return;
+        writeLocalDraftFor(lang, code);
+        if (!draft.logged) return;
+        var url = '/api/draft/' + draft.num + '?language=' + encodeURIComponent(lang);
         var body = JSON.stringify({ code: code });
         try {
             if (navigator.sendBeacon) {
                 var blob = new Blob([body], { type: 'application/json' });
-                if (navigator.sendBeacon(url, blob)) { draft.lastSaved = code; return; }
+                if (navigator.sendBeacon(url, blob)) {
+                    if (draft.language === lang) draft.lastSaved = code;
+                    return;
+                }
             }
         } catch (e) { /* 降级 fetch keepalive */ }
         try {
@@ -293,28 +333,34 @@
                 method: 'POST', keepalive: true, credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json;charset=utf-8' }, body: body
             });
-            draft.lastSaved = code;
+            if (draft.language === lang) draft.lastSaved = code;
         } catch (e) {}
     }
-    function deleteServerDraft() {
-        $.ajax({ method: 'DELETE', url: '/api/draft/' + draft.num });
+    function deleteServerDraft(lang) {
+        return $.ajax({
+            method: 'DELETE',
+            url: '/api/draft/' + draft.num + '?language=' + encodeURIComponent(lang || draft.language)
+        });
     }
-    function clearDraftAfterSubmit() {
-        clearLocalDraft();
-        if (draft.logged) deleteServerDraft();
-        draft.lastSaved = '';
+    function clearDraftAfterSubmit(lang) {
+        clearLocalDraft(lang);
+        if (draft.logged) deleteServerDraft(lang);
+        // 用刚刚提交的代码作为基线：否则切换语言时 flush 会把已提交内容重新写回草稿。
+        if (draft.language === lang) draft.lastSaved = getCode();
     }
     function applyDraft(code, msg) {
         setCode(code || '');
         draft.lastSaved = getCode();
         draftStatus(msg || '已恢复草稿', 'ok');
     }
-    function showDraftChoice(local, server) {
+    // 本地和服务端都有且本地更新时让用户选；lang 固定为发起加载时的语言，切换后旧弹窗失效。
+    function showDraftChoice(local, server, lang) {
         var box = document.getElementById('draft_choice');
         if (!box) return;
         box.hidden = false;
         document.getElementById('draft_use_local').onclick = function () {
             box.hidden = true;
+            if (draft.language !== lang) return;
             setCode(local.code);
             draft.lastSaved = (server && server.exists) ? server.code : '';
             draft.ready = true;
@@ -323,12 +369,15 @@
         };
         document.getElementById('draft_use_server').onclick = function () {
             box.hidden = true;
+            if (draft.language !== lang) return;
             applyDraft(server.code, '已恢复服务端草稿');
             draft.ready = true;
         };
     }
     function markDraftReady() {
         draft.ready = true;
+        if (draft.listening) return;
+        draft.listening = true;
         if (editor) {
             editor.session.on('change', onCodeChange);
         } else if (fallback) {
@@ -337,12 +386,17 @@
     }
     function onCodeChange() {
         if (!draft.ready || !draft.logged) return;
+        // 纯切换语言时 setCode(模板) 也可能触发 change；与 lastSaved 相同则不算编辑。
+        if (getCode() === draft.lastSaved) return;
         scheduleLocalDraft();
-        if (getCode() !== draft.lastSaved) scheduleServerSave();
+        scheduleServerSave();
     }
     function setupDraft() {
         draft.num = $('#number').text().replace(/[^0-9]/g, '') || '';
         if (!draft.num) return;
+        draft.language = normalizeLang(currentLang());
+        if (draft.language === 'python3') setCode(PY_INIT);
+        setLanguageUI(draft.language);
         draftStatus('登录后自动保存草稿');
         $.get('/me').done(function (me) {
             if (!me || me.code !== 0 || !me.data) {
@@ -352,6 +406,14 @@
             }
             draft.logged = true;
             draft.uid = me.data.id;
+            // 语言记忆的 key 带 uid，必须登录后才知道；只编辑器仍是模板时才自动切换，避免覆盖刚输入的内容。
+            var remembered = normalizeLang(readLangMemory());
+            if (readLangMemory() && remembered !== draft.language) {
+                if (getCode() === seedFor(draft.language)) setCode(seedFor(remembered));
+                draft.language = remembered;
+                setLanguageUI(remembered);
+            }
+            writeLangMemory(draft.language);
             loadServerDraft();
         }).fail(function () {
             draftHint('登录后自动保存草稿（当前内容不会上传）');
@@ -359,9 +421,20 @@
         });
     }
     function loadServerDraft() {
-        var local = readLocalDraft();
-        $.ajax({ method: 'GET', url: '/api/draft/' + draft.num, dataType: 'json' })
+        if (!draft.logged) return;
+        var lang = draft.language;
+        var seq = ++draft.loadSeq;
+        var local = readLocalDraft(lang);
+        var box = document.getElementById('draft_choice');
+        if (box) box.hidden = true;
+        $.ajax({
+            method: 'GET',
+            url: '/api/draft/' + draft.num + '?language=' + encodeURIComponent(lang),
+            dataType: 'json'
+        })
             .done(function (res) {
+                // 加载期间又切了语言：旧响应直接丢弃，避免把 C++ 内容写进 Python。
+                if (seq !== draft.loadSeq || draft.language !== lang) return;
                 if (!res || res.code !== 0) {
                     draftStatus('草稿加载失败，本次修改不会自动保存', 'error');
                     return;
@@ -371,7 +444,7 @@
                     var serverTs = 0;
                     try { serverTs = Date.parse(server.updated_at || '') || 0; } catch (e) {}
                     if (local && local.code !== server.code && local.ts > serverTs + 2000) {
-                        showDraftChoice(local, server);
+                        showDraftChoice(local, server, lang);
                         draftHint('检测到本地有较新的未同步编辑，请选择恢复哪一份。');
                         return;
                     }
@@ -379,18 +452,22 @@
                         '已恢复 ' + (server.updated_at ? server.updated_at.slice(11, 19) : '上次') + ' 保存的草稿');
                     draftHint('自动保存已开启：停止输入约 1 秒后保存；提交成功后草稿会清除。');
                     markDraftReady();
-                } else if (local && local.code && local.code !== INIT_CODE &&
+                } else if (local && local.code && local.code !== seedFor(lang) &&
                            local.ts > Date.now() - 7 * 24 * 3600 * 1000) {
                     applyDraft(local.code, '已恢复本地未同步的草稿');
                     draftHint('自动保存已开启：本地内容将同步到服务端。');
                     markDraftReady();
                     scheduleServerSave(300);
                 } else {
+                    // 该语言没有任何草稿：显示该语言模板，但纯切换不触发保存。
+                    setCode(seedFor(lang));
+                    draft.lastSaved = getCode();
                     draftHint('自动保存已开启：停止输入约 1 秒后保存；提交成功后草稿会清除。');
                     markDraftReady();
                 }
             })
             .fail(function (xhr) {
+                if (seq !== draft.loadSeq || draft.language !== lang) return;
                 if (xhr.status === 401) {
                     draft.logged = false;
                     draftHint('登录已失效：草稿自动保存已暂停，请重新登录');
@@ -404,11 +481,12 @@
     function resetCode() {
         clearTimeout(draft.saveTimer);
         clearTimeout(draft.localTimer);
-        var changed = getCode() !== INIT_CODE || (draft.logged && draft.ready && draft.lastSaved !== INIT_CODE);
-        if (changed && !window.confirm('恢复初始代码会清除本题已保存的草稿，确定继续？')) return;
-        setCode(INIT_CODE);
-        clearLocalDraft();
-        if (draft.logged) deleteServerDraft();
+        var seed = seedFor(draft.language);
+        var changed = getCode() !== seed || (draft.logged && draft.ready && draft.lastSaved !== seed);
+        if (changed && !window.confirm('恢复初始代码会清除当前语言已保存的草稿，确定继续？')) return;
+        setCode(seed);
+        clearLocalDraft(draft.language);
+        if (draft.logged) deleteServerDraft(draft.language);
         draft.lastSaved = getCode();
         draftStatus('已恢复初始代码', 'ok');
         if (editor) editor.focus(); else if (fallback) fallback.focus();
@@ -424,6 +502,7 @@
     function submit() {
         var code = getCode();
         var number = $('#number').text().replace(/[^0-9]/g, '');
+        var lang = normalizeLang($('#language').val());
         var result_div = $('#result');
         result_div.empty().append($('<p>', { text: '正在提交…' }));
         $('#submit_btn').prop('disabled', true);
@@ -433,10 +512,10 @@
             url: '/judge/' + number,
             dataType: 'json',
             contentType: 'application/json;charset=utf-8',
-            data: JSON.stringify({ 'code': code, 'input': '', 'language': $('#language').val() }),
+            data: JSON.stringify({ 'code': code, 'input': '', 'language': lang }),
             success: function (data) {
-                // 提交已受理：草稿与本地缓冲都清除（无论最终 AC/WA）
-                clearDraftAfterSubmit();
+                // 提交已受理：只清除刚提交语言的草稿（无论最终 AC/WA）
+                clearDraftAfterSubmit(lang);
                 // S11c：异步判题时后端只回 PENDING + submission_id，结果要自己轮询
                 if (data.verdict === 'PENDING' && data.submission_id) {
                     showPending(data.submission_id);
@@ -516,24 +595,45 @@
         }
     }
 
+    function setLanguageUI(lang) {
+        var sel = document.getElementById('language');
+        if (sel && sel.value !== lang) sel.value = lang;
+        if (editor) editor.session.setMode(modeFor(lang));
+    }
+    // 切语言只换当前语言的内容：先落盘旧语言，再加载新语言，不弹确认、不保存模板。
+    function setLanguage(next) {
+        next = normalizeLang(next);
+        if (draft.language === next) {
+            setLanguageUI(next);
+            return;
+        }
+        flushDraftOnHide();
+        // 旧语言的延迟本地保存不能在切换后落到新语言 key 上。
+        clearTimeout(draft.localTimer);
+        clearTimeout(draft.saveTimer);
+        draft.language = next;
+        writeLangMemory(next);
+        setLanguageUI(next);
+        draft.ready = false;
+        draft.lastSaved = '';
+        if (!draft.num) return;
+        if (!draft.logged) {
+            var local = readLocalDraft(next);
+            setCode(local ? local.code : seedFor(next));
+            draft.lastSaved = getCode();
+            draft.ready = true;
+            draftHint('登录后自动保存草稿（当前内容不会上传）');
+            draftStatus('未登录：草稿不会保存');
+            return;
+        }
+        draftStatus('正在加载草稿…', 'saving');
+        loadServerDraft();
+    }
     function setupLanguage() {
         var sel = document.getElementById('language');
         if (!sel) return;
-        function applyMode() {
-            if (!editor) return;
-            editor.session.setMode(sel.value === 'python3' ? 'ace/mode/python' : 'ace/mode/c_cpp');
-        }
-        sel.addEventListener('change', function () {
-            var code = getCode();
-            // 只有"还是模板/空"时才替换，避免覆盖用户已经写的内容。
-            if (sel.value === 'python3' && (code === '' || code === INIT_CODE))
-                setCode(PY_INIT);
-            else if (sel.value === 'cpp' && (code === '' || code === PY_INIT))
-                setCode(INIT_CODE);
-            applyMode();
-            if (draft.logged && draft.ready) scheduleServerSave(300);
-        });
-        applyMode();
+        setLanguageUI(draft.language);
+        sel.addEventListener('change', function () { setLanguage(sel.value); });
     }
 
     // 事件绑定放在最后：脚本本身先跑起来，按钮不依赖内联 onclick，也不会被某个函数未定义拖死

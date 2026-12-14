@@ -205,11 +205,12 @@ apps/oj_server/questions/
 `last_active_time` 与采纳状态。F3 增加帖子/回复点赞（`forum_like` 唯一键 + 事务内维护计数，允许自赞）
 与楼主采纳（仅讨论帖、回复需属于该帖），以及 `/forum/mine` 的个人主题/回复列表。F4 增加标题/正文搜索（`LIKE` 通配符转义）、主题/回复举报（唯一键防重复、每日限额）与管理端治理：隐藏/恢复通过 `status` 软删除控制游客可见性，置顶/精华落在 `forum_post` 标志位，回复隐藏/恢复在事务中同步 `reply_count` 并清理被隐藏的采纳答案；所有治理动作写 `admin_log`。
 
-M4-4a 草稿自动保存：`user_draft_model.hpp` 以 `(user_id, question_number)` 存取单份草稿，构造时注册
-DB 连接看护；`draft_control.hpp` 负责 JWT 鉴权、题号/64KB/200 份配额/同题 1 秒限频与 JSON 响应；
-`routes/draft_routes.hpp` 提供 `GET/POST/DELETE /api/draft/{题号}`，只从 HttpOnly Cookie 取 `user_id`，
-不接受客户端传用户；作答页 `one_question.html` 在恢复决策完成前暂停自动保存，输入 1.2s 防抖保存、
-本地 `localStorage` 400ms 缓冲，失焦/隐藏/离开用 `sendBeacon` 兜底，提交成功与"恢复初始代码"删除草稿。
+M4-4a / A1 草稿自动保存：`user_draft_model.hpp` 以 `(user_id, question_number, language)` 存取单份草稿，
+构造时注册 DB 连接看护；`draft_control.hpp` 负责 JWT 鉴权、语言白名单（缺省 cpp）、题号/64KB/600 份配额/
+同题同语言 1 秒限频与 JSON 响应；`routes/draft_routes.hpp` 提供 `GET/POST/DELETE /api/draft/{题号}?language=`，
+只从 HttpOnly Cookie 取 `user_id`，不接受客户端传用户；作答页 `one_question.html` 在恢复决策完成前暂停自动保存，
+输入 1.2s 防抖保存、本地 `localStorage` 400ms 缓冲，key 带语言后缀；切换语言先落盘旧语言再加载新语言，
+失焦/隐藏/离开用 `sendBeacon` 兜底，提交成功与"恢复初始代码"只清除当前语言草稿。
 
 M4-4b 题目三态：`problem_status_model.hpp` 集中口径（通过 = 有 AC；未通过 = 无 AC 但已有任意提交，含 pending/judging/CE；尝试中 = 从未提交但存在草稿；两者都没有则不展示"未开始"），由 `oj_control`/`problem_set_control` 注入题库、题目页、题单与首页 JSON；视图层只渲染 `st-pass/st-trying/st-failed` 胶囊，不重复判断业务条件。
 

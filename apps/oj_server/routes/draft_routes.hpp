@@ -1,7 +1,7 @@
 #pragma once
-// 草稿接口（M4-4a）：GET/POST/DELETE /api/draft/{题号}。
+// 草稿接口（M4-4a / A1）：GET/POST/DELETE /api/draft/{题号}?language=cpp。
 //
-// 身份只认 HttpOnly Cookie 里的 JWT；请求体只携带代码正文。
+// 身份只认 HttpOnly Cookie 里的 JWT；语言走 query，请求体只携带代码正文。
 // 路由层只做 HTTP 包装（方法、题号捕获、超大请求体拒绝），
 // 鉴权/校验/限频/落库全部在 DraftControl，便于回归脚本直接打接口。
 #include "../../../libs/vendor/httplib.h"
@@ -24,7 +24,8 @@ namespace ns_routes
         svr.Get(R"(/api/draft/(\d+))", [&ctrl, &send](const Request &req, Response &res) {
             std::string json;
             int code = 200;
-            ctrl.GetDraft(req.get_header_value("Cookie"), req.matches[1].str(), &json, &code);
+            ctrl.GetDraft(req.get_header_value("Cookie"), req.matches[1].str(),
+                          req.get_param_value("language"), &json, &code);
             send(res, code, json);
         });
 
@@ -39,14 +40,15 @@ namespace ns_routes
             std::string json;
             int code = 200;
             ctrl.SaveDraft(req.get_header_value("Cookie"), req.matches[1].str(),
-                           req.body, &json, &code);
+                           req.get_param_value("language"), req.body, &json, &code);
             send(res, code, json);
         });
 
         svr.Delete(R"(/api/draft/(\d+))", [&ctrl, &send](const Request &req, Response &res) {
             std::string json;
             int code = 200;
-            ctrl.DeleteDraft(req.get_header_value("Cookie"), req.matches[1].str(), &json, &code);
+            ctrl.DeleteDraft(req.get_header_value("Cookie"), req.matches[1].str(),
+                             req.get_param_value("language"), &json, &code);
             send(res, code, json);
         });
     }

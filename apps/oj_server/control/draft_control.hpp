@@ -1,9 +1,10 @@
 #pragma once
-// 草稿控制层（M4-4a）：鉴权、参数校验、大小/配额/限频，再落到 UserDraftModel。
+// 草稿控制层（M4-4a / A1）：鉴权、参数校验、大小/配额/限频，再落到 UserDraftModel。
 //
 // 约定：
 //   * 身份只从 HttpOnly Cookie 的 JWT 取，接口层不接收 user_id，避免越权读写他人草稿；
-//   * 未登录 401；封禁 403；题号非法/代码过大 400；保存过频 429；
+//   * 语言只从 query 的 language 取，缺省 cpp；白名单 cpp/python3；
+//   * 未登录 401；封禁 403；题号/语言非法、代码过大 400；保存过频 429；
 //   * 响应统一 {"code":0,"msg":"ok","data":{...}}，code!=0 表示业务失败；
 //   * 草稿正文不写日志，只记录"保存失败"等不含正文的错误。
 #include <string>
@@ -26,14 +27,14 @@ namespace ns_draft_control
     {
     public:
         static const int kMaxDraftBytes = 64 * 1024;   // 单份草稿上限
-        static const int kMaxDraftsPerUser = 200;      // 单用户草稿份数上限
-        static const int kSaveIntervalSec = 1;         // 同一用户+题的保存间隔
+        static const int kMaxDraftsPerUser = 600;      // 单用户草稿份数上限（语言 × 题目）
+        static const int kSaveIntervalSec = 1;         // 同一用户+题+语言的保存间隔
 
         explicit DraftControl(ns_user_control::UserControl *user_ctrl) : user_ctrl_(user_ctrl) {}
 
-        // GET /api/draft/{number}
+        // GET /api/draft/{number}?language=cpp
         void GetDraft(const std::string &cookie, const std::string &number_str,
-                      std::string *json, int *http_code)
+                      const std::string &raw_language, std::string *json, int *http_code)
         {
             ns_user_model::User u;
             if (!LoadUser(cookie, &u, http_code, json))
@@ -46,8 +47,16 @@ namespace ns_draft_control
                     1001, "题号格式不正确", Json::Value());
                 return;
             }
+            std::string language;
+            if (!NormalizeLanguage(raw_language, &language))
+            {
+                *http_code = 400;
+                *json = ns_user_control::UserControl::MakeResp(
+                    1006, "不支持的草稿语言", Json::Value());
+                return;
+            }
             Draft d;
-            if (!model_.Get(u.id, number, &d))
+            if (!model_.Get(u.id, number, language, &d))
             {
                 *http_code = 500;
                 *json = ns_user_control::UserControl::MakeResp(
@@ -57,6 +66,7 @@ namespace ns_draft_control
             Json::Value data;
             data["exists"] = d.exists;
             data["number"] = number;
+            data["language"] = language;
             if (d.exists)
             {
                 data["code"] = d.code;
@@ -68,7 +78,8 @@ namespace ns_draft_control
 
         // POST /api/draft/{number}，请求体 {"code":"..."}
         void SaveDraft(const std::string &cookie, const std::string &number_str,
-                       const std::string &body, std::string *json, int *http_code)
+                       const std::string &raw_language, const std::string &body,
+                       std::string *json, int *http_code)
         {
             ns_user_model::User u;
             if (!LoadUser(cookie, &u, http_code, json))
@@ -79,6 +90,14 @@ namespace ns_draft_control
                 *http_code = 400;
                 *json = ns_user_control::UserControl::MakeResp(
                     1001, "题号格式不正确", Json::Value());
+                return;
+            }
+            std::string language;
+            if (!NormalizeLanguage(raw_language, &language))
+            {
+                *http_code = 400;
+                *json = ns_user_control::UserControl::MakeResp(
+                    1006, "不支持的草稿语言", Json::Value());
                 return;
             }
             // 先卡请求体，避免超大 JSON 进入解析器；正常草稿 ≤64KB，留一点 JSON 包装余量。
@@ -121,43 +140,42 @@ namespace ns_draft_control
                     1004, "题目不存在", Json::Value());
                 return;
             }
-            if (!CheckRate(u.id, number))
+            if (!CheckRate(u.id, number, language))
             {
                 *http_code = 429;
                 *json = ns_user_control::UserControl::MakeResp(
                     4290, "保存太频繁了，请稍后再试", Json::Value());
                 return;
             }
-            // 配额：已存在的草稿覆盖不受份数限制；新题草稿受上限约束。
-            int count = 0;
-            if (!model_.CountByUser(u.id, &count))
+            // 配额：已存在的草稿（同题同语言）覆盖不受份数限制；新草稿受上限约束。
+            Draft old;
+            if (!model_.Get(u.id, number, language, &old))
             {
                 *http_code = 500;
                 *json = ns_user_control::UserControl::MakeResp(
-                    5000, "统计草稿数量失败，请稍后重试", Json::Value());
+                    5000, "读取草稿失败，请稍后重试", Json::Value());
                 return;
             }
-            if (count >= kMaxDraftsPerUser)
+            if (!old.exists)
             {
-                Draft old;
-                bool existed = model_.Get(u.id, number, &old) && old.exists;
-                if (!model_.Get(u.id, number, &old) && !existed)
+                int count = 0;
+                if (!model_.CountByUser(u.id, &count))
                 {
                     *http_code = 500;
                     *json = ns_user_control::UserControl::MakeResp(
-                        5000, "读取草稿失败，请稍后重试", Json::Value());
+                        5000, "统计草稿数量失败，请稍后重试", Json::Value());
                     return;
                 }
-                if (!old.exists)
+                if (count >= kMaxDraftsPerUser)
                 {
                     *http_code = 400;
                     *json = ns_user_control::UserControl::MakeResp(
-                        1005, "草稿数量已达上限（200 份），请先清理旧草稿", Json::Value());
+                        1005, "草稿数量已达上限（600 份），请先清理旧草稿", Json::Value());
                     return;
                 }
             }
             std::string updated_at;
-            if (!model_.Save(u.id, number, code, &updated_at))
+            if (!model_.Save(u.id, number, language, code, &updated_at))
             {
                 *http_code = 500;
                 *json = ns_user_control::UserControl::MakeResp(
@@ -166,15 +184,16 @@ namespace ns_draft_control
             }
             Json::Value data;
             data["number"] = number;
+            data["language"] = language;
             data["saved_at"] = updated_at;
             data["bytes"] = static_cast<Json::UInt64>(code.size());
             *http_code = 200;
             *json = ns_user_control::UserControl::MakeResp(0, "ok", data);
         }
 
-        // DELETE /api/draft/{number}
+        // DELETE /api/draft/{number}?language=cpp
         void DeleteDraft(const std::string &cookie, const std::string &number_str,
-                         std::string *json, int *http_code)
+                         const std::string &raw_language, std::string *json, int *http_code)
         {
             ns_user_model::User u;
             if (!LoadUser(cookie, &u, http_code, json))
@@ -187,15 +206,27 @@ namespace ns_draft_control
                     1001, "题号格式不正确", Json::Value());
                 return;
             }
-            if (!model_.Delete(u.id, number))
+            std::string language;
+            if (!NormalizeLanguage(raw_language, &language))
+            {
+                *http_code = 400;
+                *json = ns_user_control::UserControl::MakeResp(
+                    1006, "不支持的草稿语言", Json::Value());
+                return;
+            }
+            if (!model_.Delete(u.id, number, language))
             {
                 *http_code = 500;
                 *json = ns_user_control::UserControl::MakeResp(
                     5000, "删除草稿失败，请稍后重试", Json::Value());
                 return;
             }
+            Json::Value data;
+            data["number"] = number;
+            data["language"] = language;
+            data["deleted"] = true;
             *http_code = 200;
-            *json = ns_user_control::UserControl::MakeResp(0, "ok", Json::Value());
+            *json = ns_user_control::UserControl::MakeResp(0, "ok", data);
         }
 
     private:
@@ -246,10 +277,27 @@ namespace ns_draft_control
             return true;
         }
 
-        bool CheckRate(uint64_t user_id, int number)
+        // 空参数按旧客户端默认 cpp；只接受前端语言下拉里的值。
+        bool NormalizeLanguage(const std::string &raw, std::string *language)
+        {
+            if (raw.empty())
+            {
+                *language = "cpp";
+                return true;
+            }
+            if (raw == "cpp" || raw == "python3")
+            {
+                *language = raw;
+                return true;
+            }
+            return false;
+        }
+
+        bool CheckRate(uint64_t user_id, int number, const std::string &language)
         {
             std::lock_guard<std::mutex> lock(rate_mtx_);
-            const std::string key = std::to_string(user_id) + ":" + std::to_string(number);
+            const std::string key = std::to_string(user_id) + ":" +
+                                    std::to_string(number) + ":" + language;
             const std::time_t now = std::time(nullptr);
             auto it = last_save_.find(key);
             if (it != last_save_.end() && now - it->second < kSaveIntervalSec)
