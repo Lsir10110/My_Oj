@@ -149,6 +149,53 @@ int main()
     else
         bad("刚开始判的记录被误重置了：state=" + still.state);
 
+    // 8) 旧 judge_attempt 的回填必须被拒绝，不能覆盖后来认领的结果（F3）
+    Submission race;
+    race.user_id = 0;
+    race.question_number = "TESTQ";
+    race.state = "pending";
+    long long id4 = model.Insert(race);
+    Submission c4;
+    bool got4 = false;
+    for (int i = 0; i < 50 && !got4; i++)
+        if (model.ClaimPending(&c4) && c4.id == static_cast<uint64_t>(id4))
+            got4 = true;
+    std::string why4;
+    bool requeued = got4 && model.Requeue(id4, 1, &why4);
+    Submission c5;
+    bool got5 = false;
+    if (requeued)
+        for (int i = 0; i < 50 && !got5; i++)
+            if (model.ClaimPending(&c5) && c5.id == static_cast<uint64_t>(id4))
+                got5 = true;
+    int attempt_now = c5.judge_attempt;
+    if (requeued && got5 && attempt_now == 2)
+        ok("Requeue 后重新认领，judge_attempt 变为 2");
+    else
+        bad("Requeue 后重新认领失败：requeued=" + std::to_string(requeued) +
+            " attempt=" + std::to_string(attempt_now));
+
+    bool stale_rejected = !model.Finish(id4, "WA", 1, "stale-result", "", "", 0, 0, false, 1);
+    Submission during;
+    if (stale_rejected && model.GetById(id4, &during) && during.state == "judging" &&
+        during.verdict != "WA" && during.judge_attempt == 2)
+        ok("旧 judge_attempt=1 的回填被拒绝，不会覆盖新认领");
+    else
+        bad("旧 judge_attempt 回填没有被拒绝：state=" + during.state +
+            " verdict=" + during.verdict + " attempt=" + std::to_string(during.judge_attempt));
+
+    if (model.Finish(id4, "AC", 0, "fresh-result", "ok\n", "", 1, 2, false, 2))
+    {
+        Submission done4;
+        if (model.GetById(id4, &done4) && done4.state == "done" && done4.verdict == "AC" &&
+            done4.judge_attempt == 2)
+            ok("新 judge_attempt=2 的回填成功，最终结论正确");
+        else
+            bad("新回填结果不对：state=" + done4.state + " verdict=" + done4.verdict);
+    }
+    else
+        bad("新 judge_attempt=2 的回填失败");
+
     // 收尾：删掉临时记录
     std::string clean2 = mysql_cmd() + " -N -B -e \"DELETE FROM submission WHERE question_number='TESTQ'\" 2>/dev/null";
     system(clean2.c_str());

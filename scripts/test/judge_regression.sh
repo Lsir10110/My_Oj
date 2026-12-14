@@ -313,6 +313,7 @@ w("pyf_tle.json", "while True:\n    pass\n", "python3")
 w("pyf_mle.json", "x = bytearray(200 * 1024 * 1024)\n", "python3")
 w("pyf_re.json", "raise RuntimeError('boom')\n", "python3")
 w("pyf_re_method.json", "class Solution:\n    def isPalindrome(self, x: int) -> bool:\n        raise RuntimeError('boom')\n", "python3")
+w("pyf_re_sysexit.json", "import sys\nclass Solution:\n    def isPalindrome(self, x: int) -> bool:\n        sys.exit(0)\n", "python3")
 PY
 
 # ---------- 3. 判题结果矩阵 ----------
@@ -604,6 +605,7 @@ check "Python 函数题 TLE"     1 "$TMPD/pyf_tle.json" TLE 152
 check "Python 函数题 MLE"     1 "$TMPD/pyf_mle.json" MLE 134
 check "Python 函数题顶层异常" 1 "$TMPD/pyf_re.json" RE 2
 check "Python 函数题方法异常" 1 "$TMPD/pyf_re_method.json" RE 2
+check "Python 函数题方法内 SystemExit" 1 "$TMPD/pyf_re_sysexit.json" RE 2
 
 pylang=$(sql "select language from submission where user_id=$uid order by id desc limit 1")
 if [ "$pylang" = "python3" ]; then ok "Python 提交 language 落库"; else

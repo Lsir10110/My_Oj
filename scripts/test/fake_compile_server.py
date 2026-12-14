@@ -33,7 +33,7 @@ def read_token():
         return ""
 
 
-TOKEN = read_token()
+TOKEN = os.environ.get("OJ_JUDGE_TOKEN", "").strip() or read_token()
 
 
 def directive(code, name, default=None):
@@ -134,8 +134,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8099
-    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    print("[fake] 假判题机监听 0.0.0.0:%d（token %s）" % (port, "已启用" if TOKEN else "未配置"))
+    bind = os.environ.get("OJ_FAKE_BIND", "").strip() or "0.0.0.0"
+    srv = ThreadingHTTPServer((bind, port), Handler)
+    print("[fake] 假判题机监听 %s:%d（token %s）" % (bind, port, "已启用" if TOKEN else "未配置"))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
