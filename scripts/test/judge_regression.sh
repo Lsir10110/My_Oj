@@ -15,22 +15,30 @@
 #   ./scripts/test/judge_regression.sh --offline    # 额外测"判题机下线"，会重启 compile_server
 #
 # 前置：
-#   oj_server 监听 8080，compile_server 监听 8081，
+#   oj_server 监听 $OJ_BASE（默认 8080），compile_server 监听 $OJ_RUNNER（默认 8081），
 #   脚本会自己 cd 到项目根目录
+#
+# 临时环境（scripts/test/test_env.sh）会导出 OJ_BASE/OJ_RUNNER/OJ_JUDGE_TOKEN/OJ_LOG；
+# 临时环境下的 --offline 会被拒绝，因为该分支会 pkill 全部 compile_server。
 # ============================================================
 set -u
 
 cd "$(dirname "$0")/../.." || exit 1
 REPO_ABS="$(pwd)"
 
+if [ "${1:-}" = "--offline" ] && [ "${OJ_TEST_ENV:-}" = "1" ]; then
+    echo "[STOP] 临时环境不支持 --offline：该分支会 pkill 全部 compile_server，可能误伤生产实例。" >&2
+    exit 1
+fi
+
 OJ="${OJ_BASE:-http://127.0.0.1:8080}"
 # 默认打本机的 8081；排查/灰度时可以指到别的实例（例如临时起的 8099：OJ_RUNNER=http://127.0.0.1:8099）
 RUNNER="${OJ_RUNNER:-http://127.0.0.1:8081}"
-# 判题机共享口令（S10d）：脚本直连 8081 的请求都要带上，值取自 compile_server 的本地配置
-TOKEN="$(cat "$(cd "$(dirname "$0")/../.." && pwd)/apps/compile_server/conf/judge_token" 2>/dev/null || true)"
+# 判题机共享口令（S10d）：环境变量优先（临时环境走这里），否则取 compile_server 的本地配置。
+TOKEN="${OJ_JUDGE_TOKEN:-}"
+[ -z "$TOKEN" ] && TOKEN="$(cat "$(cd "$(dirname "$0")/../.." && pwd)/apps/compile_server/conf/judge_token" 2>/dev/null || true)"
 # 判题机的启动命令（--offline 分支恢复环境时用），生产上可覆盖成 systemctl 形式
 OJ_START_CMD="${OJ_START_CMD:-}"
-[ -z "$TOKEN" ] && TOKEN="${OJ_JUDGE_TOKEN:-}"
 USER_NAME="regress01"
 USER_PASS="Test12345"
 # 带上 uid：root 与 lsir 会分别跑本脚本（runner 的 judge_offline 相位是 root），
@@ -78,15 +86,15 @@ trap cleanup_cookie EXIT
 # ---------- 0. 前置检查 ----------
 echo "== 0. 服务连通性 =="
 if ! curl -s -m 3 -o /dev/null "$OJ/all_questions"; then
-    echo "  [FAIL] oj_server(8080) 未响应，请先启动：cd oj_server && ./oj_server"
+    echo "  [FAIL] oj_server($OJ) 未响应，请先启动：cd oj_server && ./oj_server"
     exit 1
 fi
-ok "oj_server 8080 可达"
-if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:8081/hello"; then
-    echo "  [FAIL] compile_server(8081) 未响应，请先启动：cd compile_server && ./compile_server 8081"
+ok "oj_server $OJ 可达"
+if ! curl -s -m 3 -o /dev/null "$RUNNER/hello"; then
+    echo "  [FAIL] compile_server($RUNNER) 未响应，请先启动：cd compile_server && ./compile_server 8081"
     exit 1
 fi
-ok "compile_server 8081 可达"
+ok "compile_server $RUNNER 可达"
 
 # 0) 单实例检查：httplib 在 Linux 给监听 socket 设了 SO_REUSEPORT，两个 oj_server 能同时绑 8080，
 #    内核把请求分给任意一个。若一个是同步、一个是异步，就会出现"探测说同步、判题却拿到 PENDING"的怪象。

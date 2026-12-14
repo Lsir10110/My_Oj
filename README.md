@@ -578,6 +578,23 @@ systemctl list-timers my-oj-backup.timer
 完成一个大的模块/单元修改、或改动跨服务/数据库/systemd 单元后，再跑下面的联合测试与全量回归。
 全量回归是里程碑/合并前的验证，不是每次提交的必选项。
 
+**无 root 临时环境**：不需要 systemd，在普通用户下启动一套隔离的 `compile_server` + `oj_server`
+（默认 `127.0.0.1:18080/18081`，拒绝生产端口 8080/8081–8083），题库目录复制到临时目录、`conf`
+在临时目录生成，数据库沿用 `db_env.sh` 解析出的本机库（启动时会打印目标库）：
+
+```bash
+cd /path/to/my-oj
+./scripts/test/test_env.sh selftest
+eval "$(./scripts/test/test_env.sh start --mode sync)"   # 判题回归需 sync；默认 async
+./scripts/test/judge_regression.sh
+./scripts/test/test_env.sh stop                          # 默认停止并清理；--keep 保留日志/题库副本
+./scripts/test/test_env.sh status                        # 也可以不 source 直接查看
+```
+
+- `--workdir /tmp/...` 可指定临时目录（必须位于 `/tmp` 下）；`stop` 会核对 `/proc/<pid>/cwd`
+  与命令行，不按进程名杀生产实例；`judge_regression.sh --offline` 在临时环境下会被拒绝（它会 `pkill` 全部判题机）。
+- 临时环境不做迁移与数据清理；会改题库目录的 `admin_regression.sh`/`async_regression.sh` 目前仍需在 managed 环境跑。
+
 需要全量/联合回归时（systemd 环境需要 root；脚本会自行切同步/异步、用 log 邮件后端，结束后恢复服务和 conf 原样）：
 
 ```bash
