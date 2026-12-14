@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  OJ_DB_HOST: 127.0.0.1
+  OJ_DB_PORT: "3306"
+  OJ_DB_USER: oj
+  OJ_DB_PASS: oj123456
+  OJ_DB_NAME: l_oj
+  OJ_DB_ROOT_USER: root
+  OJ_DB_ROOT_PASS: root
+
+jobs:
+  static:
+    name: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell and Python syntax
+        run: |
+          set -euo pipefail
+          for f in scripts/test/*.sh scripts/tools/*.sh deploy/*.sh; do
+            bash -n "$f"
+          done
+          python3 -m py_compile scripts/test/*.py scripts/tools/gen_bank/*.py
+      - name: Required files
+        run: |
+          set -euo pipefail
+          for f in \
+            README.md VERSION \
+            db/migrations/001_create_l_oj.sql \
+            db/migrations/024_repair_user_draft_language.sql \
+            scripts/tools/gen_bank/problems.sql \
+            scripts/test/ci_db_init.sh \
+            scripts/test/test_env.sh \
+            scripts/test/fault_injection_regression.sh; do
+            test -f "$f"
+          done
+
+  build-unit:
+    name: build-unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: l_oj
+          MYSQL_USER: oj
+          MYSQL_PASSWORD: oj123456
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential default-libmysqlclient-dev libjsoncpp-dev \
+            libctemplate-dev libssl-dev libboost-dev default-mysql-client \
+            curl python3 iproute2
+      - name: Build
+        run: |
+          make -C apps/compile_server clean compile_server
+          make -C apps/oj_server clean oj_server
+      - name: Initialize fresh database
+        run: bash scripts/test/ci_db_init.sh
+      - name: Unit tests
+        run: ./scripts/test/run_regression.sh --unit-only --logdir "$RUNNER_TEMP/unit-logs"
+      - name: Upload unit logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-unit-logs
+          path: ${{ runner.temp }}/unit-logs
+          if-no-files-found: ignore
