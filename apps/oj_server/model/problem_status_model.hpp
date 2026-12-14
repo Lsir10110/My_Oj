@@ -1,12 +1,12 @@
 #pragma once
-// M4-4b 题目三态（通过 / 尝试中 / 未通过）只读查询模型。
+// M4-4b / A2 题目状态（通过 / 尝试过）只读查询模型。
 //
-// 三态统一在 C++ 里计算，前端只负责渲染，避免题库、题单、题目页、首页各自实现一套口径：
-//   - 通过（PASS）  ：该用户在这道题上有 state=done 且 verdict=AC 的提交；
-//   - 未通过（FAILED）：没有 AC，但已有任意一条提交（含在途/未判完，提交即离开"尝试中"）；
-//   - 尝试中（TRYING）：没有 AC、没有任何提交，但存在未提交的草稿；
-//   - 未尝试（NONE） ：以上都不满足（页面按需求不展示"未开始"文案）。
+// 状态统一在 C++ 里计算，前端只负责渲染，避免题库、题单、题目页、首页各自实现一套口径：
+//   - 通过（PASS）      ：该用户在这道题上有 state=done 且 verdict=AC 的提交；
+//   - 尝试过（ATTEMPTED）：没有 AC，但已有任意一条提交（含在途/未判完，含 CE/SE/WA/TLE/MLE/RE）；
+//   - 无记录（NONE）    ：没有任何提交（页面不展示状态；草稿不参与状态判断）。
 //
+// 草稿只用于恢复代码，不改变做题状态；提交过才标记尝试过。
 // 完成度口径只认 AC（题单"已完成 X/Y"与答题页一致），TESTQ 为批量重判临时题，一律排除。
 #include <string>
 #include <vector>
@@ -24,8 +24,7 @@ namespace ns_problem_status_model
     {
         kStatusNone = 0,
         kStatusPass = 1,
-        kStatusTrying = 2,
-        kStatusFailed = 3
+        kStatusAttempted = 2
     };
 
     inline const char *CssClass(int status)
@@ -34,10 +33,8 @@ namespace ns_problem_status_model
         {
         case kStatusPass:
             return "st-pass";
-        case kStatusTrying:
-            return "st-trying";
-        case kStatusFailed:
-            return "st-failed";
+        case kStatusAttempted:
+            return "st-attempted";
         default:
             return "";
         }
@@ -49,10 +46,8 @@ namespace ns_problem_status_model
         {
         case kStatusPass:
             return "通过";
-        case kStatusTrying:
-            return "尝试中";
-        case kStatusFailed:
-            return "未通过";
+        case kStatusAttempted:
+            return "尝试过";
         default:
             return "—";
         }
@@ -91,7 +86,7 @@ namespace ns_problem_status_model
             if (in.empty())
                 return true;
 
-            // ac：是否有 AC；subs：总提交数（含在途）——有提交即不再算"尝试中"
+            // ac：是否有 AC；subs：总提交数（含在途）——有提交即算"尝试过"
             std::string sql =
                 "SELECT question_number, "
                 "MAX(CASE WHEN state='done' AND verdict='AC' THEN 1 ELSE 0 END) AS ac, "
@@ -103,30 +98,17 @@ namespace ns_problem_status_model
             if (!QueryAgg(sql, &ac, &subs))
                 return false;
 
-            std::string draft_sql =
-                "SELECT question_number FROM user_draft WHERE user_id=" +
-                std::to_string(user_id) + " AND question_number IN (" + in + ")";
-            std::vector<std::string> drafts;
-            if (!QueryColumn(draft_sql, &drafts))
-                return false;
-
             for (size_t i = 0; i < numbers.size(); i++)
             {
                 const std::string &num = numbers[i];
                 const int a = ac.count(num) ? ac[num] : 0;
                 const int n = subs.count(num) ? subs[num] : 0;
-                bool has_draft = false;
-                for (size_t j = 0; j < drafts.size(); j++)
-                    if (drafts[j] == num)
-                        has_draft = true;
 
                 int status = kStatusNone;
                 if (a > 0)
                     status = kStatusPass;
                 else if (n > 0)
-                    status = kStatusFailed;
-                else if (has_draft)
-                    status = kStatusTrying;
+                    status = kStatusAttempted;
                 if (status != kStatusNone)
                     (*out)[num] = status;
             }
@@ -231,25 +213,6 @@ namespace ns_problem_status_model
                 (*ac)[num] = row[1] ? std::atoi(row[1]) : 0;
                 (*subs)[num] = row[2] ? std::atoi(row[2]) : 0;
             }
-            mysql_free_result(res);
-            return true;
-        }
-
-        bool QueryColumn(const std::string &sql, std::vector<std::string> *out)
-        {
-            std::lock_guard<std::mutex> lock(mtx_);
-            if (mysql_query(&mysql_, sql.c_str()) != 0)
-            {
-                LOG(ERROR) << "读取草稿标记失败: " << mysql_error(&mysql_) << "\n";
-                return false;
-            }
-            MYSQL_RES *res = mysql_store_result(&mysql_);
-            if (res == nullptr)
-                return false;
-            out->clear();
-            MYSQL_ROW row;
-            while ((row = mysql_fetch_row(res)) != nullptr)
-                out->push_back(row[0] ? row[0] : "");
             mysql_free_result(res);
             return true;
         }

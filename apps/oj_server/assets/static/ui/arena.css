@@ -1516,11 +1516,10 @@ html[data-theme="light"] .tbl thead th { background: var(--raised); }
 html[data-theme="light"] .usermenu { box-shadow: 0 10px 28px rgba(23, 26, 49, 0.14); }
 
 /* ==========================================================================
-   三态徽章（后端产出：status_class = st-pass / st-trying / st-failed）
+   状态徽章（后端产出：status_class = st-pass / st-attempted）
    ========================================================================== */
 .pill.st-pass { background: var(--v-ac); }
-.pill.st-trying { background: var(--v-warn); }
-.pill.st-failed { background: var(--v-wa); }
+.pill.st-attempted { background: var(--v-warn); }
 .pill.plain { background: transparent; color: var(--muted); border: 1px solid var(--line); }
 
 /* ==========================================================================

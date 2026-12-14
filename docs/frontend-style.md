@@ -153,7 +153,7 @@
 | 按钮 | `.btn` `.btn-primary` `.btn-ghost` `.btn-sm` `.btn-lg` `.btn-block` `.btn-danger` | 危险动作加 `confirm()` |
 | 表单 | `.field` `.label` `.input` `.select` `.textarea` `.hint` `.err` `.check` `.form-row` `.filterbar` | 错误放 `.err`，不弹 `alert()` |
 | 表格 | `.tbl` `.table-wrap`（仅管理兼容） `.mono` `.num` | 公开页用 `.tbl`；数字右对齐/等宽 |
-| 状态 | `.pill` + `.v-AC/.v-WA/...`；`.st-pass/.st-trying/.st-failed`；`.badge` `.badge--accent/info/ok/mode` | 结论色 + 文字双编码 |
+| 状态 | `.pill` + `.v-AC/.v-WA/...`；`.st-pass/.st-attempted`；`.badge` `.badge--accent/info/ok/mode` | 结论色 + 文字双编码 |
 | 提示 | `.alert` `.alert--wa/ac/warn/info` `.notice` `.empty` | 空态：结论 + 下一步 |
 | 分页 | `.pager` `.pg-*` `.pg-jump` `.pg-input` `.resultbar` | 后端 `PagerHtml` 产出；不要手写页码逻辑 |
 | 题面 | `.md` `.md-code` `.md-sample` | 只由 `markdown.hpp` 产出 |
@@ -169,7 +169,7 @@
 - `.author` 在论坛列表/详情中已统一为 `<a class="author" href="{{author_url}}">`；`author_url` 由
   `forum_view.hpp` 生成（用户名为 `[A-Za-z0-9_]{1,32}`，可直接拼路径）。
 - `.admin-page` 兼容层是 P4 的过渡层，不是新公开 API；新管理页优先用 Arena 类，旧类只做映射。
-- 分页、三态、热力图、Markdown 的类名是后端契约，改名会破坏回归脚本，先改测试再改样式。
+- 分页、状态、热力图、Markdown 的类名是后端契约，改名会破坏回归脚本，先改测试再改样式。
 
 ## 5. ctemplate 约定
 

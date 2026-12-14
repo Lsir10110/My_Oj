@@ -1,9 +1,10 @@
 #!/bin/bash
-# M4-4b 题目三态回归（自包含；只造两个临时账号与两份临时题单，结束时清理）
+# M4-4b / A2 题目状态回归（自包含；只造两个临时账号与两份临时题单，结束时清理）
 #
-# 覆盖：匿名"—"、登录三态（通过/尝试中/未通过）、AC 优先、仅有草稿才"尝试中"、
-#       提交过（含在途）即"未通过"、草稿不覆盖已有提交结果、TESTQ 排除、账号隔离、
-#       题单完成度（只算 AC）、已下线条目、题库/题目页/题单页/首页接口、分页状态、无"未开始"文案。
+# 覆盖：匿名"—"、登录状态（通过/尝试过）、AC 优先、仅草稿不显示状态、
+#       保存/删除/切换语言草稿不改变状态、提交过（含在途、CE/SE/WA）即"尝试过"、
+#       TESTQ 排除、账号隔离、题单完成度（只算 AC）、已下线条目、
+#       题库/题目页/题单页/首页接口、分页状态、无"未开始"文案。
 # 用法：bash scripts/test/problem_status_regression.sh
 # 前提：oj_server 在 $OJ_BASE（默认 http://127.0.0.1:8080），数据库连接见 db_env.sh。
 set -u
@@ -73,7 +74,7 @@ page() {
         curl -s -m 10 -o "$out" -w '%{http_code}' "$BASE$path"
     fi
 }
-# 行内三态文案：$1=题号 $2=html 文件 → 通过/尝试中/未通过/—/?
+# 行内状态文案：$1=题号 $2=html 文件 → 通过/尝试过/—/?
 row_status() {
     python3 - "$1" "$2" <<'PY' 2>/dev/null || echo "?"
 import sys, re
@@ -83,7 +84,7 @@ m = re.search(r'<tr data-id="%s">(.*?)</tr>' % re.escape(num), h, re.S)
 if not m:
     print('?'); raise SystemExit
 row = m.group(1)
-for text in ('尝试中', '未通过', '通过'):
+for text in ('尝试过', '通过'):
     if '>' + text + '<' in row:
         print(text); break
 else:
@@ -106,7 +107,7 @@ del_sub() { mysql_oj -N -B -e "DELETE FROM submission WHERE user_id=$1 AND quest
 item "匿名题库：状态列为—且无三态文案"
 code=$(page "/all_questions" "" "$PAGE"); sub "状态码" "$code" "200"
 sub "P1 状态" "$(row_status "$P1" "$PAGE")" "—"
-for w in 通过 尝试中 未通过 未开始; do
+for w in 通过 尝试过 尝试中 未通过 未开始; do
     if has "$w" "$PAGE"; then ITEM_BAD=1; ITEM_DETAIL="$ITEM_DETAIL\n       - 匿名题库不应出现「$w」"; fi
 done
 finish
@@ -114,7 +115,7 @@ finish
 # ---------- 2) 匿名题目页无状态徽标 ----------
 item "匿名题目页无状态徽标"
 code=$(page "/question/$P1" "" "$PAGE"); sub "状态码" "$code" "200"
-for c in st-pass st-trying st-failed; do
+for c in st-pass st-attempted st-trying st-failed; do
     if has "$c" "$PAGE"; then ITEM_BAD=1; ITEM_DETAIL="$ITEM_DETAIL\n       - 匿名题目页不应出现 $c"; fi
 done
 finish
@@ -131,7 +132,7 @@ finish
 # ---------- 4) 新用户题目页无徽标 ----------
 item "新用户题目页无状态徽标"
 code=$(page "/question/$P1" "$J1" "$PAGE"); sub "状态码" "$code" "200"
-if has "st-pass" "$PAGE" || has "st-trying" "$PAGE" || has "st-failed" "$PAGE"; then
+if has "st-pass" "$PAGE" || has "st-attempted" "$PAGE" || has "st-trying" "$PAGE" || has "st-failed" "$PAGE"; then
     ITEM_BAD=1; ITEM_DETAIL="$ITEM_DETAIL\n       - 未尝试题目不应有状态徽标"
 fi
 finish
@@ -145,13 +146,13 @@ code=$(page "/question/$P1" "$J1" "$PAGE"); sub "题目页状态码" "$code" "20
 sub "题目页徽标" "$(has 'st-pass' "$PAGE" && has '通过' "$PAGE" && echo yes || echo no)" "yes"
 finish
 
-# ---------- 6) 非 AC → 未通过 ----------
+# ---------- 6) 非 AC → 尝试过 ----------
 add_sub "$U1_ID" "$P2" done WA 1
-item "非 AC 提交显示未通过"
+item "非 AC 提交显示尝试过"
 code=$(page "/all_questions" "$J1" "$PAGE"); sub "状态码" "$code" "200"
-sub "P2 状态" "$(row_status "$P2" "$PAGE")" "未通过"
+sub "P2 状态" "$(row_status "$P2" "$PAGE")" "尝试过"
 code=$(page "/question/$P2" "$J1" "$PAGE")
-sub "题目页徽标" "$(has 'st-failed' "$PAGE" && has '未通过' "$PAGE" && echo yes || echo no)" "yes"
+sub "题目页徽标" "$(has 'st-attempted' "$PAGE" && has '尝试过' "$PAGE" && echo yes || echo no)" "yes"
 finish
 
 # ---------- 7) AC 优先：AC 之后再 WA 仍"通过" ----------
@@ -161,44 +162,69 @@ code=$(page "/all_questions" "$J1" "$PAGE"); sub "状态码" "$code" "200"
 sub "P1 状态" "$(row_status "$P1" "$PAGE")" "通过"
 finish
 
-# ---------- 8) 草稿 → 尝试中 ----------
+# ---------- 8) 仅草稿：不显示状态；保存/删除/切换语言均不改变 ----------
+item "仅草稿不显示状态；保存/删除/切换语言均不改变"
 code=$(curl -s -m 5 -b "$J1" -X POST -H 'Content-Type: application/json' \
-    -d '{"code":"int main(){return 0;}"}' -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P3")
-item "草稿使未做题变为尝试中"
-sub "保存草稿" "$code" "200"
+    -d '{"code":"int main(){return 0;}"}' -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P3?language=cpp")
+sub "保存 C++ 草稿" "$code" "200"
+code=$(curl -s -m 5 -b "$J1" -X POST -H 'Content-Type: application/json' \
+    -d '{"code":"print(1)"}' -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P3?language=python3")
+sub "保存 Python 草稿" "$code" "200"
 code=$(page "/all_questions" "$J1" "$PAGE"); sub "状态码" "$code" "200"
-sub "P3 状态" "$(row_status "$P3" "$PAGE")" "尝试中"
+sub "P3 状态" "$(row_status "$P3" "$PAGE")" "—"
 code=$(page "/question/$P3" "$J1" "$PAGE")
-sub "题目页徽标" "$(has 'st-trying' "$PAGE" && has '尝试中' "$PAGE" && echo yes || echo no)" "yes"
+sub "题目页无状态徽标" "$(if has 'st-pass' "$PAGE" || has 'st-attempted' "$PAGE"; then echo yes; else echo no; fi)" "no"
+code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P3?language=cpp")
+sub "删除 C++ 草稿" "$code" "200"
+code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P3?language=python3")
+sub "删除 Python 草稿" "$code" "200"
+code=$(page "/all_questions" "$J1" "$PAGE")
+sub "P3 删除草稿后仍为—" "$(row_status "$P3" "$PAGE")" "—"
 finish
 
-# ---------- 8b) 已有非 AC 提交的题：草稿不改变"未通过" ----------
+# ---------- 8b) 已有非 AC 提交的题：草稿不改变"尝试过" ----------
 code=$(curl -s -m 5 -b "$J1" -X POST -H 'Content-Type: application/json' \
-    -d '{"code":"int main(){return 0;}"}' -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P2")
-item "已判非 AC 的题有草稿仍显示未通过"
+    -d '{"code":"int main(){return 0;}"}' -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P2?language=cpp")
+item "已判非 AC 的题有草稿仍显示尝试过"
 sub "保存草稿" "$code" "200"
 code=$(page "/all_questions" "$J1" "$PAGE")
-sub "P2 状态" "$(row_status "$P2" "$PAGE")" "未通过"
-code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P2")
+sub "P2 状态" "$(row_status "$P2" "$PAGE")" "尝试过"
+code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P2?language=cpp")
 sub "清理草稿" "$code" "200"
-finish
-
-# ---------- 9) 删除草稿 → 恢复未尝试 ----------
-code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P3")
-item "删草稿后无历史提交恢复为—"
-sub "删除草稿" "$code" "200"
 code=$(page "/all_questions" "$J1" "$PAGE")
-sub "P3 状态" "$(row_status "$P3" "$PAGE")" "—"
+sub "P2 删除草稿后仍尝试过" "$(row_status "$P2" "$PAGE")" "尝试过"
 finish
 
-# ---------- 10) 提交过（含在途）即未通过；判完 WA 仍为未通过 ----------
+# ---------- 9) AC 题保存/切换语言草稿仍为通过 ----------
+item "AC 题保存/切换语言草稿仍为通过"
+code=$(curl -s -m 5 -b "$J1" -X POST -H 'Content-Type: application/json' \
+    -d '{"code":"int main(){return 0;}"}' -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P1?language=cpp")
+sub "保存 C++ 草稿" "$code" "200"
+code=$(curl -s -m 5 -b "$J1" -X POST -H 'Content-Type: application/json' \
+    -d '{"code":"print(1)"}' -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P1?language=python3")
+sub "保存 Python 草稿" "$code" "200"
+code=$(page "/all_questions" "$J1" "$PAGE")
+sub "P1 状态" "$(row_status "$P1" "$PAGE")" "通过"
+code=$(page "/question/$P1" "$J1" "$PAGE")
+sub "题目页徽标" "$(has 'st-pass' "$PAGE" && has '通过' "$PAGE" && ! has 'st-attempted' "$PAGE" && echo yes || echo no)" "yes"
+code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P1?language=cpp")
+sub "删除 C++ 草稿" "$code" "200"
+code=$(curl -s -m 5 -b "$J1" -X DELETE -o "$JSON" -w '%{http_code}' "$BASE/api/draft/$P1?language=python3")
+sub "删除 Python 草稿" "$code" "200"
+code=$(page "/all_questions" "$J1" "$PAGE")
+sub "P1 删除草稿后仍通过" "$(row_status "$P1" "$PAGE")" "通过"
+finish
+
+# ---------- 10) 提交过（含在途）即尝试过；判完 CE/SE/WA 仍是尝试过 ----------
 add_pending "$U1_ID" "$P3"
-item "在途提交即未通过，判完非 AC 仍为未通过"
+item "在途提交即尝试过，判完 CE/SE/WA 仍为尝试过"
 code=$(page "/all_questions" "$J1" "$PAGE")
-sub "P3 状态（pending）" "$(row_status "$P3" "$PAGE")" "未通过"
-mysql_oj -N -B -e "UPDATE submission SET state='done',verdict='WA',status=1,judge_time=NOW(),finish_time=NOW() WHERE user_id=$U1_ID AND question_number='$P3'" 2>/dev/null
-code=$(page "/all_questions" "$J1" "$PAGE")
-sub "P3 状态（WA）" "$(row_status "$P3" "$PAGE")" "未通过"
+sub "P3 状态（pending）" "$(row_status "$P3" "$PAGE")" "尝试过"
+for verdict in CE SE WA; do
+    mysql_oj -N -B -e "UPDATE submission SET state='done',verdict='$verdict',status=1,judge_time=NOW(),finish_time=NOW() WHERE user_id=$U1_ID AND question_number='$P3'" 2>/dev/null
+    code=$(page "/all_questions" "$J1" "$PAGE")
+    sub "P3 状态（$verdict）" "$(row_status "$P3" "$PAGE")" "尝试过"
+done
 finish
 
 # ---------- 11) TESTQ 不计入状态 ----------
@@ -206,7 +232,7 @@ mysql_oj -N -B -e "INSERT INTO submission (user_id,question_number,verdict,statu
 item "TESTQ 批量重判临时题不计入三态"
 code=$(page "/all_questions" "$J1" "$PAGE")
 sub "P1 仍通过" "$(row_status "$P1" "$PAGE")" "通过"
-sub "P2 仍未通过" "$(row_status "$P2" "$PAGE")" "未通过"
+sub "P2 仍尝试过" "$(row_status "$P2" "$PAGE")" "尝试过"
 mysql_oj -N -B -e "DELETE FROM submission WHERE user_id=$U1_ID AND question_number='TESTQ'" 2>/dev/null
 finish
 
@@ -229,15 +255,15 @@ item "题单详情完成度只算 AC，逐题三态正确"
 code=$(page "/problem_set/$SET_ID" "$J1" "$PAGE"); sub "状态码" "$code" "200"
 sub "完成度文案（1 / 3）" "$(has '>1 / 3<' "$PAGE" && echo yes || echo no)" "yes"
 sub "P1 通过" "$(has '>通过<' "$PAGE" && echo yes || echo no)" "yes"
-sub "P2 未通过" "$(has '>未通过<' "$PAGE" && echo yes || echo no)" "yes"
-sub "P3 未通过" "$(grep -c '>未通过<' "$PAGE" | tr -d ' ')" "2"
+sub "P2 尝试过" "$(has '>尝试过<' "$PAGE" && echo yes || echo no)" "yes"
+sub "P3 尝试过" "$(grep -c '>尝试过<' "$PAGE" | tr -d ' ')" "2"
 finish
 
 # ---------- 14) 匿名题单详情不显示完成度 ----------
 item "匿名题单详情不显示完成度"
 code=$(page "/problem_set/$SET_ID" "" "$PAGE"); sub "状态码" "$code" "200"
 if has "已完成" "$PAGE"; then ITEM_BAD=1; ITEM_DETAIL="$ITEM_DETAIL\n       - 匿名不应显示已完成"; fi
-if has "st-pass" "$PAGE"; then ITEM_BAD=1; ITEM_DETAIL="$ITEM_DETAIL\n       - 匿名不应出现状态胶囊"; fi
+if has "st-pass" "$PAGE" || has "st-attempted" "$PAGE"; then ITEM_BAD=1; ITEM_DETAIL="$ITEM_DETAIL\n       - 匿名不应出现状态胶囊"; fi
 finish
 
 # ---------- 15) 题单列表"已完成 X / Y" ----------
@@ -268,9 +294,9 @@ code=$(curl -s -m 5 -b "$J1" -o "$JSON" -w '%{http_code}' "$BASE/api/daily"); su
 sub "字段" "$(python3 - "$JSON" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1]))['data']
-print(int(d.get('logged_in')),d.get('status') in (0,1,2,3),d.get('status_text') in ('—','通过','尝试中','未通过'))
+print(int(d.get('logged_in')),d.get('status') in (0,1,2),d.get('status_text') in ('—','通过','尝试过'),d.get('status_class') in ('','st-pass','st-attempted'))
 PY
-)" "1 True True"
+)" "1 True True True"
 code=$(curl -s -m 5 -o "$JSON" -w '%{http_code}' "$BASE/api/daily"); sub "匿名状态码" "$code" "200"
 sub "匿名 logged_in" "$(python3 -c 'import json,sys;print(int(json.load(open(sys.argv[1]))["data"].get("logged_in")))' "$JSON" 2>/dev/null)" "0"
 finish
@@ -281,7 +307,10 @@ code=$(curl -s -m 5 -b "$J1" -o "$JSON" -w '%{http_code}' "$BASE/api/recommend?c
 sub "字段完整性" "$(python3 - "$JSON" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1]))['data']
-ok=all(('status' in x and 'status_text' in x and 'status_class' in x) for x in d)
+ok=all(('status' in x and 'status_text' in x and 'status_class' in x
+        and x.get('status') in (0,1,2)
+        and x.get('status_text') in ('—','通过','尝试过')
+        and x.get('status_class') in ('','st-pass','st-attempted')) for x in d)
 print(len(d)>0 and ok)
 PY
 )" "True"
@@ -301,7 +330,7 @@ finish
 item "分页状态下三态不串页"
 code=$(page "/all_questions?p=1" "$J1" "$PAGE"); sub "状态码" "$code" "200"
 sub "通过数量" "$(grep -c '>通过<' "$PAGE" | tr -d ' ')" "1"
-sub "未通过数量" "$(grep -c '>未通过<' "$PAGE" | tr -d ' ')" "2"
+sub "尝试过数量" "$(grep -c '>尝试过<' "$PAGE" | tr -d ' ')" "2"
 finish
 
 echo "----------------------------------------"
