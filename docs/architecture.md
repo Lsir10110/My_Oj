@@ -208,7 +208,8 @@ apps/oj_server/questions/
 与楼主采纳（仅讨论帖、回复需属于该帖），以及 `/forum/mine` 的个人主题/回复列表。F4 增加标题/正文搜索（`LIKE` 通配符转义）、主题/回复举报（唯一键防重复、每日限额）与管理端治理：隐藏/恢复通过 `status` 软删除控制游客可见性，置顶/精华落在 `forum_post` 标志位，回复隐藏/恢复在事务中同步 `reply_count` 并清理被隐藏的采纳答案；所有治理动作写 `admin_log`。
 
 M4-4a / A1 草稿自动保存：`user_draft_model.hpp` 以 `(user_id, question_number, language)` 存取单份草稿，
-构造时注册 DB 连接看护；`draft_control.hpp` 负责 JWT 鉴权、语言白名单（缺省 cpp）、题号/64KB/600 份配额/
+构造时注册 DB 连接看护；迁移 023 把 A1 之前没有语言维度的旧草稿统一回填为 cpp，迁移 024 再修复这批数据的错标
+（删除通用 Python 占位模板，将明显是 Python 的旧 cpp 草稿移回 python3），作答页登录后也同步清理 localStorage 里的同类旧草稿；`draft_control.hpp` 负责 JWT 鉴权、语言白名单（缺省 cpp）、题号/64KB/600 份配额/
 同题同语言 1 秒限频与 JSON 响应；`routes/draft_routes.hpp` 提供 `GET/POST/DELETE /api/draft/{题号}?language=`，
 只从 HttpOnly Cookie 取 `user_id`，不接受客户端传用户；作答页 `one_question.html` 在恢复决策完成前暂停自动保存，
 输入 1.2s 防抖保存、本地 `localStorage` 400ms 缓冲，key 带语言后缀；切换语言先落盘旧语言再加载新语言，

@@ -211,6 +211,21 @@
     function draftHint(text) { $('#draft_hint').text(text); }
     function normalizeLang(v) { return (v === 'python3' && PY_SUPPORTED) ? 'python3' : 'cpp'; }
     function seedFor(lang) { return lang === 'python3' ? (HEADER_PY || PY_INIT) : INIT_CODE; }
+    // A1 之前题目只有一份草稿，旧版切语言会把通用 Python 模板（前后版本只差一个空行）存进这份草稿；
+    // 迁移 023 又给旧行统一补了 cpp。这里识别这类历史占位内容，避免 C++ 编辑器读到 Python。
+    function isGenericPythonSeed(code) {
+        return /^# 从标准输入读取，把答案写到标准输出\nimport sys\n\n+def main\(\):\n    data = sys\.stdin\.read\(\)\.split\(\)\n    # TODO: 在这里写你的解法\n\n+if __name__ == "__main__":\n    main\(\)\n?$/.test(code);
+    }
+    function looksLikePython(code) {
+        if (!code) return false;
+        if (/#include\s*</.test(code) || /\busing\s+namespace\b/.test(code) || /\bint\s+main\s*\(/.test(code)) return false;
+        return /(^|\n)\s*(import\s+[A-Za-z_]|from\s+[A-Za-z_][\w.]*\s+import\b|def\s+[A-Za-z_]\w*\s*\(|class\s+[A-Za-z_]\w*\s*[:(]|print\s*\()/.test(code);
+    }
+    function isLegacyPlaceholder(lang, code) {
+        if (!isGenericPythonSeed(code)) return false;
+        if (lang === 'cpp') return true;
+        return lang === 'python3' && !!HEADER_PY;
+    }
     function modeFor(lang) { return lang === 'python3' ? 'ace/mode/python' : 'ace/mode/c_cpp'; }
     function currentLang() {
         var sel = document.getElementById('language');
@@ -252,6 +267,53 @@
             localStorage.removeItem(draftLocalKey(lang));
             if (lang === 'cpp') localStorage.removeItem(legacyDraftKey());
         } catch (e) {}
+    }
+    function readStoredDraft(key) {
+        try {
+            var raw = localStorage.getItem(key);
+            if (!raw) return null;
+            var o = JSON.parse(raw);
+            if (!o || typeof o.code !== 'string' || typeof o.ts !== 'number') return null;
+            return o;
+        } catch (e) { return null; }
+    }
+    function writeStoredDraft(key, o) {
+        try { localStorage.setItem(key, JSON.stringify(o)); } catch (e) {}
+    }
+    function removeStoredDraft(key) {
+        try { localStorage.removeItem(key); } catch (e) {}
+    }
+    // 服务端旧行由迁移 024 修复；本地 localStorage 里 A1 前的单语言 key / cpp key 也做一次同样的整理：
+    // 通用 Python 占位模板丢弃，明显是 Python 的旧内容搬到 python3 key，避免刷新后又被当成 C++ 草稿恢复。
+    function cleanupLegacyLocalDrafts() {
+        if (!draft.logged || !draft.uid) return;
+        var cppKey = draftLocalKey('cpp');
+        var pyKey = draftLocalKey('python3');
+        var legacyKey = legacyDraftKey();
+        var py = readStoredDraft(pyKey);
+        if (py && isLegacyPlaceholder('python3', py.code)) {
+            removeStoredDraft(pyKey);
+            py = null;
+        }
+        var sources = [];
+        var cpp = readStoredDraft(cppKey);
+        if (cpp) sources.push({ key: cppKey, value: cpp });
+        var legacy = readStoredDraft(legacyKey);
+        if (legacy) sources.push({ key: legacyKey, value: legacy });
+        for (var i = 0; i < sources.length; i++) {
+            var src = sources[i];
+            if (isLegacyPlaceholder('cpp', src.value.code)) {
+                removeStoredDraft(src.key);
+                continue;
+            }
+            if (!looksLikePython(src.value.code)) continue;
+            if (!PY_SUPPORTED) continue;
+            if (!py || src.value.ts > py.ts) {
+                py = src.value;
+                writeStoredDraft(pyKey, py);
+            }
+            removeStoredDraft(src.key);
+        }
     }
     function scheduleLocalDraft() {
         clearTimeout(draft.localTimer);
@@ -409,6 +471,7 @@
             }
             draft.logged = true;
             draft.uid = me.data.id;
+            cleanupLegacyLocalDrafts();
             // 语言记忆的 key 带 uid，必须登录后才知道；只编辑器仍是模板时才自动切换，避免覆盖刚输入的内容。
             var remembered = normalizeLang(readLangMemory());
             if (readLangMemory() && remembered !== draft.language) {
@@ -443,6 +506,14 @@
                     return;
                 }
                 var server = res.data || {};
+                if (server.exists && isLegacyPlaceholder(lang, server.code)) {
+                    deleteServerDraft(lang);
+                    server = { exists: false };
+                }
+                if (local && isLegacyPlaceholder(lang, local.code)) {
+                    clearLocalDraft(lang);
+                    local = null;
+                }
                 if (server.exists) {
                     var serverTs = 0;
                     try { serverTs = Date.parse(server.updated_at || '') || 0; } catch (e) {}
