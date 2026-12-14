@@ -12,7 +12,7 @@
 #       ./scripts/test/test_env.sh stop
 #
 # 注意：临时环境不做迁移，不做数据清理；数据库是共享的本机开发库。
-# 会改题库目录的 admin/async 测试暂未接入该环境（D2 再接入）。
+# admin/async 回归通过环境变量拿到题库与邮件配置副本，直接在本环境跑。
 # ============================================================
 set -u -o pipefail
 umask 077
@@ -404,6 +404,7 @@ EOF
         printf 'export OJ_LOG=%q\n' "$oj_log"
         printf 'export OJ_SERVICE_CONF=%q\n' "$workdir/oj/conf/service_machine.conf"
         printf 'export OJ_QUESTIONS_DIR=%q\n' "$workdir/oj/questions"
+        printf 'export OJ_MAIL_CONF=%q\n' "$workdir/oj/conf/mail.conf"
         printf 'export OJ_MAIL_BACKEND=log\n'
         printf 'export OJ_BASE_URL=%q\n' "http://127.0.0.1:$oj_port"
         printf 'export OJ_JUDGE_TOKEN=%q\n' "$token"

@@ -20,6 +20,7 @@
 set -u
 
 cd "$(dirname "$0")/../.." || exit 1
+QDIR="${OJ_QUESTIONS_DIR:-apps/oj_server/questions}"
 
 OJ="${OJ_BASE:-http://127.0.0.1:8080}"
 USER_NAME="regress01"
@@ -341,7 +342,7 @@ if [ "$code" = "302" ] && [ -n "$BULK_NUM" ]; then
     done
     [ "$vb" = "AC,AC" ] && ok "批量重判后两条 AC 重新判完（临时题队列已清空）" || bad "批量重判后结论不对：$vb"
     # 清理临时题：目录 + 提交 + problem 行，再让 oj_server 重载
-    rm -rf "apps/oj_server/questions/$BULK_NUM"
+    rm -rf "$QDIR/$BULK_NUM"
     sql "DELETE FROM submission WHERE question_number='$BULK_NUM'" >/dev/null 2>&1
     sql "DELETE FROM problem WHERE number=$BULK_NUM" >/dev/null 2>&1
     curl -s -o /dev/null -b "$COOKIE" -X POST "$OJ/admin/reload" -d ''

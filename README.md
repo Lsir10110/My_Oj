@@ -569,6 +569,36 @@ systemctl list-timers my-oj-backup.timer
 
 页面迁移进度以 `docs/ROADMAP.md` 的 §9 进度日志为准。
 
+## 持续集成（GitHub Actions）
+
+仓库内置 `.github/workflows/ci.yml`，在 GitHub 上每次 push 到 `master`/`main`、PR 和手工触发时运行三个并行 job：
+
+| job | 做什么 |
+| --- | --- |
+| `static` | 检查所有 shell 脚本的语法（`bash -n`）、Python 脚本语法与关键文件是否存在 |
+| `build-unit` | 在全新 MySQL 8.0 service container 中构建两个服务，执行 001–024 全量迁移、导入 140 题，并跑 `run_regression.sh --unit-only` |
+| `integration-rootless` | 在另一台全新 MySQL 8.0 中执行同样的初始化，然后无 root 运行 `ci_rootless.sh`：sync judge → async/管理端/草稿/题目状态 → 故障注入（共享 CI 库模式） |
+
+CI 使用独立的临时 MySQL 容器、临时题库副本、随机端口和随机 token，不接触生产服务、不写仓库题库，也不会发真实邮件。`.github/workflows/ci.yml` 是 GitHub Actions 的入口；Gitee 作为镜像同步提交，可在镜像侧另行接入流水线。
+
+本地演练（普通用户 + 私有临时 MySQL）可直接复用入口：
+
+```bash
+# 1) 新库初始化（只在空库上执行；CI=true 可让脚本免除交互确认）
+#    这里的 env 指向自己的临时 MySQL，不要把 OJ_DB_HOST/PORT 指到生产库
+CI=true OJ_DB_ROOT_USER=root OJ_DB_ROOT_PASS=root \
+  OJ_DB_HOST=127.0.0.1 OJ_DB_PORT=3306 OJ_DB_USER=oj OJ_DB_PASS=oj123456 OJ_DB_NAME=l_oj \
+  ./scripts/test/ci_db_init.sh
+
+# 2) 无 root 集成回归（--skip-fault 可跳过故障注入；日志写到指定目录）
+#    请沿用上一步的 OJ_DB_* 与 OJ_DB_ROOT_*；OJ_CI_YES=1 用于免交互确认。
+#    目标库必须独立、且不能有其他 oj_server 实例共用它（本机已有生产实例时可用
+#    OJ_CI_ALLOW_EXISTING_OJ=1 仅在确认库隔离后绕过进程检查）。
+OJ_CI_YES=1 OJ_DB_ROOT_USER=root OJ_DB_ROOT_PASS=root \
+  OJ_DB_HOST=127.0.0.1 OJ_DB_PORT=3306 OJ_DB_USER=oj OJ_DB_PASS=oj123456 OJ_DB_NAME=l_oj \
+  ./scripts/test/ci_rootless.sh --logdir /tmp/oj_ci_logs
+```
+
 ## 测试
 
 所有脚本都在 `scripts/test/` 下，从仓库根目录执行，无需额外框架。数据库连接统一由 `scripts/test/db_env.sh`
@@ -593,17 +623,19 @@ eval "$(./scripts/test/test_env.sh start --mode sync)"   # 判题回归需 sync�
 
 - `--workdir /tmp/...` 可指定临时目录（必须位于 `/tmp` 下）；`stop` 会核对 `/proc/<pid>/cwd`
   与命令行，不按进程名杀生产实例；`judge_regression.sh --offline` 在临时环境下会被拒绝（它会 `pkill` 全部判题机）。
-- 临时环境不做迁移与数据清理；会改题库目录的 `admin_regression.sh`/`async_regression.sh` 目前仍需在 managed 环境跑。
+- 临时环境不做迁移与数据清理；`admin_regression.sh`/`async_regression.sh` 通过 `OJ_QUESTIONS_DIR`/`OJ_MAIL_CONF` 使用临时题库与邮件配置，因此也能在 `test_env` 中跑；仍要保证目标库不被其他 OJ 实例共用队列。
 
 **故障注入回归**（非 root，独立于 systemd）：
 
 ```bash
-./scripts/test/fault_injection_regression.sh          # 结束后自动清理
-./scripts/test/fault_injection_regression.sh --keep   # 保留 /tmp/oj_fault.* 现场和日志
+./scripts/test/fault_injection_regression.sh              # 结束后自动清理
+./scripts/test/fault_injection_regression.sh --keep       # 保留 /tmp/oj_fault.* 现场和日志
+CI=true ./scripts/test/fault_injection_regression.sh --shared-db  # CI：直接使用 OJ_DB_*（需要 OJ_DB_ROOT_*）
 ```
 
-- 需要本机有 `mysqld`/`mysql`/`mysqldump`、`g++`、`curl`、`python3`；脚本会起一个私有临时 MySQL，
+- 默认模式需要本机有 `mysqld`/`mysql`/`mysqldump`、`g++`、`curl`、`python3`；脚本会起一个私有临时 MySQL，
   从开发库只读制作快照后导入，测试只写私有库，不接触生产 8080/8081–8083，也不依赖 root。
+  `--shared-db` 仅供 CI：使用现有 `OJ_DB_*` service container 库，不启动 MySQL，F4 需要 `OJ_DB_ROOT_*`。
 - 覆盖真实 `kill -9`、`SIGTERM` 优雅停机、数据库连接闪断、两台判题机中途掉线与全离线、双 worker 并发认领、
   重判竞争、判题机繁忙重试上限等场景；候选端口自动分配（避开 8080–8083）。
 
@@ -613,7 +645,7 @@ eval "$(./scripts/test/test_env.sh start --mode sync)"   # 判题回归需 sync�
 cd /path/to/my-oj
 sudo ./scripts/test/run_regression.sh                 # 单测 + 同步阶段 + 异步阶段，失败不中断、最后汇总
 sudo ./scripts/test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（判题机真下线）
-./scripts/test/run_regression.sh --unit-only          # 只跑三个单测，不需要 root
+./scripts/test/run_regression.sh --unit-only          # 只跑四个单测，不需要 root
 sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时账号（默认保留测试数据）
 ```
 
@@ -625,6 +657,8 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
+| `ci_db_init.sh` | - | CI/全新空库初始化：需要 root，建 `l_oj` 与遗留空表 `oj.user`，执行 001–024 迁移并导入 140 题；拒绝非空库与误连生产 |
+| `ci_rootless.sh` | 3 阶段 | CI/无 root 集成入口：sync judge → async（async/admin/draft/problem_status）→ 故障注入共享库模式；日志可上传 |
 | `run_regression.sh` | 14 相位 | 一条命令按相位编排下表全部脚本（需 root 切换服务）；用法见本节开头 |
 | `judge_regression.sh` | 110 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
@@ -639,7 +673,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `draft_regression.sh` | 16 | 草稿接口：未登录 401、非法 JSON/题号/语言/超长正文、题目不存在 404、保存/读取/覆盖、缺省 cpp、双语言隔离、删除只清当前语言、限频按语言隔离、双账号隔离、64KB 与 128KB 边界、600 份配额、封禁 403、no-store |
 | `problem_status_regression.sh` | 21 | 题目状态：匿名"—"、登录通过/尝试过、AC 优先、仅草稿不显示、保存/删除/切换语言草稿不改变状态、提交过（含在途/CE/SE/WA）即尝试过、TESTQ 排除、账号隔离、题单完成度只算 AC、已下线/已删除条目、题库分页与首页接口字段 |
 | `forum_regression.sh` | 154 | 论坛：只读页面/空状态/筛选排序/分页夹取/XSS、写作门槛、发帖校验与 429、编辑/软删除、回复与计数、预览、点赞幂等、采纳权限与改选、我的主题/回复、搜索、举报校验与 409、管理端隐藏/恢复/置顶/精华/举报处理与审计 |
-| `fault_injection_regression.sh` | 26 | 故障注入：私有 MySQL + 临时 OJ/判题机，覆盖 worker 强杀、优雅停机、DB 闪断、判题机掉线/全离线恢复、双 worker 并发认领、并发重判、繁忙重试上限；非 root，不碰生产端口 |
+| `fault_injection_regression.sh` | 26 | 故障注入：默认私有 MySQL，`--shared-db` 可复用 CI MySQL；覆盖 worker 强杀、优雅停机、DB 闪断、判题机掉线/全离线恢复、双 worker 并发认领、并发重判、繁忙重试上限；非 root，不碰生产端口 |
 | `queue_model_test` | 11 | 提交队列数据层单测（含旧 `judge_attempt` 回填拒绝），编译方式见脚本注释 |
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |

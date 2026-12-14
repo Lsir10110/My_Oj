@@ -7,16 +7,18 @@
 # 验证异步队列、看门狗、多机调度、重判状态机和重试上限。
 #
 # 用法：
-#   ./scripts/test/fault_injection_regression.sh [--keep]
+#   ./scripts/test/fault_injection_regression.sh [--keep] [--shared-db]
 #
 # 隔离方式：
-#   - 起一个私有临时 MySQL（数据来源是本机开发库的只读 mysqldump），
+#   - 默认：起一个私有临时 MySQL（数据来源是本机开发库的只读 mysqldump），
 #     测试只写私有库，不接触开发库/生产库，也不影响生产 8080/8081-8083；
+#   - --shared-db：CI 用。直接使用环境里的 OJ_DB_*（GitHub Actions 的 MySQL 8
+#     service container），不启动/关闭 MySQL；需要 OJ_DB_ROOT_USER/OJ_DB_ROOT_PASS
+#     做 F4 的 KILL 连接，并要求 CI=true 或显式 OJ_FAULT_SHARED_ALLOW=1；
 #   - 临时 oj_server / compile_server 使用随机高端口与随机 token；
 #   - 题库和 conf 都在临时目录中，脚本退出后停止进程并清理（--keep 保留现场）。
 #
-# 注意：需要本机已安装 mysqld/mysql/mysqldump、g++、curl、python3；
-# 首次会初始化私有 MySQL 并导入开发库，所以需要几十秒。
+# 注意：默认模式需要 mysqld/mysql/mysqldump；--shared-db 不需要 mysqld/mysqldump。
 # ============================================================
 set -u -o pipefail
 umask 077
@@ -29,10 +31,12 @@ CS_BIN="$CS_DIR/compile_server"
 TEST_ENV="$ROOT/scripts/test/test_env.sh"
 FAKE="$ROOT/scripts/test/fake_compile_server.py"
 KEEP=0
+SHARED_DB=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --keep) KEEP=1; shift ;;
+        --shared-db) SHARED_DB=1; shift ;;
         -h|--help|'')
             grep '^#' "$0" | sed 's/^# \{0,1\}//'
             exit 0 ;;
@@ -44,7 +48,17 @@ if [ "$(id -u)" -eq 0 ]; then
     echo "[FATAL] 故障注入脚本不要以 root 运行（compile_server 会拒绝 root，且会破坏隔离边界）" >&2
     exit 1
 fi
-for cmd in curl mysql mysqld mysqldump g++ setsid python3; do
+# shellcheck source=db_env.sh
+. "$ROOT/scripts/test/db_env.sh"
+if [ "$SHARED_DB" = "1" ]; then
+    if [ "${CI:-}" != "true" ] && [ "${OJ_FAULT_SHARED_ALLOW:-}" != "1" ]; then
+        echo "[FATAL] --shared-db 会修改并击杀目标库的连接；只用于 CI，或显式设置 OJ_FAULT_SHARED_ALLOW=1" >&2
+        exit 1
+    fi
+fi
+CMDS="curl mysql g++ setsid python3"
+[ "$SHARED_DB" = "1" ] || CMDS="$CMDS mysqld mysqldump"
+for cmd in $CMDS; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "[FATAL] 缺少命令: $cmd" >&2; exit 1; }
 done
 [ -x "$OJ_BIN" ] || { echo "[FATAL] 缺少 $OJ_BIN，请先 make" >&2; exit 1; }
@@ -62,6 +76,7 @@ PY
 )"
 OJ_PORT=""; OJ2_PORT=""; CS1_PORT=""; CS2_PORT=""; FAKE_PORT=""
 ENV_WORKDIR=""
+ORIG_Q1_CPU_LIMIT=""
 FAKE_PIDFILE="$WORK/run/fake.pid"
 EXTRA_OJ_PIDFILE="$WORK/run/oj2.pid"
 PASS=0
@@ -88,6 +103,9 @@ cleanup() {
         else
             "$TEST_ENV" stop --workdir "$ENV_WORKDIR" 2>&1 || true
         fi
+    fi
+    if [ "$SHARED_DB" = "1" ] && [ -n "${ORIG_Q1_CPU_LIMIT:-}" ]; then
+        sql "UPDATE problem SET cpu_limit=$ORIG_Q1_CPU_LIMIT WHERE number='1';" >/dev/null 2>&1 || true
     fi
     if [ -n "$DB_SOCK" ] && [ -S "$DB_SOCK" ]; then
         mysql --protocol=socket --socket="$DB_SOCK" -uroot -e "SHUTDOWN" >/dev/null 2>&1 || true
@@ -128,14 +146,28 @@ print(*ports)
 PY
 }
 
-read -r DB_PORT OJ_PORT OJ2_PORT CS1_PORT CS2_PORT FAKE_PORT < <(rand_or_pick_ports)
+if [ "$SHARED_DB" = "1" ]; then
+    DB_PORT="$OJ_DB_PORT"
+    DB_PASS="$OJ_DB_PASS"
+    read -r _unused_port OJ_PORT OJ2_PORT CS1_PORT CS2_PORT FAKE_PORT < <(rand_or_pick_ports)
+    info "共享/CI MySQL: ${OJ_DB_USER}@${OJ_DB_HOST}:${OJ_DB_PORT}/${OJ_DB_NAME}"
+else
+    read -r DB_PORT OJ_PORT OJ2_PORT CS1_PORT CS2_PORT FAKE_PORT < <(rand_or_pick_ports)
+    info "私有 MySQL: 127.0.0.1:$DB_PORT"
+fi
 [ -n "$FAKE_PORT" ] || die "无法分配临时端口"
-info "私有 MySQL: 127.0.0.1:$DB_PORT"
 info "临时 oj_server: $OJ_PORT / $OJ2_PORT；compile_server: $CS1_PORT / $CS2_PORT；fake: $FAKE_PORT"
 
-mysql_root() {
-    mysql --protocol=socket --socket="$DB_SOCK" -uroot "$@"
-}
+if [ "$SHARED_DB" = "1" ]; then
+    mysql_root() {
+        MYSQL_PWD="${OJ_DB_ROOT_PASS:-}" mysql --protocol=tcp \
+            -h "$OJ_DB_HOST" -P "$OJ_DB_PORT" -u "${OJ_DB_ROOT_USER:-root}" "$@"
+    }
+else
+    mysql_root() {
+        mysql --protocol=socket --socket="$DB_SOCK" -uroot "$@"
+    }
+fi
 sql() {
     mysql_oj -N -B -e "$1" 2>/dev/null
 }
@@ -315,51 +347,61 @@ submit() { # submit <题号> <payload 文件>
         -H 'Content-Type: application/json' --data-binary "@$2"
 }
 
-# ---------- 1. 私有 MySQL + 数据隔离 ----------
-section "准备：私有 MySQL 与私有数据库"
-# 说明：只读取本机开发库制作快照，之后所有测试只写私有库。
-. "$ROOT/scripts/test/db_env.sh"
-SRC_DESC="${OJ_DB_USER}@${OJ_DB_HOST}:${OJ_DB_PORT}/${OJ_DB_NAME}"
-info "从开发库制作只读快照: $SRC_DESC"
-MYSQL_PWD="$OJ_DB_PASS" mysqldump --protocol=tcp -h "$OJ_DB_HOST" -P "$OJ_DB_PORT" -u "$OJ_DB_USER" \
-    --no-tablespaces --single-transaction --skip-lock-tables --set-gtid-purged=OFF \
-    --default-character-set=utf8mb4 "$OJ_DB_NAME" > "$WORK/l_oj_source.sql" \
-    || die "mysqldump 源库失败（$SRC_DESC）"
-[ -s "$WORK/l_oj_source.sql" ] || die "源库快照为空"
+# ---------- 1. 数据库隔离 ----------
+section "准备：数据库隔离"
+if [ "$SHARED_DB" = "1" ]; then
+    info "使用共享/CI 数据库: ${OJ_DB_USER}@${OJ_DB_HOST}:${OJ_DB_PORT}/${OJ_DB_NAME}"
+    mysql_root -N -B -e "SELECT 1" >/dev/null || die "root 无法连接共享 MySQL（检查 OJ_DB_ROOT_USER/OJ_DB_ROOT_PASS）"
+    mysql_oj -N -B -e "SELECT 1" >/dev/null 2>&1 || die "应用账号无法连接共享 MySQL"
+    has_submission="$(mysql_oj -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$OJ_DB_NAME' AND table_name='submission'" 2>/dev/null || echo 0)"
+    [ "$has_submission" = "1" ] || die "共享库尚未初始化（缺少 submission 表）"
+    export OJ_DB_HOST OJ_DB_PORT OJ_DB_USER OJ_DB_PASS OJ_DB_NAME
+else
+    # 说明：只读取本机开发库制作快照，之后所有测试只写私有库。
+    SRC_DESC="${OJ_DB_USER}@${OJ_DB_HOST}:${OJ_DB_PORT}/${OJ_DB_NAME}"
+    info "从开发库制作只读快照: $SRC_DESC"
+    MYSQL_PWD="$OJ_DB_PASS" mysqldump --protocol=tcp -h "$OJ_DB_HOST" -P "$OJ_DB_PORT" -u "$OJ_DB_USER" \
+        --no-tablespaces --single-transaction --skip-lock-tables --set-gtid-purged=OFF \
+        --default-character-set=utf8mb4 "$OJ_DB_NAME" > "$WORK/l_oj_source.sql" \
+        || die "mysqldump 源库失败（$SRC_DESC）"
+    [ -s "$WORK/l_oj_source.sql" ] || die "源库快照为空"
 
-mysqld --no-defaults --initialize-insecure --user="$(id -un)" --datadir="$DB_DIR/data" \
-    --innodb-buffer-pool-size=64M >"$DB_DIR/init.log" 2>&1 \
-    || { tail -n 30 "$DB_DIR/init.log" >&2; die "私有 MySQL 初始化失败"; }
-( exec setsid mysqld --no-defaults --datadir="$DB_DIR/data" --user="$(id -un)" \
-    --bind-address=127.0.0.1 --port="$DB_PORT" --socket="$DB_SOCK" \
-    --pid-file="$DB_DIR/mysqld.pid" --log-error="$DB_DIR/mysqld.err" \
-    --mysqlx=0 --skip-log-bin --skip-name-resolve --innodb-buffer-pool-size=64M ) \
-    </dev/null >"$DB_DIR/mysqld.out" 2>&1 &
-DB_LAUNCH_PID=$!
-ready=0
-for _ in $(seq 1 100); do
-    if mysql_root -e "SELECT 1" >/dev/null 2>&1; then ready=1; break; fi
-    sleep 0.1
-done
-[ "$ready" = "1" ] || { tail -n 30 "$DB_DIR/mysqld.err" >&2; die "私有 MySQL 未就绪"; }
+    mysqld --no-defaults --initialize-insecure --user="$(id -un)" --datadir="$DB_DIR/data" \
+        --innodb-buffer-pool-size=64M >"$DB_DIR/init.log" 2>&1 \
+        || { tail -n 30 "$DB_DIR/init.log" >&2; die "私有 MySQL 初始化失败"; }
+    ( exec setsid mysqld --no-defaults --datadir="$DB_DIR/data" --user="$(id -un)" \
+        --bind-address=127.0.0.1 --port="$DB_PORT" --socket="$DB_SOCK" \
+        --pid-file="$DB_DIR/mysqld.pid" --log-error="$DB_DIR/mysqld.err" \
+        --mysqlx=0 --skip-log-bin --skip-name-resolve --innodb-buffer-pool-size=64M ) \
+        </dev/null >"$DB_DIR/mysqld.out" 2>&1 &
+    DB_LAUNCH_PID=$!
+    ready=0
+    for _ in $(seq 1 100); do
+        if mysql_root -e "SELECT 1" >/dev/null 2>&1; then ready=1; break; fi
+        sleep 0.1
+    done
+    [ "$ready" = "1" ] || { tail -n 30 "$DB_DIR/mysqld.err" >&2; die "私有 MySQL 未就绪"; }
 
-mysql_root <<SQL || die "创建私有库/用户失败"
+    mysql_root <<SQL || die "创建私有库/用户失败"
 CREATE DATABASE l_oj CHARACTER SET utf8mb4;
 CREATE USER 'oj'@'127.0.0.1' IDENTIFIED BY '$DB_PASS';
 GRANT ALL PRIVILEGES ON l_oj.* TO 'oj'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
-MYSQL_PWD="$DB_PASS" mysql --protocol=tcp -h 127.0.0.1 -P "$DB_PORT" -u oj l_oj < "$WORK/l_oj_source.sql" \
-    || die "导入私有库失败"
-export OJ_DB_HOST=127.0.0.1
-export OJ_DB_PORT="$DB_PORT"
-export OJ_DB_USER=oj
-export OJ_DB_PASS="$DB_PASS"
-export OJ_DB_NAME=l_oj
-info "私有库已就绪: oj@127.0.0.1:$DB_PORT/l_oj"
+    MYSQL_PWD="$DB_PASS" mysql --protocol=tcp -h 127.0.0.1 -P "$DB_PORT" -u oj l_oj < "$WORK/l_oj_source.sql" \
+        || die "导入私有库失败"
+    export OJ_DB_HOST=127.0.0.1
+    export OJ_DB_PORT="$DB_PORT"
+    export OJ_DB_USER=oj
+    export OJ_DB_PASS="$DB_PASS"
+    export OJ_DB_NAME=l_oj
+    info "私有库已就绪: oj@127.0.0.1:$DB_PORT/l_oj"
+fi
 
 # 清掉从源库继承的队列残留；让第 1 题慢程序有足够墙钟但 CPU 仍由题目限制约束。
 sql "DELETE FROM submission WHERE state IN ('pending','judging');" >/dev/null || die "清理私有库队列残留失败"
+ORIG_Q1_CPU_LIMIT="$(sql "SELECT cpu_limit FROM problem WHERE number='1'")"
+[ -n "$ORIG_Q1_CPU_LIMIT" ] || die "私有库缺少第 1 题"
 sql "UPDATE problem SET cpu_limit=10 WHERE number='1';" >/dev/null || die "调整私有库题目限制失败"
 Q1_UID="$(sql "SELECT id FROM user WHERE username='regress01'")"
 ADMIN_UID="$(sql "SELECT id FROM user WHERE username='admin01'")"
@@ -546,7 +588,7 @@ else
     if wait_state "$f4_id" judging 15; then
         f4_pid="$(cat "$ENV_WORKDIR/run/oj.pid")"
         f4_log_start="$(wc -l < "$OJ_LOG")"
-        mysql_root -N -B -e "SELECT id FROM information_schema.processlist WHERE user='oj'" 2>/dev/null | while read -r conn; do
+        mysql_root -N -B -e "SELECT id FROM information_schema.processlist WHERE user='$OJ_DB_USER'" 2>/dev/null | while read -r conn; do
             [ -n "$conn" ] && mysql_root -e "KILL $conn" >/dev/null 2>&1 || true
         done
         if wait_pid_exit "$f4_pid" 25; then
