@@ -1,0 +1,12 @@
+{
+  "name": "my-oj-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OnlineJudge 浏览器关键路径 E2E（Playwright）",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

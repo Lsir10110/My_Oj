@@ -32,3 +32,10 @@ apps/oj_server/oj_server
 
 # 发布临时目录/记录（本地，不跟踪）
 .release/
+
+# 浏览器 E2E 依赖与产物（本地/CI，不跟踪）
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/
+e2e/playwright/.cache/

@@ -571,13 +571,14 @@ systemctl list-timers my-oj-backup.timer
 
 ## 持续集成（GitHub Actions）
 
-仓库内置 `.github/workflows/ci.yml`，在 GitHub 上每次 push 到 `master`/`main`、PR 和手工触发时运行三个并行 job：
+仓库内置 `.github/workflows/ci.yml`，在 GitHub 上每次 push 到 `master`/`main`、PR 和手工触发时运行四个并行 job：
 
 | job | 做什么 |
 | --- | --- |
-| `static` | 检查所有 shell 脚本的语法（`bash -n`）、Python 脚本语法与关键文件是否存在 |
+| `static` | 检查所有 shell 脚本的语法（`bash -n`）、Python 脚本语法、E2E JS 语法与关键文件是否存在 |
 | `build-unit` | 在全新 MySQL 8.0 service container 中构建两个服务，执行 001–024 全量迁移、导入 140 题，并跑 `run_regression.sh --unit-only` |
 | `integration-rootless` | 在另一台全新 MySQL 8.0 中执行同样的初始化，然后无 root 运行 `ci_rootless.sh`：sync judge → async/管理端/草稿/题目状态 → 故障注入（共享 CI 库模式） |
+| `e2e-browser` | 在全新 MySQL 8.0 中构建服务、初始化题库，安装 Playwright Chromium，运行 `browser_e2e.sh`：登录/密码显示隐藏、多语言草稿、提交与做题状态、管理端 Python 模板编辑 |
 
 CI 使用独立的临时 MySQL 容器、临时题库副本、随机端口和随机 token，不接触生产服务、不写仓库题库，也不会发真实邮件。`.github/workflows/ci.yml` 是 GitHub Actions 的入口；Gitee 作为镜像同步提交，可在镜像侧另行接入流水线。
 
@@ -598,6 +599,20 @@ OJ_CI_YES=1 OJ_DB_ROOT_USER=root OJ_DB_ROOT_PASS=root \
   OJ_DB_HOST=127.0.0.1 OJ_DB_PORT=3306 OJ_DB_USER=oj OJ_DB_PASS=oj123456 OJ_DB_NAME=l_oj \
   ./scripts/test/ci_rootless.sh --logdir /tmp/oj_ci_logs
 ```
+
+**浏览器关键路径 E2E（D2-c）**：用 Playwright Chromium 在无头浏览器里走真实页面，默认在本机临时 `test_env`（async）运行，不修改仓库题库。先安装 Node 依赖与浏览器：
+
+```bash
+cd e2e
+npm ci
+npx playwright install chromium
+cd ..
+./scripts/test/browser_e2e.sh              # 交互确认后启动临时环境并跑 4 个关键路径
+./scripts/test/browser_e2e.sh --logdir /tmp/oj_e2e_logs
+```
+
+- 脚本会启动临时 `test_env`、创建/重置 `e2euser01`（普通用户）与 `e2eadmin01`（管理员）、清理两者草稿和提交，然后运行登录/密码显示隐藏、多语言草稿隔离与刷新恢复、提交与状态流转、管理端 Python 模板编辑。
+- 需要能写入目标 `OJ_DB_*` 库（不是生产库）；非交互环境需 `CI=true` 或 `OJ_E2E_YES=1`。`browser_e2e.sh` 会归档临时服务日志，失败时保留 `e2e/test-results/` 与 `e2e/playwright-report/`。CI 的 `e2e-browser` job 自动完成同样步骤并上传失败产物。
 
 ## 测试
 
@@ -659,6 +674,8 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | --- | --- | --- |
 | `ci_db_init.sh` | - | CI/全新空库初始化：需要 root，建 `l_oj` 与遗留空表 `oj.user`，执行 001–024 迁移并导入 140 题；拒绝非空库与误连生产 |
 | `ci_rootless.sh` | 3 阶段 | CI/无 root 集成入口：sync judge → async（async/admin/draft/problem_status）→ 故障注入共享库模式；日志可上传 |
+| `browser_e2e.sh` | 4 | 浏览器关键路径 E2E（Playwright Chromium）：启动临时 `test_env`、准备 e2e 专用账号、跑页面用例并归档日志；需要 `e2e/node_modules` 与浏览器 |
+| `e2e_seed.sh` | - | 浏览器 E2E 账号准备：创建/复用 `e2euser01`/`e2eadmin01`，清理两者草稿与提交；只能由 `browser_e2e.sh` 在临时环境调用 |
 | `run_regression.sh` | 14 相位 | 一条命令按相位编排下表全部脚本（需 root 切换服务）；用法见本节开头 |
 | `judge_regression.sh` | 110 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
