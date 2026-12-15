@@ -30,6 +30,17 @@ namespace ns_metric_model
         int recent_failed = 0;
         int avg_time_ms = 0;
         int max_time_ms = 0;
+        // D3-b：等待/编译/墙钟与重排、后端失败、机器资源聚合
+        int avg_wait_ms = 0;
+        int max_wait_ms = 0;
+        int avg_compile_ms = 0;
+        int max_compile_ms = 0;
+        int avg_run_wall_ms = 0;
+        int max_run_wall_ms = 0;
+        int recent_requeues = 0;
+        int recent_backend_failures = 0;
+        int min_disk_free_mb = 0;
+        long long sum_temp_bytes = 0;
     };
 
     class MetricModel
@@ -62,7 +73,10 @@ namespace ns_metric_model
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql =
                 "INSERT INTO metric_sample(pending,judging,done,total,online_machines,total_machines,"
-                "recent_done,recent_failed,avg_time_ms,max_time_ms) VALUES(" +
+                "recent_done,recent_failed,avg_time_ms,max_time_ms,"
+                "avg_wait_ms,max_wait_ms,avg_compile_ms,max_compile_ms,"
+                "avg_run_wall_ms,max_run_wall_ms,recent_requeues,recent_backend_failures,"
+                "min_disk_free_mb,sum_temp_bytes) VALUES(" +
                 std::to_string(NonNegative(s.pending)) + "," + std::to_string(NonNegative(s.judging)) + "," +
                 std::to_string(NonNegative(s.done)) + "," + std::to_string(NonNegative(s.total)) + "," +
                 std::to_string(NonNegative(s.online_machines)) + "," +
@@ -70,7 +84,17 @@ namespace ns_metric_model
                 std::to_string(NonNegative(s.recent_done)) + "," +
                 std::to_string(NonNegative(s.recent_failed)) + "," +
                 std::to_string(NonNegative(s.avg_time_ms)) + "," +
-                std::to_string(NonNegative(s.max_time_ms)) + ")";
+                std::to_string(NonNegative(s.max_time_ms)) + "," +
+                std::to_string(NonNegative(s.avg_wait_ms)) + "," +
+                std::to_string(NonNegative(s.max_wait_ms)) + "," +
+                std::to_string(NonNegative(s.avg_compile_ms)) + "," +
+                std::to_string(NonNegative(s.max_compile_ms)) + "," +
+                std::to_string(NonNegative(s.avg_run_wall_ms)) + "," +
+                std::to_string(NonNegative(s.max_run_wall_ms)) + "," +
+                std::to_string(NonNegative(s.recent_requeues)) + "," +
+                std::to_string(NonNegative(s.recent_backend_failures)) + "," +
+                std::to_string(NonNegative(s.min_disk_free_mb)) + "," +
+                std::to_string(NonNegativeLong(s.sum_temp_bytes)) + ")";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "写入指标采样失败: " << mysql_error(&mysql_) << "\n";
@@ -89,7 +113,10 @@ namespace ns_metric_model
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql =
                 "SELECT id,DATE_FORMAT(sample_time,'%m-%d %H:%i'),pending,judging,done,total,"
-                "online_machines,total_machines,recent_done,recent_failed,avg_time_ms,max_time_ms "
+                "online_machines,total_machines,recent_done,recent_failed,avg_time_ms,max_time_ms,"
+                "avg_wait_ms,max_wait_ms,avg_compile_ms,max_compile_ms,"
+                "avg_run_wall_ms,max_run_wall_ms,recent_requeues,recent_backend_failures,"
+                "min_disk_free_mb,sum_temp_bytes "
                 "FROM metric_sample ORDER BY id DESC LIMIT " +
                 std::to_string(limit);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -117,6 +144,16 @@ namespace ns_metric_model
                 s.recent_failed = row[9] ? atoi(row[9]) : 0;
                 s.avg_time_ms = row[10] ? atoi(row[10]) : 0;
                 s.max_time_ms = row[11] ? atoi(row[11]) : 0;
+                s.avg_wait_ms = row[12] ? atoi(row[12]) : 0;
+                s.max_wait_ms = row[13] ? atoi(row[13]) : 0;
+                s.avg_compile_ms = row[14] ? atoi(row[14]) : 0;
+                s.max_compile_ms = row[15] ? atoi(row[15]) : 0;
+                s.avg_run_wall_ms = row[16] ? atoi(row[16]) : 0;
+                s.max_run_wall_ms = row[17] ? atoi(row[17]) : 0;
+                s.recent_requeues = row[18] ? atoi(row[18]) : 0;
+                s.recent_backend_failures = row[19] ? atoi(row[19]) : 0;
+                s.min_disk_free_mb = row[20] ? atoi(row[20]) : 0;
+                s.sum_temp_bytes = row[21] ? (long long)strtoull(row[21], nullptr, 10) : 0;
                 rows.push_back(s);
             }
             mysql_free_result(res);
@@ -143,6 +180,7 @@ namespace ns_metric_model
 
     private:
         static int NonNegative(int v) { return v < 0 ? 0 : v; }
+        static long long NonNegativeLong(long long v) { return v < 0 ? 0 : v; }
 
         MYSQL mysql_;
         std::mutex mtx_;

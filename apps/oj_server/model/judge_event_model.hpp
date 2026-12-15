@@ -109,18 +109,23 @@ namespace ns_judge_event_model
             return Recent(limit, out, "backend_fail");
         }
 
-        // 删除早于 days 天前的事件；返回删除条数。
-        int DeleteBefore(int days)
+        // 删除早于 days 天前的事件；单轮最多 limit 条，避免长事务/长锁。
+        // 返回删除条数（出错返回 -1）。
+        int DeleteBefore(int days, int limit = 10000)
         {
             if (days <= 0)
                 return 0;
+            if (limit < 1)
+                limit = 1;
+            if (limit > 10000)
+                limit = 10000;
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql = "DELETE FROM judge_event WHERE create_time < NOW() - INTERVAL " +
-                              std::to_string(days) + " DAY";
+                              std::to_string(days) + " DAY ORDER BY id LIMIT " + std::to_string(limit);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
                 LOG(ERROR) << "清理判题事件失败: " << mysql_error(&mysql_) << "\n";
-                return 0;
+                return -1;
             }
             return static_cast<int>(mysql_affected_rows(&mysql_));
         }

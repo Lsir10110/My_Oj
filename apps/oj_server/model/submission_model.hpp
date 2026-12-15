@@ -87,6 +87,29 @@ namespace ns_submission_model
         std::string create_time;
     };
 
+    // D3-b：近窗口的等待/编译/墙钟统计（毫秒）。
+    struct WindowTimingStats
+    {
+        int count = 0;
+        int avg_wait_ms = 0;
+        int max_wait_ms = 0;
+        int avg_compile_ms = 0;
+        int max_compile_ms = 0;
+        int avg_run_wall_ms = 0;
+        int max_run_wall_ms = 0;
+        long long requeues = 0;
+    };
+
+    // D3-b：近窗口提交的原始分组行；由 Control 聚合成四类分布。
+    struct DistributionRow
+    {
+        std::string language;
+        std::string mode;
+        std::string verdict;
+        int status = 0;
+        int count = 0;
+    };
+
     // 落库前的大小上限：防止一份疯狂刷屏的提交把表撑爆。
     // 真正的输出上限应该在 compile_server 做（S10），这里只是兜底。
     const size_t kMaxCodeBytes = 64 * 1024;
@@ -743,6 +766,90 @@ namespace ns_submission_model
                     *done = std::atoi(row[0]);
                 if (failed)
                     *failed = std::atoi(row[1]);
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        // D3-b：近 window_sec 秒已判完提交的等待/编译/墙钟统计。
+        // 等待只算 judge_attempt>0；编译/墙钟用 NULLIF 排除旧数据的 0 值。
+        bool TimingStats(int window_sec, WindowTimingStats *out)
+        {
+            if (out == nullptr)
+                return false;
+            if (window_sec <= 0)
+                window_sec = 3600;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::ostringstream sql;
+            sql << "SELECT COUNT(*),"
+                << " IFNULL(AVG(CASE WHEN judge_attempt>0 THEN queue_wait_ms END),0),"
+                << " IFNULL(MAX(CASE WHEN judge_attempt>0 THEN queue_wait_ms END),0),"
+                << " IFNULL(AVG(NULLIF(compile_time_ms,0)),0),"
+                << " IFNULL(MAX(compile_time_ms),0),"
+                << " IFNULL(AVG(NULLIF(run_wall_ms,0)),0),"
+                << " IFNULL(MAX(run_wall_ms),0),"
+                << " IFNULL(SUM(requeue_count),0)"
+                << " FROM submission WHERE state='done'"
+                << " AND finish_time IS NOT NULL"
+                << " AND finish_time >= NOW() - INTERVAL " << window_sec << " SECOND";
+            if (mysql_query(&mysql_, sql.str().c_str()) != 0)
+            {
+                LOG(ERROR) << "统计判题耗时扩展失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            MYSQL_ROW row = mysql_fetch_row(res);
+            if (row != nullptr)
+            {
+                out->count = row[0] ? std::atoi(row[0]) : 0;
+                out->avg_wait_ms = row[1] ? static_cast<int>(std::atof(row[1])) : 0;
+                out->max_wait_ms = row[2] ? std::atoi(row[2]) : 0;
+                out->avg_compile_ms = row[3] ? static_cast<int>(std::atof(row[3])) : 0;
+                out->max_compile_ms = row[4] ? std::atoi(row[4]) : 0;
+                out->avg_run_wall_ms = row[5] ? static_cast<int>(std::atof(row[5])) : 0;
+                out->max_run_wall_ms = row[6] ? std::atoi(row[6]) : 0;
+                out->requeues = row[7] ? std::strtoll(row[7], nullptr, 10) : 0;
+            }
+            mysql_free_result(res);
+            return true;
+        }
+
+        // D3-b：一次 GROUP BY 取回近窗口的提交分布。
+        bool Distribution(int window_sec, std::vector<DistributionRow> *out)
+        {
+            if (out == nullptr)
+                return false;
+            if (window_sec <= 0)
+                window_sec = 3600;
+            std::lock_guard<std::mutex> lock(mtx_);
+            std::ostringstream sql;
+            sql << "SELECT language, mode, verdict, status, COUNT(*)"
+                << " FROM submission WHERE state='done'"
+                << " AND finish_time IS NOT NULL"
+                << " AND finish_time >= NOW() - INTERVAL " << window_sec << " SECOND"
+                << " GROUP BY language, mode, verdict, status"
+                << " ORDER BY COUNT(*) DESC";
+            if (mysql_query(&mysql_, sql.str().c_str()) != 0)
+            {
+                LOG(ERROR) << "统计提交分布失败: " << mysql_error(&mysql_) << "\n";
+                return false;
+            }
+            MYSQL_RES *res = mysql_store_result(&mysql_);
+            if (res == nullptr)
+                return false;
+            out->clear();
+            MYSQL_ROW row;
+            while ((row = mysql_fetch_row(res)) != nullptr)
+            {
+                DistributionRow r;
+                r.language = row[0] ? row[0] : "";
+                r.mode = row[1] ? row[1] : "";
+                r.verdict = row[2] ? row[2] : "";
+                r.status = row[3] ? std::atoi(row[3]) : 0;
+                r.count = row[4] ? std::atoi(row[4]) : 0;
+                out->push_back(r);
             }
             mysql_free_result(res);
             return true;
