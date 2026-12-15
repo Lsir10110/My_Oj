@@ -149,7 +149,17 @@ jobs:
       - name: Initialize fresh database
         run: bash scripts/test/ci_db_init.sh
       - name: Rootless integration
-        run: ./scripts/test/ci_rootless.sh --logdir "$RUNNER_TEMP/ci-logs"
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-logs"
+          set +e
+          ./scripts/test/ci_rootless.sh --logdir "$RUNNER_TEMP/ci-logs" 2>&1 | tee "$RUNNER_TEMP/ci-logs/console.log"
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            msg=$(grep -E '\[FAIL\]|\[FATAL\]|\[STOP\]' "$RUNNER_TEMP/ci-logs/console.log" | tail -n 3 | tr '\n' ' ')
+            [ -n "$msg" ] || msg=$(tail -n 3 "$RUNNER_TEMP/ci-logs/console.log" | tr '\n' ' ')
+            echo "::error title=Rootless integration failed::${msg:0:3500}"
+          fi
+          exit "$rc"
       - name: Upload integration logs
         if: failure()
         uses: actions/upload-artifact@v4
