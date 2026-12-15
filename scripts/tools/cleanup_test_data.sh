@@ -2,7 +2,7 @@
 # M1-4 测试数据清理：默认 dry-run 只打印；加 --apply 才执行，执行前用 mysqldump 全库备份。
 #
 # 设计边界：
-#   * 只处理"明确列出的测试用户名"（默认 verify01/regress01/admin01），不按邮箱后缀/角色瞎猜；
+#   * 只处理"明确列出的测试用户名"（默认 verify01/regress01/admin01/e2euser01/e2eadmin01），不按邮箱后缀/角色瞎猜；
 #   * 删除这些账号本身，以及它们创作/产生的提交、主题、回复、点赞、举报、邮件令牌、审计日志；
 #   * 不碰题目、板块、站点配置，也不碰任何真实用户及其内容；
 #   * 可重复执行；清理完自动校验，不留给孤儿外键引用。
@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ "${#TARGET_USERS[@]}" -gt 0 ] || TARGET_USERS=(verify01 regress01 admin01)
+[ "${#TARGET_USERS[@]}" -gt 0 ] || TARGET_USERS=(verify01 regress01 admin01 e2euser01 e2eadmin01)
 
 q() { MYSQL_PWD="$DB_PASS" mysql -u"$DB_USER" -D"$DB_NAME" -N -B -e "$1"; }
 count() { q "SELECT COUNT(*) FROM $1" 2>/dev/null; }

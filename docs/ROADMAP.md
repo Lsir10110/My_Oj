@@ -1,6 +1,6 @@
 # 上线路线图（ROADMAP）
 
-> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1；M0/M1/S 阶段与判题增强 M3-1 已完成（2026-12-07～08），2026-12-09 修复 MySQL 重启导致的长连接失效；M1-1 等域名、M1-2 暂缓；下一步：功能开发与 UI/UX（P0–P4 改版已完成：首页/题库/题目页/提交列表与详情/认证与账号页/用户主页/论坛/题单/管理后台已换新壳，2026-12-10）
+> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1（2026-12-15 更新）：M0/M1/S、M2-1～M2-3、M3-1、M3-2（Python 3 ACM + A3 12 道函数题）、M4-1、M4-2、M4-4a/b（含 A1 草稿按语言隔离、A2 提交后才标记尝试）、UI/UX P0–P5、D1-a/b 无 root 临时环境与故障注入、D2-a/b/c CI 与浏览器 E2E 均已完成并推送；M1-1 HTTPS/CSRF、M1-2 提交频控按计划暂缓；下一步：进入 D3 可观测性设计评审，Java/M4-3 SPJ 按需另立项，产品功能暂缓。
 >
 > 本文是执行计划，不是完成态文档。项目现状见 [`README.md`](../README.md)，
 > 架构与接口见 [`architecture.md`](architecture.md)、[`api.md`](api.md)。
@@ -15,7 +15,7 @@
 5. **边界先行**：任务卡里的"只做/不做/兼容性"是验收的一部分，越界需求单独立项。
 6. **安全默认**：新接口必须鉴权 + 输入校验 + 审计；secret 只进本地 conf/环境变量，不进版本库；错误信息不泄露内部细节。
 7. **文档同步**：涉及接口/配置/部署的 commit 必须同步 `README.md` / `docs/api.md` / `docs/architecture.md` 中至少一处。
-8. **Git**：commit message 格式 `Mx-y 简短标题`，正文写"改动/回归/风险"；提交后推送到远端（当前仅 Gitee `origin`，GitHub 待绑定）。
+8. **Git**：commit message 使用现有约定（任务阶段 `Mx-y 简短标题`，后续增补可用 `feat:`/`fix:`/`test:`/`docs:` 等语义前缀），正文写"改动/回归/风险"；每次提交后同步推送 Gitee `origin` 与 GitHub `github` 双远端（GitHub Actions CI 在 push/PR 上运行）。
 9. **不重复清理与重复操作**：项目未上线阶段，回归创建的临时账号/提交/帖子默认保留（runner 默认不清理，`--cleanup` 才清）；增量编译优先，只有头文件布局/依赖变化才 `make clean`；备份恢复演练、全量检查、服务重启等按需执行，同一变更不重复做。
 
 ## 1. 目标与非目标
@@ -35,7 +35,7 @@
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
 - [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
-- [x] 全量回归（当前约 753 项，14 个脚本）+ 判题机故障演练通过（M0-4/M1/M3-1 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
+- [x] 全量回归（当前 818 项，14 个相位；另含故障注入 26 项、浏览器 E2E 4 项）+ 判题机故障演练通过（M0-4/M1/M3-1/D1-b 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
 - [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（开发库已清理，`admin` 已改强口令；回归测试数据按约定默认保留，上线前用 `--cleanup` 清理）；数据库口令非默认值（已外置到 `/etc/my-oj/db.env`，值仍为开发默认，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
@@ -43,22 +43,22 @@
 - 比赛系统、团队/班级、站内通知、图片上传、RSS、移动端 App。
 - 多机集群、容器化、Redis/MQ/ES、上云重写判题链路。
 - 手机号绑定、第三方登录。
-- 多语言判题：作为 M3-2，不阻塞上线。
+- 多语言判题：Python 3（ACM + 12 道函数式题）已在 M3-2/A3 落地；Java 后续按需独立评估，不阻塞上线。
 - 论坛 v2 的花哨功能（引用回复、标签聚合、精华页等）。
 
-## 2. 现状基线（更新 2026-12-09）
+## 2. 现状基线（更新 2026-12-15）
 
-- **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）、草稿自动保存（M4-4a）已在线。
-- **回归**：14 个脚本约 771 项（unit 80 = queue 8 + seccomp 3 + markdown 54 + metric_alert 15；judge 80、scale 12、judge_offline 80、offline 12、async 35、admin 170、forum 154、profile 14、problemlist 20、draft 15、problem_status 21、email 34、account 44）。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；2026-12-10 起按 753 口径记录，M2-1 增加 metric_alert 15 项与 admin 3 项后为 771。
+- **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）、草稿自动保存（M4-4a/A1 按语言隔离）、题目状态（M4-4b/A2 通过/尝试过）、Python 3（M3-2/A3，ACM + 12 道函数式题）均已实现并推送；D1-a/b 无 root 临时环境与故障注入、D2-a/b/c CI 与浏览器 E2E 已补齐。
+- **回归**：核心 14 相位 818 项（`--with-offline` 口径；unit 83 = queue 11 + seccomp 3 + markdown 54 + metric_alert 15；judge 110、scale 12、judge_offline 80、offline 12、async 38、admin 180、forum 154、profile 14、problemlist 20、draft 16、problem_status 21、email 34、account 44）；另有故障注入 26 项、浏览器 E2E 4 项；CI 四 job（static/build-unit/integration-rootless/e2e-browser）全绿（GitHub Actions run 49332239315）。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；计数口径演进见 §9。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
   - P0：无 HTTPS/TLS、Cookie 无 `Secure`、无 CSRF token（M1-1 待域名，上线前实施）；数据库备份已完成（M1-3）；邮件失败可见性已补（M1-6）；提交频控按 D4 暂缓。
-  - P1：重判已完成（M3-1）；单语言（M3-2 未排期）；指标已落库并有趋势/最小告警（M2-1 完成）；异步队列单 worker（现状，量小可接受）。
+  - P1：重判已完成（M3-1）；已支持 C++11 + Python 3（M3-2/A3：ACM 与 12 道函数式题，管理端可成对编辑模板）；指标已落库并有趋势/最小告警（M2-1 完成）；异步队列单 worker（现状，量小可接受；D1-b 已覆盖强杀/优雅停机/DB 闪断/判题机掉线等故障注入）。
   - 安全治理：数据库口令硬编码、service 未加固、判题机监听 `0.0.0.0`（M1-5a/M1-5b 已解决：`OJ_DB_*` 外置、单元加固、判题机默认回环）。
   - 数据：测试账号/提交/帖已清理（M1-4）；2026-12-08 起回归数据默认保留以加速回归，上线前用 `scripts/tools/cleanup_test_data.sh` 清理。
-  - 工程：仓库曾跟踪编译产物与第三方 zip（M0-2 已处理）；无 CI；回归脚本依赖 `backend=log` + `/tmp/oj.log`，与 systemd 运行方式不一致（M0-4 已用 runner 统一解决）。
-  - 文档：README 已于 2026-12-10 补齐迁移 002–018、`libboost-dev`、目录树与 `problems.sql` 步骤；架构/API/前端规范的历史漂移同批修正（见 §9）。
+  - 工程：仓库曾跟踪编译产物与第三方 zip（M0-2 已处理）；GitHub Actions CI 四 job 已落地（D2-a/b/c，含静态检查、构建单测、无 root 集成与浏览器 E2E）；回归脚本依赖 `backend=log` + `/tmp/oj.log` 的问题由 M0-4 runner 与 D1-a 临时环境统一解决。
+  - 文档：2026-12-15 文档收尾同步迁移 001–024、CI/E2E/故障注入说明、测试账号清理与全部实现记录；架构/API/前端规范/论坛设计的历史漂移同步修正；内部设计与评估文档只在本地维护（`.git/info/exclude` 忽略）。
 
 ## 3. 阶段总览
 
@@ -71,8 +71,8 @@
 | M3 | 判题增强 | 否 | 3–4 | M1 |
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
-顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；M2 最小集与上线流程暂缓（用户暂不追求上线）。S 阶段已全部完成（2026-12-07）。
-当前状态：M1 与 S 全部完成；M3-1 重判完成（2026-12-07）；M4-1 用户主页、M4-2 题单/每日一题完成（2026-12-09）；M4-4a 草稿自动保存、M4-4b 三态标识完成（2026-12-09）；M3-2、M4-3 未启动；M2-1 指标采样与最小告警已完成（2026-12-10）；M2-2 日志级别与审计 CSV 导出已完成（2026-12-11，本地 `1b1e83a`）；M2-3 单机发布与回滚脚本已完成（2026-12-11，本地 `d4210f2`）。UI/UX 改版 P0–P4 已完成（2026-12-10，全站换 arena 壳，管理后台以 `.admin-page` 兼容层迁移），P5 文档/前端收尾已完成（2026-12-10，旧壳删除、页脚片段统一）；下一步：M4-3 按需评估；M3-2 多语言非优先级。
+顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；S 阶段已全部完成（2026-12-07）；M2 最小集（M2-1～M2-3）与 D1/D2 增补已完成。
+当前状态：M1 与 S 全部完成；M3-1 重判、M4-1 用户主页、M4-2 题单/每日一题、M4-4a/b、M3-2（Python 3 ACM + A3 函数式 12 题）、UI/UX P0–P5、D1-a/b、D2-a/b/c、M2-1～M2-3 均已完成并推送；M4-3 未启动；下一步：进入 D3 可观测性设计评审；Java/M4-3 SPJ 按需另立项，产品功能暂缓。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -99,7 +99,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
   - 服务切换集中在 runner：停止/启动 systemd `oj_server`、写临时 conf、兜底停 `oj-regression-cs` 瞬态单元并清 `/tmp`；任一相位失败仍继续跑完并汇总，且能识别"脚本内部 FAIL 但 exit 0"的情况。
 - **测试脚本适配 systemd 环境**：email/account 支持 `OJ_MAIL_BACKEND=log`（不改生产 conf）；admin 移到异步相位（脚本按异步语义轮询）；forum 自带幂等种子并动态计数；offline 去掉硬编码服务机 IP（默认 `127.0.0.1`）；judge cookie 按 uid 隔离（避免 root/lsir 混跑写不进 cookie 而 401）；`queue_model_test` 适配 `Finish` 9 参签名。
 - **边界**：
-  - 只动测试脚本与文档，不动业务代码；不引入 CI。
+  - 只动测试脚本与文档，不动业务代码；不引入 CI（当时边界；CI 已由 D2 补齐）。
   - 回归使用 `/tmp/oj.log` + `backend=log`；生产 conf 在脚本结束时恢复原样。
   - 需要 `sudo systemctl restart oj_server` 时显式提示，允许 `--no-restart` 由操作者手工准备环境。
   - 测试数据由各脚本自建自清，runner 结束时再做一次兜底清理。
@@ -343,6 +343,17 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 - **提交拆分**：M3-2a 后端语言抽象与 Python（≤800 行）；M3-2b 前端/详情/回归（≤500 行）；Java 单独立项。
 - **回归**：judge 全量 + 每语言 A+B/CE/RE/TLE 矩阵；沙箱隔离不退化。
 - **验收**：三种结论映射正确；资源系数生效；老 C++ 提交不受影响。
+- **状态**：已完成并推送。M3-2 Python 3 ACM 初版（2026-12-11，`386414a`，文档 `21ea346`）；A3 扩展 12 道函数式题与判题机退出码映射（2026-12-14，`96a722d`）。
+- **实现（2026-12-11 初版）**：
+  - 迁移 `022_add_submission_language.sql`：`submission.language` 默认 `cpp`；模型/列表/详情/异步队列全链路带 language。
+  - `compile_server`：`compile.hpp::CompilePython()` 用 `py_compile` 做语法检查；`run.hpp` 用 `/usr/bin/python3` 执行，仍走 Landlock/seccomp/rlimit；Python CPU×3、内存×2；`MemoryError` 归一为 MLE（134），未捕获异常 RE（1）。
+  - `oj_server`：`/judge` 接收 `language`（默认 cpp），仅允许 `cpp/python3`；`RecordSubmission`/详情/列表落 language；题目页语言选择 + Ace mode 切换。
+- **实现（2026-12-14 A3 函数式扩展）**：
+  - 12 道函数题增加 `header.py`/`tail.py`；`Question` 读取 `header_py`/`tail_py` 并派生 `supports_python`（ACM 恒 true；函数题两文件齐全才 true）；提交时按语言追加对应 tail。
+  - 判题机退出码协议：0=AC、1=WA、2=RE（traceback 归一）；Python `MemoryError`/OOM 仍为 MLE（134）。
+  - 管理后台增加 `header.py`/`tail.py` 可编辑字段（函数题两者必须同时存在；ACM 模式清空）；无 Python 模板的 ACM 题提交 Python 返回 CE（-4）。
+  - 回归：`judge_regression` Python 函数 12/12 AC + WA/CE/RE 及无模板 CE；`admin_regression` 180 项通过；全量 818 项、fault 26、E2E 4 均通过。
+- **约定**：Python 函数题语言支持由模板文件自动派生，前端语言下拉只展示可用语言；管理后台模板修改即时重载；部署后需重启 `oj_server` 载入新模板。
 
 ### M4 用户价值功能（上线后按需）
 
@@ -351,13 +362,21 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | M4-1 | 用户主页：做题数、通过率、最近提交、日历热力图（SVG 手绘即可） | ≤500 行 |
 | M4-2 | 题单/每日一题：管理员维护题单、首页入口、完成度 | ≤600 行，1–2 commit |
 | M4-3 | SPJ/交互题：评估后单独立项 | ≥1000 行，必须拆分 |
-| M4-4 | 草稿自动保存与题目三态标识：编辑代码刷新可恢复（服务端+localStorage）；通过/未通过/尝试中三态覆盖题库、题单、题目页、首页每日一题与推荐 | 约 900–1100 行，拆 M4-4a/M4-4b |
+| M4-4 | 草稿按语言隔离自动保存（服务端+localStorage）与题目状态（通过/尝试过；提交过才标记）覆盖题库、题单、题目页、首页每日一题与推荐 | 约 1200 行，拆 M4-4a/M4-4b + A1/A2 后续 |
 
 **M4-1 实现记录（2026-12-09）**：设计见（未入库的）`docs/M4-1-user-home-design.md`。实现：`db02bec`（M4-1a：统计/最近提交/公开路由）、`1dc455c`（导航操作图标资产化 + 下拉「个人主页」入口）、`cb61002`（M4-1b：365 天提交热力图 SVG）；`36856a4` 修复作答页用户名无法展开下拉（移除 `NAVBAR_QUIET` 安静模式，全站导航行为一致）。M4-1c（提交记录用户名入口 + 文档 + runner 收录）见 §9。
 
 **M4-4 实现记录（2026-12-09）**：方案见（未入库的）`docs/M4-4-draft-and-status-plan.md`。M4-4a 草稿自动保存：`c1385a8`（迁移 018 `user_draft`、`user_draft_model` / `draft_control` / `draft_routes`、`/api/draft/{题号}` GET/POST/DELETE、限频/配额/64KB、备份恢复与清理脚本纳入新表、`draft_regression.sh` 15 项并入 runner）、`d22185a`（作答页恢复决策、1.2s 服务端防抖 + 400ms 本地缓冲、失焦/隐藏/离开 sendBeacon、提交成功与恢复初始代码清除、README/api/architecture/frontend-style 文档）。全量 `--with-offline` EXIT=0、0 失败 0 跳过（13 相位；draft 15 项）。
 
 **M4-4b 实现记录（2026-12-09）**：`8e602f8` 题目三态统一标识。新增 `model/problem_status_model.hpp`（批量聚合 `submission` 的 AC/提交数与 `user_draft` 是否存在的只读口径，`TESTQ` 一律排除；口径修订：仅有草稿才"尝试中"，提交过（含在途）即"未通过"）与查询接口 `BatchStatus`/`OneStatus`/`SolvedCounts`；`oj_control`（`/all_questions`、`/question/{n}`、`/api/recommend`）与 `problem_set_control`（题单列表/详情、`/api/daily`、`/api/problem_sets`）注入当前 uid；视图层新增 `st-pass/st-trying/st-failed` 胶囊与"—"匿名态，`problem_set_detail` 完成度只算 AC、离线条目显示"已下线"；首页每日一题/推荐/题单区块同步；新增 `problem_status_regression.sh`（21 项，自造账号与题单并自清理）接入 runner（14 相位），`problemlist_regression` 的旧"✓ 已通过"断言改为三态胶囊；README/api/architecture/frontend-style 同步。全量 `--with-offline` 两次执行，最终 EXIT=0、0 失败 0 跳过（14 相位约 660 项）。2026-12-09 用户验收后修订口径：只要提交过（含在途/编译错误等）即"通过/未通过"，不再算"尝试中"；"尝试中"仅限从未提交但保存过草稿。`problem_status_regression.sh` 增至 21 项（新增"已判非 AC 的题有草稿仍未通过"），模型聚合 SQL 移除 pending 维度，README/api/architecture/frontend-style/ROADMAP 同步。
+
+> **历史口径注记**：以上 M4-4a/M4-4b 记录保留 2026-12-09 当时的“草稿计入尝试中”口径；该口径已被 A2 取代（见下）。
+
+**A1 实现记录（2026-12-14）**：`5550db2` 草稿按语言隔离。迁移 `023_add_user_draft_language.sql` 增加 `user_draft.language` 并改主键 `(user_id, question_number, language)`；草稿 API 增加 `language`，旧请求默认 `cpp`；前端 LocalStorage key 与恢复流程按语言拆分，切换语言不弹确认、不保存模板；配额从 200 提升到 600。`draft_regression.sh` 扩展为 16 项。
+
+**A2 实现记录（2026-12-14）**：`efc99d8` “提交过才标记尝试”。`problem_status_model` 去掉 `user_draft` 查询：有 AC=通过、无 AC 但有任意提交（含 PENDING/CE/SE）=尝试过、无提交=不显示；删除“尝试中”态，切换语言/保存草稿不再改变状态；`problem_status_regression.sh` 21 项重写。
+
+**旧草稿语言修复（2026-12-14）**：`828463d` 迁移 024 修正旧单语言草稿误归 cpp 的历史数据，前端 `one_question.html` 清理旧通用 Python 模板并迁移本地草稿。
 
 **M4-2 实现记录（2026-12-09）**：`ebbe1dd`（M4-2a：`problem_set` / `problem_set_item` 迁移、model/control/view）、`daf044f`（M4-2b：管理端题单 CRUD 与条目排序、公开列表/详情与完成度、`/api/daily` 与 `/api/problem_sets`、首页入口、20 项回归脚本）。每日一题不落表：按本地日期 `days % 在架题数` 从 `status=0` 题号升序确定性选取，全站同一天同一题；完成标记为当前用户是否已 AC 该题。题单不增加全站导航项（避免 21 个模板 + 6 个静态页同步），入口在首页与提交记录用户主页。
 
@@ -387,14 +406,17 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | `forum_regression.sh` | 任意 | 论坛读写、权限、XSS、频率、举报、治理、审计 | 论坛/内容 |
 | `profile_regression.sh` | 任意 | 用户主页统计、最近提交、365 天热力图、空态/404、隐私/XSS | 用户主页/提交展示 |
 | `problemlist_regression.sh` | 任意（复用 `admin01`/`regress01`） | 题单公开页/完成度、管理端 CRUD 与排序、私有可见性、每日一题确定性、首页入口、审计 | 题单/每日一题 |
-| `draft_regression.sh` | 任意（复用 `admin01`/`regress01`） | 未登录 401、保存/读取/覆盖、限频 429、双账号隔离、删除幂等、64KB/128KB 边界、200 份配额、封禁 403、no-store | 草稿/作答页 |
-| `problem_status_regression.sh` | 任意（脚本自造账号与临时题单） | 匿名"—"、通过/尝试中/未通过、AC 优先、仅草稿算尝试中、提交过（含在途）即未通过、TESTQ 排除、账号隔离、题单完成度、已下线、分页 | 三态展示/题单完成度 |
+| `draft_regression.sh` | 任意（复用 `admin01`/`regress01`） | 未登录 401、保存/读取/覆盖、限频 429、双账号隔离、删除幂等、64KB/128KB 边界、按语言隔离、600 份配额、封禁 403、no-store | 草稿/作答页 |
+| `problem_status_regression.sh` | 任意（脚本自造账号与临时题单） | 匿名"—"、通过/尝试过、AC 优先、提交优先、仅草稿不影响状态、TESTQ 排除、账号隔离、题单完成度、已下线、分页 | 题目状态/题单完成度 |
 | `queue_model_test` | 编译 | 队列数据层 | 队列 |
 | `seccomp_test` | 编译 | 网络沙箱 | 沙箱 |
 | `markdown_test` | 编译 | Markdown 渲染/XSS | 题面/论坛渲染 |
 | `scale_check.sh` | 同步模式、root、conf 里 ≥2 台常驻实例 | 扩容分摊、探活摘除、自动恢复 | 调度/扩容 |
+| `metric_alert_test` | 编译 | 指标告警阈值与最小告警 | 指标/告警 |
+| `fault_injection_regression.sh` | 非 root；临时 MySQL 或 `--shared-db` | 强杀/TTL 回收、优雅停止、队列 attempt 幂等、DB 闪断看护、判题机掉线恢复、双 worker 抢占、并发重判、判题机持续不可用 | 队列/调度/发布前 |
+| `browser_e2e.sh` | Node + Playwright Chromium；非 root；可写目标库 | 登录密码显隐、语言/草稿隔离、提交与状态、管理端 Python 模板 | 前端/作答页/管理端 |
 
-- **全量回归** = 上表全部脚本 + 编译 + 冒烟（首页/登录/提交/管理/邮件队列）；用于大模块/单元完成、跨层改动和发布前，日常小改只跑针对性脚本或单测。
+- **全量回归** = `run_regression.sh` 编排的核心 14 相位（上表）+ 编译 + 冒烟；CI 另跑故障注入与浏览器 E2E，并包含静态/构建单测 job。用于大模块/单元完成、跨层改动和发布前，日常小改只跑针对性脚本或单测。
 - 回归产生的临时账号/提交/帖子**默认保留**（未上线阶段换取更快的复跑）；需要干净库时用 runner `--cleanup` 或 `scripts/tools/cleanup_test_data.sh`。
 - 当前 `systemd` 将日志写入 journal，而 email/account 脚本需要 `/tmp/oj.log`：已由 M0-4 runner 统一解决，不手工改生产 conf。
 
@@ -405,7 +427,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 1. **构建**：源码构建成功；`oj_server`/`compile_server` 版本与预期提交一致。
 2. **回归**：全量回归全绿；判题机故障演练、扩容演练通过。
 3. **安全**：HTTPS/HSTS；Cookie `Secure`；CSRF；登录锁定（现有）；默认/测试口令已清；8081/3306 不对外；防火墙只开 80/443/22。提交频控按 D4 暂缓，上线后观察队列。
-4. **数据**：备份成功且恢复演练通过；迁移到最新编号（当前 021，只增不改）；测试数据为 0。
+4. **数据**：备份成功且恢复演练通过；迁移到最新编号（当前 024，只增不改）；测试数据为 0。
 5. **邮件**：真实发信成功；`base_url` 与域名一致；退信/重试队列可见。
 6. **服务**：`systemctl enable` 开机自启；重启后自动恢复；磁盘余量 > 20%；日志轮转生效。
 7. **监控**：判题机离线、队列积压、备份失败至少各有一个告警出口。
@@ -433,12 +455,12 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | D3 | 注册策略 | 开放注册 + 强制邮箱验证 | 已定（2026-12-07） |
 | D4 | 提交频控 | 小范围阶段暂不做；触发条件见 M1-2 | 已定（2026-12-07） |
 | D5 | 备份位置 | 本机独立目录 + 定期拷贝到另一台设备 | 已定（2026-12-07） |
-| D6 | GitHub 远端 | 暂只推 Gitee，后续再加 GitHub | 已定（2026-12-07） |
-| D7 | 多语言优先级 | Python 优先，非当前优先项，作为后续拓展 | 已定（2026-12-07） |
+| D6 | GitHub 远端 | 已绑定 `github` 并双推；GitHub Actions CI 运行中 | 已定（2026-12-07），已落实（2026-12-14） |
+| D7 | 多语言优先级 | Python 已落地（M3-2 + A3）；Java 按需独立评估 | 已定（2026-12-07），Python 已落实（2026-12-14） |
 
 ## 9. 进度记录
 
-> 计数口径：2026-12-10 前部分记录把 unit 记作 62，漏计 `seccomp_test` 的 3 项；当前口径为 unit 65、全量 `--with-offline` 753 项。历史行保留当时写法，P4 行标注“旧口径”，本文基线按 753 记录。
+> 计数口径：2026-12-10 前部分记录把 unit 记作 62，漏计 `seccomp_test` 的 3 项；2026-12-11 至 2026-12-14 逐步增补后，当前口径为 unit 83（queue 11 + seccomp 3 + markdown 54 + metric_alert 15）、核心 14 相位 `--with-offline` 818 项；另有故障注入 26 项、浏览器 E2E 4 项。历史行保留当时写法。
 
 > 行序按完成时间排列（2026-12-09 回填 commit，便于对照 git 历史）。
 
@@ -494,3 +516,13 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-10 | P4 管理后台换新壳（arena 兼容层 + 双主题） | f32b9aa | 全量 `--with-offline` EXIT=0、0 失败 0 跳过（14 相位 750 项旧口径：unit 62/judge 80/scale 12/judge_offline 80/offline 12/async 35/admin 167/forum 154/profile 14/problemlist 20/draft 15/problem_status 21/email 34/account 44）；13 个管理端模板对应页面 curl 200、无旧资源引用 | 13 个 admin 模板换 arena 壳（首屏主题恢复/shell/page/admin-page/sticky 管理导航/统一页脚），移除 oj.css+jQuery+navbar.js；`arena.css` 增约 340 行 `.admin-page` 兼容层映射旧类名，`.board`/`.entry` 不污染公开页；`oj_view` 10 处 NAV 改 `ArenaNavHtml()`，修正重复 `current`；旧壳文件保留未删；P0–P4 收口 |
 | 2026-12-10 | M2-1 指标采样落库 + 最小告警 | 26928d2 | unit 80（新增 metric_alert 15）、admin 170（新增趋势/失败率/采样 3 项）、async 35 全绿；迁移 019 应用；临时离线机触发 `metric_alert` 审计并页面显示，随后恢复 | `metric_sample` 表 + 后台 60s 采样/6h 清理；`/admin/metrics` SE 失败卡/内联 SVG 趋势/告警区；阈值化 `metric_alert` 审计 + 同步告警邮件；`metrics.json` 新字段；README/api/architecture 同步 |
 | 2026-12-10 | P5 文档/前端收尾（审计 0.1–0.4 + 第 1/2 步） | 7d02081 | clean build；unit 65、admin 167、forum 154、profile 14、problemlist 20、draft 15、problem_status 21 全绿；13 个管理页 curl 200；备份 MANIFEST 16 张表含题单两表；全量 `--no-restart` 的 email/account 因 systemd 服务非 log 后端失败（环境限制，非 UI 回归） | README 迁移 002–018/Boost/目录树；architecture 三态+DbWatchdog；api 草稿错误码域；backup/restore 16 表；frontend-style 按 Arena 重写；`partials/footer.html`+27 页 `{{FOOT}}`；论坛作者链 `/user/{name}`；删除 oj.css/navbar.js/navboot.js/nav.html；补 search/chevron-down/login 图标 |
+| 2026-12-11 | M3-2 多语言判题（Python 3 后端 + 前端） | `386414a`（文档 `21ea346`） | 临时 18080/18085 同步 judge 回归 `PASS=93 FAIL=0`（含 Python AC/WA/CE/TLE/MLE/RE、函数式拒绝、非法语言、落库/页面、批量接口）；异步 Python 提交 AC 且 language 落库 | 迁移 022 `submission.language`；`CompilePython`（py_compile）+ `/usr/bin/python3` 运行；Python 仅 ACM，CPU×3/内存×2；`MemoryError`→MLE（134），未捕获异常→RE（1）；`/judge` language 校验、函数式直接 CE（-4）；题目页语言选择、提交列表/详情显示语言；回归脚本新增 Python 矩阵；README/api/architecture/ROADMAP 同步；A3 函数式扩展见后续行 |
+| 2026-12-14 | A1 草稿按语言隔离 | `5550db2` | 同步 judge 109、draft 16 全绿；A1 回归覆盖双语言隔离、旧请求默认 cpp、600 配额 | 迁移 023 `user_draft.language` + 主键 `(user_id, question_number, language)`；草稿 API 与前端按语言保存/恢复；切换语言不覆盖、不弹确认；配额 200→600；README/api/architecture/ROADMAP 同步 |
+| 2026-12-14 | A2 “提交过才标记尝试” | `efc99d8` | 同步 judge 109、admin 180、problem_status 21 全绿 | 状态模型去掉 `user_draft` 聚合；有 AC=通过、无 AC 但有任意提交=尝试过、无提交=不显示；删除“尝试中”态；切换语言/保存草稿不改状态；文案“尝试过”；README/api/architecture/ROADMAP 同步 |
+| 2026-12-14 | A3 Python 函数式题 | `96a722d` | 818 项全量 + fault 26 + E2E 4 全绿；judge 110、admin 180 | 12 道函数题 `header.py`+`tail.py`；判题 0/1/2 退出码（0 AC/1 WA/2 RE，traceback→2）；`supports_python` 由模板派生；管理后台 Python 模板字段与合法性/成对校验；前端语言下拉仅显示可用语言；同批修复登录页密码显示/隐藏按钮；README/api/architecture/ROADMAP 同步 |
+| 2026-12-14 | 旧草稿语言修复 | `828463d` | 定向校验清理脚本单元测试与 DB 数据修复 | 迁移 024 修正旧单语言草稿语言标记（旧 cpp 行中仅含 Python 代码/通用模板的导出为 python3）；`one_question.html` 清理旧通用 Python 模板并迁移本地草稿（localStorage/服务端）；仅数据修复，无 schema 变更 |
+| 2026-12-14 | D1-a 无 root 临时环境与测试脚本适配 | `785a627` | `test_env.sh` selftest 通过，judge 回归在临时环境通过；`--unit-only` 说明同步 | `scripts/test/test_env.sh`（start/stop/status/selftest；临时 OJ + compile 端口 18xxx；拒绝生产端口；日志走 log/临时目录；导出 `OJ_MAIL_CONF`）；`judge_regression.sh` 适配 `OJ_BASE`/`OJ_RUNNER`/`OJ_LOG`；README 更新 |
+| 2026-12-14 | D1-b 故障注入回归 | `ecc00f5` | 26/26 通过；judge 110、queue 11；全量回归不受影响 | `scripts/test/fault_injection_regression.sh` 覆盖 F1–F8（强杀/TTL、优雅停止、队列 attempt 幂等、DB 看门狗、判题机掉线/全下线、双 worker 重复领取、并发重判、判题机持续不可用）；私有临时 MySQL 隔离；fault 脚本与 `db_env.sh`/`fake_compile_server.py`/`queue_model_test.cc`/`judge_regression.sh` 同步；`--keep` 保留环境 |
+| 2026-12-14 | D2-a CI 基础（static/build-unit） | `1d7c0cd` | GitHub Actions 首次全绿（run 49325443670）；build-unit 含编译 + 4 个单测 | `.github/workflows/ci.yml` 四个 job；`scripts/test/ci_db_init.sh` 从 001–024 初始化空库并导入 140 题、校验迁移账本；ubuntu-24.04 + MySQL 8 service |
+| 2026-12-14 | D2-b CI 无 root 集成 | `3555989` | CI 全绿；`ci_rootless.sh` 本地 8 相位 0 失败（judge 109/async 38/admin 180/draft 16/status 21/fault 26 等） | `scripts/test/ci_rootless.sh` 编排同步 judge、异步 async/admin/draft/problem_status、shared-db fault；`admin_regression.sh`/`async_regression.sh` 支持 `OJ_QUESTIONS_DIR`；`fault_injection_regression.sh --shared-db`；README CI 段与 .gitignore |
+| 2026-12-15 | D2-c 浏览器 E2E | `192f2d1` | CI 四 job 全绿（run 49332239315）；本地 Chromium E2E 4/4 | `e2e/` Playwright 配置与用例（登录密码显隐、语言/草稿、提交/状态、管理端 Python 模板）；`e2e_seed.sh`/`browser_e2e.sh`；CI `e2e-browser` job 与静态检查；README 更新 |

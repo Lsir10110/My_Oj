@@ -197,7 +197,7 @@ apps/oj_server/questions/
 | `user_draft` | `(user_id, question_number, language)` 主键、`code`、`updated_at` | 登录用户每道题每种语言一份代码草稿；提交成功/恢复初始代码时删除当前语言，不保留历史版本 |
 | `metric_sample` | `sample_time`、`pending/judging/done/total`、在线/总判题机、近 1 小时判完/失败/耗时 | M2-1 运行指标采样；默认 60 秒一条，按保留天数清理 |
 
-升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–019` 为增量。
+升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–024` 为增量。
 
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、

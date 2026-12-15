@@ -62,11 +62,15 @@
 ```
 my-oj/
 ├── README.md                    本文件
+├── VERSION                      版本号（发布/回滚脚本读取）
+├── .github/workflows/ci.yml     GitHub Actions（静态检查、构建单测、无 root 集成、浏览器 E2E）
 ├── docs/
+│   ├── ROADMAP.md               上线路线图：阶段任务、回归矩阵与上线检查单
 │   ├── architecture.md          架构、判题链路、沙箱、数据模型
 │   ├── api.md                   HTTP 接口与错误码
 │   ├── forum-design.md          论坛设计：边界、数据模型、分阶段计划
-│   └── frontend-style.md        前端设计约定
+│   ├── frontend-style.md        前端设计约定
+│   └── STRUCTURE_PLAN.md        结构重排方案（S 阶段）
 ├── libs/
 │   ├── common/                  公共模块（Log / Util / Crypto / Jwt / JudgeToken）
 │   └── vendor/httplib.h         header-only HTTP 库
@@ -124,11 +128,12 @@ my-oj/
 │   │   │       ├── ui/          arena.css、nav-arena.js
 │   │   │       └── icons/       操作图标 SVG（24×24，currentColor）
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–022）
-├── deploy/                      systemd 单元、备份/恢复与部署脚本
+├── db/migrations/               数据库脚本（建库与增量升级 001–024）
+├── deploy/                      systemd 单元、备份/恢复与发布脚本
 ├── scripts/
-│   ├── test/                    回归脚本与数据层单测
+│   ├── test/                    回归、CI 与浏览器 E2E 脚本、数据层单测
 │   └── tools/                   测试数据清理与题库生成/校验工具
+├── e2e/                         Playwright 浏览器 E2E（Node 依赖在 e2e/ 内，node_modules 不入库）
 ```
 
 ## 依赖
@@ -164,7 +169,7 @@ cd /path/to/my-oj
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–022），全新库可整目录顺序执行
+# 其余升级脚本按编号顺序执行（002–024），全新库可整目录顺序执行
 for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-9]_*.sql db/migrations/02[0-9]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
@@ -283,7 +288,7 @@ mysql -uoj -poj123456 -D l_oj -e "UPDATE user SET role=1 WHERE username='你的�
 
 ### 6. 清理测试数据（上线前）
 
-测试与回归会在库里留下 `verify01`、`regress01`、`admin01` 及其提交/帖子/审计日志。上线前执行：
+测试与回归会在库里留下 `verify01`、`regress01`、`admin01`、`e2euser01`、`e2eadmin01` 及其提交/帖子/审计日志。上线前执行：
 
 ```bash
 cd /path/to/my-oj
@@ -291,7 +296,7 @@ scripts/tools/cleanup_test_data.sh            # 默认 dry-run：只列清单，
 scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再在单事务里删除
 ```
 
-- 默认目标账号：`verify01 regress01 admin01`；清理其他测试账号用 `--user 用户名`（可重复）。
+- 默认目标账号：`verify01 regress01 admin01 e2euser01 e2eadmin01`；清理其他测试账号用 `--user 用户名`（可重复）。
 - 只按"明确列出的用户名"删除，不按角色/邮箱后缀猜；不碰题目、板块、站点配置与真实用户。
 - 备份位置 `scripts/tools/cleanup_backups/`（权限 600、已 gitignore）；回滚：
 
@@ -300,7 +305,8 @@ scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再
   ```
 
 - 脚本可重复执行，结束时自动校验目标数据为 0。回归 runner 结束时会用本工具清理它自建的
-  `regress01`/`admin01`，不会动其它账号。
+  `regress01`/`admin01`，不会动其它账号。浏览器 E2E 自建的 `e2euser01`/`e2eadmin01` 也在默认清单中；
+  CI 使用一次性数据库，本地跑过 E2E 后可直接执行默认清理。
 
 ## 配置参考
 
@@ -540,21 +546,21 @@ systemctl list-timers my-oj-backup.timer
 ./deploy/release.sh --dry-run
 
 # 正式发布；--migrate 只传本次新增迁移（备份成功后才会执行）
-./deploy/release.sh --migrate db/migrations/022_xxx.sql
+./deploy/release.sh --migrate db/migrations/024_repair_user_draft_language.sql
 
 # 开发机只验证构建和冒烟，不重启 systemd
 ./deploy/release.sh --allow-dirty --skip-restart
 ```
 
 - 默认要求 git 工作区干净；`--allow-dirty` 仅供开发机。
-- 迁移文件必须显式传入，脚本不会自动跑 `db/migrations/` 全目录（`020`、`022` 等 `ALTER` 不幂等）。执行过的迁移写入 `schema_migration`，重复传入会跳过。
+- 迁移文件必须显式传入，脚本不会自动跑 `db/migrations/` 全目录（`020`、`022`、`023` 等 `ALTER` 不幂等；`024` 是数据修复）。执行过的迁移写入 `schema_migration`，重复传入会跳过。
 - 重启使用 `sudo -n systemctl restart oj_server`；没有无交互 sudo 会失败并回滚二进制。
 - 数据库失败回滚不自动执行，脚本会打印备份路径和 `restore.sh` 命令，由人工确认后恢复。
 - 发布记录追加到本地 `.release/releases.log`（不跟踪、不 push）；题库/配置密钥仍按备份章节单独保管。
 
 **验证**：2026-12-11 在开发机执行 `--allow-dirty --skip-restart`，备份、两个服务构建、`GET /` 冒烟均通过；`--dry-run` 不落盘。无 sudo 环境尚未执行真实 `systemctl restart`，上线前需在目标机跑一次完整发布并验证回滚。
 
-## UI/UX 改版（P0–P4）
+## UI/UX 改版（P0–P5）
 
 2026-12-09 起按设计评估文档（`docs/ui-redesign-evaluation.md`，按约定**不入 Git**）实施新前端：
 先做 P0 基础层，再按页面分批迁移。当前状态：
@@ -613,10 +619,11 @@ cd ..
 
 - 脚本会启动临时 `test_env`、创建/重置 `e2euser01`（普通用户）与 `e2eadmin01`（管理员）、清理两者草稿和提交，然后运行登录/密码显示隐藏、多语言草稿隔离与刷新恢复、提交与状态流转、管理端 Python 模板编辑。
 - 需要能写入目标 `OJ_DB_*` 库（不是生产库）；非交互环境需 `CI=true` 或 `OJ_E2E_YES=1`。`browser_e2e.sh` 会归档临时服务日志，失败时保留 `e2e/test-results/` 与 `e2e/playwright-report/`。CI 的 `e2e-browser` job 自动完成同样步骤并上传失败产物。
+- 若启动 Chromium 时报缺少系统库，执行 `sudo npx playwright install-deps chromium`（或安装对应发行版依赖）；CI 使用 `npx playwright install --with-deps chromium`。
 
 ## 测试
 
-所有脚本都在 `scripts/test/` 下，从仓库根目录执行，无需额外框架。数据库连接统一由 `scripts/test/db_env.sh`
+服务端回归脚本都在 `scripts/test/` 下，从仓库根目录执行，无需额外框架；浏览器 E2E 使用 `e2e/` 下的 Playwright 与 Node（安装与运行见上节）。数据库连接统一由 `scripts/test/db_env.sh`
 读取 `OJ_DB_*` 环境变量（默认本机开发账号）；以 root 执行时会自动加载 `/etc/my-oj/db.env`。
 
 **验证分级（约定，2026-12-08）**：日常小改只跑针对性回归（受影响单测/脚本、接口冒烟）；
@@ -660,7 +667,7 @@ CI=true ./scripts/test/fault_injection_regression.sh --shared-db  # CI：直接�
 cd /path/to/my-oj
 sudo ./scripts/test/run_regression.sh                 # 单测 + 同步阶段 + 异步阶段，失败不中断、最后汇总
 sudo ./scripts/test/run_regression.sh --with-offline  # 额外覆盖 judge --offline（判题机真下线）
-./scripts/test/run_regression.sh --unit-only          # 只跑四个单测，不需要 root
+./scripts/test/run_regression.sh --unit-only          # 只跑四个单测（仍需可连接的 MySQL），不需要 root
 sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时账号（默认保留测试数据）
 ```
 
@@ -676,7 +683,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `ci_rootless.sh` | 3 阶段 | CI/无 root 集成入口：sync judge → async（async/admin/draft/problem_status）→ 故障注入共享库模式；日志可上传 |
 | `browser_e2e.sh` | 4 | 浏览器关键路径 E2E（Playwright Chromium）：启动临时 `test_env`、准备 e2e 专用账号、跑页面用例并归档日志；需要 `e2e/node_modules` 与浏览器 |
 | `e2e_seed.sh` | - | 浏览器 E2E 账号准备：创建/复用 `e2euser01`/`e2eadmin01`，清理两者草稿与提交；只能由 `browser_e2e.sh` 在临时环境调用 |
-| `run_regression.sh` | 14 相位 | 一条命令按相位编排下表全部脚本（需 root 切换服务）；用法见本节开头 |
+| `run_regression.sh` | 14 相位 | 一条命令按相位编排核心回归脚本（不含 `fault_injection_regression.sh`/`browser_e2e.sh`/CI 专用脚本；需 root 切换服务）；用法见本节开头 |
 | `judge_regression.sh` | 110 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 38 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量）、Python 3 异步入队/AC/语言落库 |
