@@ -227,14 +227,30 @@ int main()
                 interval = static_cast<int>(n);
             }
         }
+        int judge_event_retention_days = 14;
+        {
+            const char *je_env = getenv("OJ_JUDGE_EVENT_RETENTION_DAYS");
+            if (je_env != nullptr && je_env[0] != '\0')
+            {
+                char *end = nullptr;
+                long n = std::strtol(je_env, &end, 10);
+                if (end == nullptr || *end != '\0' || n < 0 || n > 3650)
+                    LOG(WARNING) << "环境变量 OJ_JUDGE_EVENT_RETENTION_DAYS=" << je_env
+                                 << " 无效，使用默认 14 天\n";
+                else
+                    judge_event_retention_days = static_cast<int>(n);
+            }
+        }
         if (interval > 0)
         {
             if (interval < 10)
                 interval = 10; // 防止误配成 1 秒把库写爆
-            std::thread([&admin_ctrl, interval]()
+            std::thread([&admin_ctrl, &ctrl, interval, judge_event_retention_days]()
                         {
                 std::this_thread::sleep_for(std::chrono::seconds(5));
                 admin_ctrl.CleanupMetricSamples();
+                if (judge_event_retention_days > 0)
+                    ctrl.CleanupJudgeEvents(judge_event_retention_days);
                 auto last_cleanup = std::chrono::steady_clock::now();
                 while (true)
                 {
@@ -243,12 +259,15 @@ int main()
                     if (now - last_cleanup >= std::chrono::hours(6))
                     {
                         admin_ctrl.CleanupMetricSamples();
+                        if (judge_event_retention_days > 0)
+                            ctrl.CleanupJudgeEvents(judge_event_retention_days);
                         last_cleanup = now;
                     }
                     std::this_thread::sleep_for(std::chrono::seconds(interval));
                 } })
                 .detach();
-            LOG(INFO) << "运行指标采样已启动：每 " << interval << " 秒一条，清理周期 6 小时\n";
+            LOG(INFO) << "运行指标采样已启动：每 " << interval << " 秒一条，清理周期 6 小时"
+                      << "，判题事件保留 " << judge_event_retention_days << " 天\n";
         }
         else
         {

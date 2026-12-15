@@ -26,6 +26,34 @@ namespace ns_view
         bool online;
         uint64_t load;
         int fail_streak;
+        bool has_stats = false;
+        long long disk_free_mb = 0;
+        long long temp_bytes = 0;
+        int running = 0;
+        int max_concurrent = 0;
+    };
+    struct MetricsDistItem
+    {
+        std::string key;
+        std::string label;
+        int count = 0;
+        int pct = 0;
+    };
+    struct MetricsFailure
+    {
+        std::string time;
+        uint64_t submission_id = 0;
+        int attempt = 0;
+        std::string machine;
+        std::string code;
+        std::string detail;
+    };
+    struct MetricsActiveAlert
+    {
+        std::string kind;
+        std::string since;
+        std::string last_notify;
+        std::string detail;
     };
     // M2-1b：趋势图一行（由 metric_sample 取回，时间只保留 MM-DD HH:MM）。
     struct MetricsTrendRow
@@ -39,6 +67,8 @@ namespace ns_view
         int fail_pct = 0;
         int avg_ms = 0;
         int max_ms = 0;
+        int avg_wait_ms = 0;
+        int avg_compile_ms = 0;
     };
     // M2-1b：最近告警（来自 admin_log 的 metric_alert）。
     struct MetricsAlert
@@ -59,6 +89,22 @@ namespace ns_view
         int max_ms = 0;         // 近 1 小时最大耗时
         int recent_failed = 0;  // 近 1 小时判题内部错误（SE）
         int recent_fail_pct = 0;
+        int avg_wait_ms = 0;
+        int max_wait_ms = 0;
+        int avg_compile_ms = 0;
+        int max_compile_ms = 0;
+        int avg_run_wall_ms = 0;
+        int max_run_wall_ms = 0;
+        int recent_requeues = 0;
+        int recent_backend_failures = 0;
+        int failures_total = 0;
+        long long min_disk_free_mb = 0;
+        long long sum_temp_bytes = 0;
+        int alert_pending_threshold = 20;
+        int alert_offline_threshold = 1;
+        int alert_fail_rate_pct = 20;
+        int alert_fail_min_done = 5;
+        long long alert_remind_sec = 21600;
         int online_machines = 0;
         int total_machines = 0;
         int sample_interval_sec = 60;
@@ -66,6 +112,12 @@ namespace ns_view
         std::vector<MetricsMachine> machines;
         std::vector<MetricsTrendRow> trend;
         std::vector<MetricsAlert> alerts;
+        std::vector<MetricsActiveAlert> active_alerts;
+        std::vector<MetricsDistItem> dist_language;
+        std::vector<MetricsDistItem> dist_mode;
+        std::vector<MetricsDistItem> dist_verdict;
+        std::vector<MetricsDistItem> dist_termination;
+        std::vector<MetricsFailure> failures;
     };
 
 
@@ -906,7 +958,7 @@ namespace ns_view
             return true;
         }
 
-        // N4 / M2-1：观测性页面（队列、近 1 小时统计、判题机、趋势与告警）
+        // N4 / M2-1 / D3-b：观测性页面（队列、近 1 小时统计、判题机、趋势、分布、告警）
         bool AdminMetricsExpandHtml(const MetricsData &d, std::string *html)
         {
             std::string src_html = template_path + "admin_metrics.html";
@@ -917,6 +969,7 @@ namespace ns_view
             root.SetValue("server_time", HtmlEscape(d.server_time));
             // 统计失败时控制层填 -1，页面上显示 "—"，别把"没查到"渲染成 0
             auto num = [](int v) { return v < 0 ? std::string("\u2014") : std::to_string(v); };
+            auto numll = [](long long v) { return v < 0 ? std::string("\u2014") : std::to_string(v); };
             root.SetValue("pending", num(d.pending));
             root.SetValue("judging", num(d.judging));
             root.SetValue("done", num(d.done));
@@ -930,14 +983,53 @@ namespace ns_view
             root.SetValue("recent_fail_text", d.recent_fail_pct < 0
                                                   ? std::string("\u2014")
                                                   : std::to_string(d.recent_fail_pct) + "%");
+            root.SetValue("avg_wait_ms", num(d.avg_wait_ms));
+            root.SetValue("max_wait_ms", num(d.max_wait_ms));
+            root.SetValue("avg_compile_ms", num(d.avg_compile_ms));
+            root.SetValue("max_compile_ms", num(d.max_compile_ms));
+            root.SetValue("avg_run_wall_ms", num(d.avg_run_wall_ms));
+            root.SetValue("max_run_wall_ms", num(d.max_run_wall_ms));
+            root.SetValue("recent_requeues", num(d.recent_requeues));
+            root.SetValue("recent_backend_failures", num(d.recent_backend_failures));
+            root.SetValue("failures_total", num(d.failures_total));
+            root.SetValue("min_disk_free_mb", numll(d.min_disk_free_mb));
+            root.SetValue("sum_temp_bytes", numll(d.sum_temp_bytes));
             root.SetValue("sample_interval", d.sample_interval_sec > 0
                                                   ? std::to_string(d.sample_interval_sec)
                                                   : std::string("—"));
             root.SetValue("sample_interval_text", d.sample_interval_sec > 0
                                                        ? std::to_string(d.sample_interval_sec) + " 秒"
                                                        : std::string("已关闭"));
+            root.SetValue("alert_pending_threshold", std::to_string(d.alert_pending_threshold));
+            root.SetValue("alert_offline_threshold", std::to_string(d.alert_offline_threshold));
+            root.SetValue("alert_fail_rate_pct", std::to_string(d.alert_fail_rate_pct));
+            root.SetValue("alert_fail_min_done", std::to_string(d.alert_fail_min_done));
+            root.SetValue("alert_remind_sec", std::to_string(d.alert_remind_sec));
             if (d.pending > 0)
                 root.ShowSection("has_backlog");
+
+            auto alert_text = [](const std::string &kind) -> std::string
+            {
+                if (kind == "queue_backlog")
+                    return "待判题堆积";
+                if (kind == "judge_machine_offline")
+                    return "判题机离线";
+                if (kind == "judge_failure_rate")
+                    return "判题失败率";
+                return kind;
+            };
+            if (d.sample_interval_sec <= 0)
+                root.ShowSection("alerts_sampling_off");
+            else if (d.active_alerts.empty())
+                root.ShowSection("no_active_alerts");
+            for (size_t i = 0; i < d.active_alerts.size(); i++)
+            {
+                ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("active_alerts");
+                sub->SetValue("kind", HtmlEscape(alert_text(d.active_alerts[i].kind)));
+                sub->SetValue("since", d.active_alerts[i].since.empty() ? "—" : HtmlEscape(d.active_alerts[i].since));
+                sub->SetValue("last_notify", d.active_alerts[i].last_notify.empty() ? "—" : HtmlEscape(d.active_alerts[i].last_notify));
+                sub->SetValue("detail", HtmlEscape(d.active_alerts[i].detail));
+            }
 
             int online = 0;
             for (size_t i = 0; i < d.machines.size(); i++)
@@ -949,6 +1041,10 @@ namespace ns_view
                 sub->SetValue("fail_streak", std::to_string(m.fail_streak));
                 sub->SetValue("state_text", m.online ? "在线" : "离线");
                 sub->SetValue("state_class", m.online ? "good" : "bad");
+                const bool stats_ok = m.online && m.has_stats;
+                sub->SetValue("disk_free_text", stats_ok ? std::to_string(m.disk_free_mb) + " MB" : "—");
+                sub->SetValue("temp_text", stats_ok ? std::to_string(m.temp_bytes) + " B" : "—");
+                sub->SetValue("running_text", stats_ok ? std::to_string(m.running) + "/" + std::to_string(m.max_concurrent) : "—");
                 if (m.online)
                     online++;
             }
@@ -958,18 +1054,27 @@ namespace ns_view
             root.SetValue("machine_count", std::to_string(d.machines.size()));
 
             // 内联 SVG：320x92，左边距 8、右边距 312，顶部 10、底部 68。
-            // which：0=待判题，1=在线判题机，2=近 1 小时 SE 率。
+            // which：0=待判题，1=在线判题机，2=近 1 小时 SE 率，3=平均等待，4=平均编译。
             auto make_svg = [&](const std::vector<MetricsTrendRow> &rows, int which,
                                 const std::string &color) -> std::string
             {
                 if (rows.empty())
                     return "";
+                auto value_of = [which](const MetricsTrendRow &r) -> int {
+                    if (which == 0)
+                        return r.pending;
+                    if (which == 1)
+                        return r.online;
+                    if (which == 2)
+                        return r.fail_pct;
+                    if (which == 3)
+                        return r.avg_wait_ms;
+                    return r.avg_compile_ms;
+                };
                 int maxv = 1, last = 0;
                 for (size_t i = 0; i < rows.size(); i++)
                 {
-                    int v = (which == 0) ? rows[i].pending
-                            : (which == 1) ? rows[i].online
-                                           : rows[i].fail_pct;
+                    const int v = value_of(rows[i]);
                     if (v > maxv)
                         maxv = v;
                     last = v;
@@ -987,10 +1092,7 @@ namespace ns_view
                 for (int i = 0; i < n; i++)
                 {
                     const int x = (n == 1) ? 160 : 8 + (304 * i) / (n - 1);
-                    const int v = (which == 0) ? rows[i].pending
-                                  : (which == 1) ? rows[i].online
-                                                 : rows[i].fail_pct;
-                    int y = 68 - (v * 58 / maxv);
+                    int y = 68 - (value_of(rows[i]) * 58 / maxv);
                     if (y < 10)
                         y = 10;
                     if (y > 68)
@@ -1011,20 +1113,54 @@ namespace ns_view
             root.SetValue("trend_queue_svg", make_svg(d.trend, 0, "#6366f1"));
             root.SetValue("trend_online_svg", make_svg(d.trend, 1, "#22c55e"));
             root.SetValue("trend_fail_svg", make_svg(d.trend, 2, "#ef4444"));
+            root.SetValue("trend_wait_svg", make_svg(d.trend, 3, "#f59e0b"));
+            root.SetValue("trend_compile_svg", make_svg(d.trend, 4, "#0ea5e9"));
             root.SetValue("trend_sample_count", std::to_string(d.trend.size()));
             if (d.trend.empty())
                 root.ShowSection("no_trend");
 
-            auto alert_text = [](const std::string &kind) -> std::string
-            {
-                if (kind == "queue_backlog")
-                    return "待判题堆积";
-                if (kind == "judge_machine_offline")
-                    return "判题机离线";
-                if (kind == "judge_failure_rate")
-                    return "判题失败率";
-                return kind;
+            auto add_dist = [&](const std::vector<MetricsDistItem> &items, const std::string &section,
+                                const std::string &empty_section) {
+                if (items.empty())
+                {
+                    root.ShowSection(empty_section);
+                    return;
+                }
+                for (size_t i = 0; i < items.size(); i++)
+                {
+                    ctemplate::TemplateDictionary *sub = root.AddSectionDictionary(section);
+                    sub->SetValue("label", HtmlEscape(items[i].label.empty() ? items[i].key : items[i].label));
+                    sub->SetValue("count", std::to_string(items[i].count));
+                    sub->SetValue("pct", std::to_string(items[i].pct));
+                }
             };
+            add_dist(d.dist_language, "dist_language", "no_dist_language");
+            add_dist(d.dist_mode, "dist_mode", "no_dist_mode");
+            add_dist(d.dist_verdict, "dist_verdict", "no_dist_verdict");
+            add_dist(d.dist_termination, "dist_termination", "no_dist_termination");
+
+            if (d.failures.empty())
+                root.ShowSection("no_failures");
+            for (size_t i = 0; i < d.failures.size(); i++)
+            {
+                ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("failures");
+                sub->SetValue("time", HtmlEscape(d.failures[i].time));
+                sub->SetValue("attempt", std::to_string(d.failures[i].attempt));
+                sub->SetValue("machine", HtmlEscape(d.failures[i].machine));
+                sub->SetValue("code", HtmlEscape(d.failures[i].code));
+                sub->SetValue("detail", HtmlEscape(d.failures[i].detail));
+                if (d.failures[i].submission_id > 0)
+                {
+                    sub->SetValue("submission_url", "/submission/" + std::to_string(d.failures[i].submission_id));
+                    sub->SetValue("submission_text", std::to_string(d.failures[i].submission_id));
+                }
+                else
+                {
+                    sub->SetValue("submission_url", "#");
+                    sub->SetValue("submission_text", "—");
+                }
+            }
+
             for (size_t i = 0; i < d.alerts.size(); i++)
             {
                 ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("alerts");

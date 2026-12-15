@@ -369,7 +369,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         ns_user_model::User admin;
         if (!require_admin(req, res, &admin))
             return;
-        res.set_content(ctrl.MetricsJson(), "application/json; charset=utf-8");
+        res.set_content(admin_ctrl.MetricsJson(), "application/json; charset=utf-8");
         res.set_header("Cache-Control", "no-store");
     });
 

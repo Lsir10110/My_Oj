@@ -5,6 +5,11 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
+#include <vector>
+#include <string>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
 
 // 同时最多处理这么多个判题请求。默认线程池有 8 个线程，
 // 但每个请求都会 fork 一个 g++ 和一个用户程序，真放 8 个进来机器就只剩编译了。
@@ -19,6 +24,51 @@ static int MaxConcurrent()
     return n;
 }
 static std::atomic<int> g_running(0);
+
+// /ping 资源快照：目录递归扫描有上限，避免异常大的临时目录把探活拖慢。
+static uint64_t TempDirBytes(const std::string &root, int max_entries)
+{
+    std::vector<std::string> stack;
+    stack.push_back(root);
+    uint64_t total = 0;
+    int entries = 0;
+    while (!stack.empty() && entries < max_entries)
+    {
+        const std::string dir = stack.back();
+        stack.pop_back();
+        DIR *dirp = opendir(dir.c_str());
+        if (dirp == nullptr)
+            continue;
+        struct dirent *ent = nullptr;
+        while ((ent = readdir(dirp)) != nullptr)
+        {
+            if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+                continue;
+            if (++entries > max_entries)
+                break;
+            const std::string path = dir + "/" + ent->d_name;
+            struct stat st;
+            if (lstat(path.c_str(), &st) != 0)
+                continue;
+            if (S_ISREG(st.st_mode))
+                total += static_cast<uint64_t>(st.st_size);
+            else if (S_ISDIR(st.st_mode))
+                stack.push_back(path);
+        }
+        closedir(dirp);
+    }
+    return total;
+}
+
+static uint64_t DiskFreeMb(const std::string &path)
+{
+    struct statvfs vfs;
+    if (statvfs(path.c_str(), &vfs) != 0)
+        return 0;
+    const unsigned long long bytes =
+        static_cast<unsigned long long>(vfs.f_bavail) * static_cast<unsigned long long>(vfs.f_frsize);
+    return bytes / (1024ULL * 1024ULL);
+}
 
 // 试图占一个并发名额：占到了返回 true，满了返回 false（并且把之前 +1 的退回去）
 static bool AcquireSlot()
@@ -78,7 +128,16 @@ int main(int argc, char *argv[])
     svr.Get("/ping", [](const Request &req, Response &res)
             {
         if(!CheckJudgeToken(req,res)) return;
-        res.set_content(R"({"status":0,"reason":"pong"})", "application/json;charset=utf-8"); });
+        Json::Value root;
+        root["status"] = 0;
+        root["reason"] = "pong";
+        root["temp_bytes"] = (Json::UInt64)TempDirBytes(ns_util::temp_path, 5000);
+        root["disk_free_mb"] = (Json::UInt64)DiskFreeMb(".");
+        root["running"] = g_running.load();
+        root["max_concurrent"] = MaxConcurrent();
+        Json::StreamWriterBuilder wb;
+        wb["indentation"] = "";
+        res.set_content(Json::writeString(wb, root), "application/json;charset=utf-8"); });
     svr.Post("/compile_and_run", [](const Request &req, Response &res)
              {
         if(!CheckJudgeToken(req,res)) return;

@@ -33,6 +33,14 @@ namespace ns_control
     using namespace ns_log;
     Model model_;
     View view_;
+    struct MachineStats
+    {
+        bool has_stats = false;
+        uint64_t temp_bytes = 0;
+        uint64_t disk_free_mb = 0;
+        int running = 0;
+        int max_concurrent = 0;
+    };
     class Machine
     {
     public:
@@ -95,6 +103,32 @@ namespace ns_control
                 mtx->unlock();
             return n;
         }
+        void SetStats(const MachineStats &s)
+        {
+            if (mtx)
+                mtx->lock();
+            has_stats = s.has_stats;
+            temp_bytes = s.temp_bytes;
+            disk_free_mb = s.disk_free_mb;
+            running = s.running;
+            max_concurrent = s.max_concurrent;
+            if (mtx)
+                mtx->unlock();
+        }
+        MachineStats Stats()
+        {
+            MachineStats s;
+            if (mtx)
+                mtx->lock();
+            s.has_stats = has_stats;
+            s.temp_bytes = temp_bytes;
+            s.disk_free_mb = disk_free_mb;
+            s.running = running;
+            s.max_concurrent = max_concurrent;
+            if (mtx)
+                mtx->unlock();
+            return s;
+        }
 
     public:
         std::string ip;
@@ -102,6 +136,11 @@ namespace ns_control
         uint64_t load;
         std::mutex *mtx;
         int fail_streak;
+        bool has_stats = false;
+        uint64_t temp_bytes = 0;
+        uint64_t disk_free_mb = 0;
+        int running = 0;
+        int max_concurrent = 0;
     };
     const std::string service_machine = "./conf/service_machine.conf";
     class LoadBlance
@@ -187,6 +226,7 @@ namespace ns_control
                 if (*iter == id)
                 {
                     machines[*iter].ResetLoad();
+                    machines[*iter].SetStats(MachineStats());
                     offline_machines.push_back(*iter);
                     online_machines.erase(iter);
                     break;
@@ -209,6 +249,7 @@ namespace ns_control
             if (iter != online_machines.end())
             {
                 machines[id].ResetLoad();
+                machines[id].SetStats(MachineStats());
                 offline_machines.push_back(id);
                 online_machines.erase(iter);
             }
@@ -228,8 +269,10 @@ namespace ns_control
         }
         // === 判题机自动恢复 ===
         // 单台探活：GET /hello 返回 200 即认为存活（/hello 本来就不校验 token，恢复流程不能用业务接口探活）
-        static bool ProbeOne(const Machine &m)
+        static bool ProbeOne(const Machine &m, MachineStats *out = nullptr)
         {
+            if (out != nullptr)
+                *out = MachineStats();
             httplib::Client cli(m.ip, m.port);
             cli.set_connection_timeout(1, 0);
             cli.set_read_timeout(2, 0);
@@ -237,21 +280,37 @@ namespace ns_control
             if (!(res && res->status == 200))
                 return false;
             // 第 46 轮：/hello 不校验 token，"机器活着但 token 配错"要等真判题才炸。
-            // 这里再打一次 /ping（受 token 保护），只用于告警，不影响在线判定。
+            // D3-b：/ping 同时带回机器资源；缺字段/旧版本按 has_stats=false，仍保持在线。
+            httplib::Headers headers;
             if (!ns_judge_token::Get().empty())
-            {
-                httplib::Headers headers;
                 headers.emplace(ns_judge_token::HeaderName(), ns_judge_token::Get());
-                auto ping = cli.Get("/ping", headers);
-                if (ping && ping->status == 401)
-                {
-                    static std::atomic<time_t> last_warn(0);
-                    time_t now = time(nullptr);
-                    time_t prev = last_warn.load();
-                    if (now - prev >= 300 && last_warn.compare_exchange_strong(prev, now))
-                        LOG(WARNING) << "判题机 " << m.ip << ":" << m.port
-                                     << " 在线，但 X-Judge-Token 不匹配（检查两边的 conf/judge_token）\n";
-                }
+            auto ping = cli.Get("/ping", headers);
+            if (ping && ping->status == 401)
+            {
+                static std::atomic<time_t> last_warn(0);
+                time_t now = time(nullptr);
+                time_t prev = last_warn.load();
+                if (now - prev >= 300 && last_warn.compare_exchange_strong(prev, now))
+                    LOG(WARNING) << "判题机 " << m.ip << ":" << m.port
+                                 << " 在线，但 X-Judge-Token 不匹配（检查两边的 conf/judge_token）\n";
+                return true;
+            }
+            if (!(ping && ping->status == 200))
+                return true; // 存活但资源不可用（不因 /ping 失败摘除机器）
+            Json::Value root;
+            Json::Reader reader;
+            if (!reader.parse(ping->body, root) || !root.isObject())
+                return true;
+            if (root.isMember("status") && root["status"].asInt() != 0)
+                return true;
+            if (root.isMember("temp_bytes") && root.isMember("disk_free_mb") &&
+                root.isMember("running") && root.isMember("max_concurrent") && out != nullptr)
+            {
+                out->has_stats = true;
+                out->temp_bytes = root["temp_bytes"].asUInt64();
+                out->disk_free_mb = root["disk_free_mb"].asUInt64();
+                out->running = root["running"].asInt();
+                out->max_concurrent = root["max_concurrent"].asInt();
             }
             return true;
         }
@@ -271,24 +330,27 @@ namespace ns_control
             if (candidates.empty())
                 return 0;
 
-            std::vector<int> alive;
-            for (int id : candidates)
+            std::vector<std::pair<int, MachineStats>> alive;
+            for (size_t i = 0; i < candidates.size(); i++)
             {
-                if (ProbeOne(machines[id]))
-                    alive.push_back(id);
+                MachineStats st;
+                if (ProbeOne(machines[candidates[i]], &st))
+                    alive.push_back(std::make_pair(candidates[i], st));
             }
             if (alive.empty())
                 return 0;
 
             std::lock_guard<std::mutex> lock(mtx);
             int recovered = 0;
-            for (int id : alive)
+            for (size_t i = 0; i < alive.size(); i++)
             {
+                const int id = alive[i].first;
                 auto iter = std::find(offline_machines.begin(), offline_machines.end(), id);
                 if (iter == offline_machines.end())
                     continue; // 探测期间被别的路径改过
                 offline_machines.erase(iter);
                 machines[id].ResetLoad();
+                machines[id].SetStats(alive[i].second);
                 online_machines.push_back(id);
                 recovered++;
                 LOG(INFO) << "判题机 " << machines[id].ip << ":" << machines[id].port << " 探测存活，已重新上线\n";
@@ -327,13 +389,20 @@ namespace ns_control
             }
 
             // 探测阶段不持 mtx：这里可能要卡 2 秒，不能让 SmartChoice 陪着等
-            std::vector<std::pair<int, bool>> results;
+            struct ProbeResult
+            {
+                bool ok;
+                MachineStats stats;
+            };
+            std::vector<ProbeResult> results;
             for (size_t i = 0; i < items.size(); i++)
             {
                 Machine probe;
                 probe.ip = items[i].ip;
                 probe.port = items[i].port;
-                results.push_back(std::make_pair(items[i].id, ProbeOne(probe)));
+                ProbeResult r;
+                r.ok = ProbeOne(probe, &r.stats);
+                results.push_back(r);
             }
 
             int changed = 0;
@@ -341,8 +410,9 @@ namespace ns_control
             for (size_t i = 0; i < items.size(); i++)
             {
                 const int id = items[i].id;
-                const bool ok = results[i].second;
+                const bool ok = results[i].ok;
                 machines[id].NoteProbe(ok);
+                machines[id].SetStats(ok ? results[i].stats : MachineStats());
 
                 if (items[i].online && !ok)
                 {
@@ -392,6 +462,12 @@ namespace ns_control
                 m["online"] = std::find(online_machines.begin(), online_machines.end(), (int)i) != online_machines.end();
                 m["load"] = (Json::UInt64)machines[i].Load();
                 m["fail_streak"] = machines[i].FailStreak();
+                const MachineStats st = machines[i].Stats();
+                m["has_stats"] = st.has_stats;
+                m["disk_free_mb"] = (Json::UInt64)st.disk_free_mb;
+                m["temp_bytes"] = (Json::UInt64)st.temp_bytes;
+                m["running"] = st.running;
+                m["max_concurrent"] = st.max_concurrent;
                 m["auth_failed"] = std::find(auth_failed_.begin(), auth_failed_.end(), (int)i) != auth_failed_.end();
                 arr.append(m);
             }
@@ -490,6 +566,175 @@ namespace ns_control
                                     ? (failed * 100 / done_recent)
                                     : -1;
 
+            // D3-b：等待/编译/墙钟、重排与后端失败的近 1 小时统计。
+            ns_submission_model::WindowTimingStats ts;
+            if (submission_model_.TimingStats(3600, &ts))
+            {
+                d.avg_wait_ms = ts.avg_wait_ms;
+                d.max_wait_ms = ts.max_wait_ms;
+                d.avg_compile_ms = ts.avg_compile_ms;
+                d.max_compile_ms = ts.max_compile_ms;
+                d.avg_run_wall_ms = ts.avg_run_wall_ms;
+                d.max_run_wall_ms = ts.max_run_wall_ms;
+                d.recent_requeues = static_cast<int>(ts.requeues > 2147483647LL ? 2147483647LL : ts.requeues);
+            }
+            else
+            {
+                d.avg_wait_ms = d.max_wait_ms = -1;
+                d.avg_compile_ms = d.max_compile_ms = -1;
+                d.avg_run_wall_ms = d.max_run_wall_ms = -1;
+                d.recent_requeues = -1;
+            }
+            int backend_failures = 0;
+            if (judge_event_model_.CountSince(3600, "backend_fail", &backend_failures))
+            {
+                d.recent_backend_failures = backend_failures;
+                d.failures_total = backend_failures;
+            }
+            else
+            {
+                d.recent_backend_failures = -1;
+                d.failures_total = -1;
+            }
+            std::vector<ns_judge_event_model::JudgeEvent> events;
+            if (judge_event_model_.RecentFailures(5, &events))
+            {
+                for (size_t i = 0; i < events.size(); i++)
+                {
+                    ns_view::MetricsFailure f;
+                    f.time = events[i].create_time;
+                    f.submission_id = events[i].submission_id;
+                    f.attempt = events[i].judge_attempt;
+                    f.machine = events[i].machine;
+                    f.code = events[i].code;
+                    f.detail = events[i].detail;
+                    d.failures.push_back(f);
+                }
+            }
+
+            // D3-b：语言/模式/结论/终止原因分布。
+            std::vector<ns_submission_model::DistributionRow> rows;
+            if (submission_model_.Distribution(3600, &rows))
+            {
+                auto pct_of = [](int count, int total) -> int {
+                    if (total <= 0 || count <= 0)
+                        return 0;
+                    return (count * 100 + total / 2) / total;
+                };
+                auto add_item = [](ns_view::MetricsDistItem *item, const std::string &key,
+                                   const std::string &label, int count) {
+                    item->key = key;
+                    item->label = label;
+                    item->count = count;
+                };
+                std::map<std::string, int> lang_counts, mode_counts, verdict_counts;
+                std::map<std::string, ns_view::MetricsDistItem> term;
+                int term_total = 0;
+                for (size_t i = 0; i < rows.size(); i++)
+                {
+                    const std::string lang = rows[i].language.empty() ? "未知" : rows[i].language;
+                    const std::string mode = rows[i].mode.empty() ? "未知" : rows[i].mode;
+                    const std::string verdict = rows[i].verdict.empty() ? "未知" : rows[i].verdict;
+                    lang_counts[lang] += rows[i].count;
+                    mode_counts[mode] += rows[i].count;
+                    verdict_counts[verdict] += rows[i].count;
+                    if (rows[i].verdict == "TLE" || rows[i].verdict == "MLE" || rows[i].verdict == "RE")
+                    {
+                        const int st = rows[i].status;
+                        auto signal_name = [](int sig) -> std::string {
+                            switch (sig)
+                            {
+                            case 4: return "SIGILL";
+                            case 6: return "SIGABRT";
+                            case 7: return "SIGBUS";
+                            case 8: return "SIGFPE";
+                            case 9: return "SIGKILL";
+                            case 11: return "SIGSEGV";
+                            case 24: return "SIGXCPU";
+                            case 25: return "SIGXFSZ";
+                            case 31: return "SIGSYS";
+                            default: return "SIG" + std::to_string(sig);
+                            }
+                        };
+                        std::string prefix = rows[i].verdict == "TLE" ? "超时"
+                                             : rows[i].verdict == "MLE" ? "内存超限"
+                                                                        : "运行错误";
+                        std::string key, label;
+                        if (st >= 128)
+                        {
+                            const std::string sn = signal_name(st - 128);
+                            key = sn;
+                            label = prefix + "(" + sn + ", " + std::to_string(st) + ")";
+                        }
+                        else
+                        {
+                            key = "exit(" + std::to_string(st) + ")";
+                            label = prefix + "(" + key + ")";
+                        }
+                        auto it = term.find(key);
+                        if (it == term.end())
+                        {
+                            ns_view::MetricsDistItem item;
+                            item.key = key;
+                            item.label = label;
+                            term[key] = item;
+                        }
+                        term[key].count += rows[i].count;
+                        term_total += rows[i].count;
+                    }
+                }
+                auto build = [&](const std::map<std::string, int> &counts,
+                                 std::vector<ns_view::MetricsDistItem> *out) {
+                    int total = 0;
+                    for (std::map<std::string, int>::const_iterator it = counts.begin(); it != counts.end(); ++it)
+                        total += it->second;
+                    for (std::map<std::string, int>::const_iterator it = counts.begin(); it != counts.end(); ++it)
+                    {
+                        ns_view::MetricsDistItem item;
+                        add_item(&item, it->first, it->first, it->second);
+                        item.pct = pct_of(it->second, total);
+                        out->push_back(item);
+                    }
+                    std::sort(out->begin(), out->end(),
+                              [](const ns_view::MetricsDistItem &a, const ns_view::MetricsDistItem &b) {
+                                  if (a.count != b.count)
+                                      return a.count > b.count;
+                                  return a.key < b.key;
+                              });
+                };
+                build(lang_counts, &d.dist_language);
+                build(mode_counts, &d.dist_mode);
+                build(verdict_counts, &d.dist_verdict);
+                std::vector<ns_view::MetricsDistItem> term_items;
+                for (std::map<std::string, ns_view::MetricsDistItem>::const_iterator it = term.begin();
+                     it != term.end(); ++it)
+                {
+                    ns_view::MetricsDistItem item = it->second;
+                    item.pct = pct_of(item.count, term_total);
+                    term_items.push_back(item);
+                }
+                std::sort(term_items.begin(), term_items.end(),
+                          [](const ns_view::MetricsDistItem &a, const ns_view::MetricsDistItem &b) {
+                              if (a.count != b.count)
+                                  return a.count > b.count;
+                              return a.key < b.key;
+                          });
+                if (term_items.size() > 8)
+                {
+                    int rest = 0;
+                    for (size_t i = 8; i < term_items.size(); i++)
+                        rest += term_items[i].count;
+                    term_items.resize(8);
+                    ns_view::MetricsDistItem other;
+                    other.key = "其他";
+                    other.label = "其他";
+                    other.count = rest;
+                    other.pct = pct_of(rest, term_total);
+                    term_items.push_back(other);
+                }
+                d.dist_termination = term_items;
+            }
+
             char buf[32];
             time_t now = time(nullptr);
             struct tm tm_now;
@@ -498,6 +743,9 @@ namespace ns_control
             d.server_time = buf;
 
             Json::Value arr = loadblance_.Snapshot();
+            bool any_stats = false;
+            long long min_disk = 0;
+            long long sum_temp = 0;
             for (Json::ArrayIndex i = 0; i < arr.size(); i++)
             {
                 ns_view::MetricsMachine m;
@@ -505,11 +753,25 @@ namespace ns_control
                 m.online = arr[i]["online"].asBool();
                 m.load = arr[i]["load"].asUInt64();
                 m.fail_streak = arr[i]["fail_streak"].asInt();
+                m.has_stats = arr[i]["has_stats"].asBool();
+                m.disk_free_mb = (long long)arr[i]["disk_free_mb"].asUInt64();
+                m.temp_bytes = (long long)arr[i]["temp_bytes"].asUInt64();
+                m.running = arr[i]["running"].asInt();
+                m.max_concurrent = arr[i]["max_concurrent"].asInt();
+                if (m.online && m.has_stats)
+                {
+                    if (!any_stats || m.disk_free_mb < min_disk)
+                        min_disk = m.disk_free_mb;
+                    any_stats = true;
+                    sum_temp += m.temp_bytes;
+                }
                 if (m.online)
                     d.online_machines++;
                 d.machines.push_back(m);
             }
             d.total_machines = static_cast<int>(d.machines.size());
+            d.min_disk_free_mb = any_stats ? min_disk : 0;
+            d.sum_temp_bytes = sum_temp;
             return d;
         }
 
@@ -529,9 +791,52 @@ namespace ns_control
             root["recent"]["max_time_ms"] = d.max_ms;
             root["recent"]["failed"] = d.recent_failed;
             root["recent"]["fail_pct"] = d.recent_fail_pct;
+            root["recent"]["avg_wait_ms"] = d.avg_wait_ms;
+            root["recent"]["max_wait_ms"] = d.max_wait_ms;
+            root["recent"]["avg_compile_ms"] = d.avg_compile_ms;
+            root["recent"]["max_compile_ms"] = d.max_compile_ms;
+            root["recent"]["avg_run_wall_ms"] = d.avg_run_wall_ms;
+            root["recent"]["max_run_wall_ms"] = d.max_run_wall_ms;
+            root["recent"]["requeues"] = d.recent_requeues;
+            root["recent"]["backend_failures"] = d.recent_backend_failures;
             root["machines_online"] = d.online_machines;
             root["machines_total"] = d.total_machines;
             root["server_time"] = d.server_time;
+
+            auto dist_json = [](const std::vector<ns_view::MetricsDistItem> &items, bool with_label) {
+                Json::Value arr(Json::arrayValue);
+                for (size_t i = 0; i < items.size(); i++)
+                {
+                    Json::Value it;
+                    it["key"] = items[i].key;
+                    if (with_label)
+                        it["label"] = items[i].label;
+                    it["count"] = items[i].count;
+                    it["pct"] = items[i].pct;
+                    arr.append(it);
+                }
+                return arr;
+            };
+            root["distributions"]["language"] = dist_json(d.dist_language, false);
+            root["distributions"]["mode"] = dist_json(d.dist_mode, false);
+            root["distributions"]["verdict"] = dist_json(d.dist_verdict, false);
+            root["distributions"]["termination"] = dist_json(d.dist_termination, true);
+
+            root["failures"]["total"] = d.failures_total;
+            Json::Value fail_events(Json::arrayValue);
+            for (size_t i = 0; i < d.failures.size(); i++)
+            {
+                Json::Value e;
+                e["time"] = d.failures[i].time;
+                e["submission_id"] = (Json::UInt64)d.failures[i].submission_id;
+                e["attempt"] = d.failures[i].attempt;
+                e["machine"] = d.failures[i].machine;
+                e["code"] = d.failures[i].code;
+                e["detail"] = d.failures[i].detail;
+                fail_events.append(e);
+            }
+            root["failures"]["events"] = fail_events;
+
             Json::Value ms(Json::arrayValue);
             for (size_t i = 0; i < d.machines.size(); i++)
             {
@@ -540,6 +845,11 @@ namespace ns_control
                 m["online"] = d.machines[i].online;
                 m["load"] = (Json::UInt64)d.machines[i].load;
                 m["fail_streak"] = d.machines[i].fail_streak;
+                m["has_stats"] = d.machines[i].has_stats;
+                m["disk_free_mb"] = (Json::UInt64)d.machines[i].disk_free_mb;
+                m["temp_bytes"] = (Json::UInt64)d.machines[i].temp_bytes;
+                m["running"] = d.machines[i].running;
+                m["max_concurrent"] = d.machines[i].max_concurrent;
                 ms.append(m);
             }
             root["machines"] = ms;
@@ -547,6 +857,17 @@ namespace ns_control
             wb["emitUTF8"] = true;
             wb["indentation"] = "";
             return Json::writeString(wb, root);
+        }
+
+        // D3-b：清理短期判题事件；与 metric_sample 使用同一后台清理节拍。
+        int CleanupJudgeEvents(int days)
+        {
+            if (days <= 0)
+                return 0;
+            int n = judge_event_model_.DeleteBefore(days);
+            if (n > 0)
+                LOG(INFO) << "清理判题事件 " << n << " 条（保留 " << days << " 天）\n";
+            return n;
         }
 
         std::string JudgeMachineSnapshot()

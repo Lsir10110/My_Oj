@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cerrno>
 #include <sstream>
+#include <mutex>
 #include <vector>
 #include <jsoncpp/json/json.h>
 #include "../../../libs/common/Log.hpp"
@@ -57,7 +58,8 @@ namespace ns_admin_control
                       << metric_retention_days_ << " 天，pending>=" << alert_config_.pending_threshold
                       << "，offline>=" << alert_config_.offline_threshold
                       << "，SE 率>=" << alert_config_.fail_rate_pct << "%（最少 "
-                      << alert_config_.fail_min_done << " 条）\n";
+                      << alert_config_.fail_min_done << " 条），持续提醒间隔 "
+                      << alert_config_.remind_sec << " 秒\n";
         }
         // 返回值约定（配合 RequireAdmin 使用）：
         //    0  通过，out 填好当前管理员的用户信息
@@ -616,6 +618,16 @@ namespace ns_admin_control
             s.recent_failed = d.recent_failed;
             s.avg_time_ms = d.avg_ms;
             s.max_time_ms = d.max_ms;
+            s.avg_wait_ms = d.avg_wait_ms < 0 ? 0 : d.avg_wait_ms;
+            s.max_wait_ms = d.max_wait_ms < 0 ? 0 : d.max_wait_ms;
+            s.avg_compile_ms = d.avg_compile_ms < 0 ? 0 : d.avg_compile_ms;
+            s.max_compile_ms = d.max_compile_ms < 0 ? 0 : d.max_compile_ms;
+            s.avg_run_wall_ms = d.avg_run_wall_ms < 0 ? 0 : d.avg_run_wall_ms;
+            s.max_run_wall_ms = d.max_run_wall_ms < 0 ? 0 : d.max_run_wall_ms;
+            s.recent_requeues = d.recent_requeues < 0 ? 0 : d.recent_requeues;
+            s.recent_backend_failures = d.recent_backend_failures < 0 ? 0 : d.recent_backend_failures;
+            s.min_disk_free_mb = (int)(d.min_disk_free_mb < 0 ? 0 : d.min_disk_free_mb);
+            s.sum_temp_bytes = d.sum_temp_bytes < 0 ? 0 : d.sum_temp_bytes;
             if (!metric_model_.Insert(s))
                 LOG(WARNING) << "指标采样落库失败，本轮跳过（不影响判题）\n";
 
@@ -625,8 +637,12 @@ namespace ns_admin_control
             in.total = d.total_machines;
             in.recent_done = d.recent_count;
             in.recent_failed = d.recent_failed;
-            const std::vector<ns_metric_alert::AlertEvent> events =
-                ns_metric_alert::Evaluate(in, alert_config_, &alert_state_);
+            in.now_sec = static_cast<long long>(time(nullptr));
+            std::vector<ns_metric_alert::AlertEvent> events;
+            {
+                std::lock_guard<std::mutex> lock(alert_mtx_);
+                events = ns_metric_alert::Evaluate(in, alert_config_, &alert_state_);
+            }
             for (size_t i = 0; i < events.size(); i++)
                 EmitMetricAlert(events[i], d);
             return true;
@@ -641,6 +657,29 @@ namespace ns_admin_control
             if (n > 0)
                 LOG(INFO) << "清理指标采样 " << n << " 条（保留 " << metric_retention_days_ << " 天）\n";
             return n;
+        }
+
+        static std::string FormatEpoch(long long sec)
+        {
+            if (sec <= 0)
+                return "";
+            time_t t = static_cast<time_t>(sec);
+            struct tm tm_buf;
+            localtime_r(&t, &tm_buf);
+            char buf[32];
+            strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm_buf);
+            return buf;
+        }
+
+        static std::string PhaseLabel(const std::string &phase)
+        {
+            if (phase == "trigger")
+                return "触发";
+            if (phase == "reminder")
+                return "持续";
+            if (phase == "recover")
+                return "恢复";
+            return "告警";
         }
 
         bool MetricsPage(std::string *html)
@@ -671,6 +710,8 @@ namespace ns_admin_control
                                                              samples[i].recent_done);
                     r.avg_ms = samples[i].avg_time_ms;
                     r.max_ms = samples[i].max_time_ms;
+                    r.avg_wait_ms = samples[i].avg_wait_ms;
+                    r.avg_compile_ms = samples[i].avg_compile_ms;
                     d.trend.push_back(r);
                 }
             }
@@ -690,7 +731,75 @@ namespace ns_admin_control
                     d.alerts.push_back(a);
                 }
             }
+
+            // 活动告警与阈值配置（内存态，重启后重新触发）。
+            ns_metric_alert::AlertState st;
+            ns_metric_alert::AlertConfig cfg;
+            {
+                std::lock_guard<std::mutex> lock(alert_mtx_);
+                st = alert_state_;
+                cfg = alert_config_;
+            }
+            d.alert_pending_threshold = cfg.pending_threshold;
+            d.alert_offline_threshold = cfg.offline_threshold;
+            d.alert_fail_rate_pct = cfg.fail_rate_pct;
+            d.alert_fail_min_done = cfg.fail_min_done;
+            d.alert_remind_sec = cfg.remind_sec;
+            auto add_active = [&d](const std::string &kind, const ns_metric_alert::AlertTrack &t) {
+                if (!t.active)
+                    return;
+                MetricsActiveAlert a;
+                a.kind = kind;
+                a.since = FormatEpoch(t.since);
+                a.last_notify = FormatEpoch(t.last_notify);
+                a.detail = t.detail;
+                d.active_alerts.push_back(a);
+            };
+            add_active("queue_backlog", st.queue);
+            add_active("judge_machine_offline", st.machine);
+            add_active("judge_failure_rate", st.failure);
             return view_.AdminMetricsExpandHtml(d, html);
+        }
+
+        // D3-b：/admin/metrics.json 的 Admin 包装：保留 Control 的基础字段，合并活动告警与只读配置。
+        std::string MetricsJson()
+        {
+            const std::string base = metrics_json_ ? metrics_json_() : std::string();
+            Json::Value root;
+            Json::Reader reader;
+            if (base.empty() || !reader.parse(base, root))
+                return base;
+            ns_metric_alert::AlertState st;
+            ns_metric_alert::AlertConfig cfg;
+            {
+                std::lock_guard<std::mutex> lock(alert_mtx_);
+                st = alert_state_;
+                cfg = alert_config_;
+            }
+            Json::Value active(Json::arrayValue);
+            auto add = [&active](const char *kind, const ns_metric_alert::AlertTrack &t) {
+                if (!t.active)
+                    return;
+                Json::Value a;
+                a["kind"] = kind;
+                a["since"] = FormatEpoch(t.since);
+                a["last_notify"] = FormatEpoch(t.last_notify);
+                a["detail"] = t.detail;
+                active.append(a);
+            };
+            add("queue_backlog", st.queue);
+            add("judge_machine_offline", st.machine);
+            add("judge_failure_rate", st.failure);
+            root["alerts"]["active"] = active;
+            root["alerts"]["config"]["pending_threshold"] = cfg.pending_threshold;
+            root["alerts"]["config"]["offline_threshold"] = cfg.offline_threshold;
+            root["alerts"]["config"]["fail_rate_pct"] = cfg.fail_rate_pct;
+            root["alerts"]["config"]["fail_min_done"] = cfg.fail_min_done;
+            root["alerts"]["config"]["remind_sec"] = (Json::Int64)cfg.remind_sec;
+            Json::StreamWriterBuilder wb;
+            wb["emitUTF8"] = true;
+            wb["indentation"] = "";
+            return Json::writeString(wb, root);
         }
 
         bool AdminPage(const std::string &title, const std::string &hint, std::string *html)
@@ -930,6 +1039,9 @@ namespace ns_admin_control
             alert_config_.offline_threshold = EnvInt("OJ_METRIC_OFFLINE_ALERT", 1, 0, 1000);
             alert_config_.fail_rate_pct = EnvInt("OJ_METRIC_FAIL_RATE_PCT", 20, 0, 100);
             alert_config_.fail_min_done = EnvInt("OJ_METRIC_FAIL_MIN_DONE", 5, 1, 1000000);
+            alert_config_.remind_sec = EnvInt("OJ_METRIC_ALERT_REMIND_SEC", 21600, 0, 86400 * 365);
+            if (alert_config_.remind_sec > 0 && alert_config_.remind_sec < 60)
+                alert_config_.remind_sec = 60;
             const char *emails = std::getenv("OJ_METRIC_ALERT_EMAILS");
             alert_emails_ = emails ? SplitEmails(emails) : std::vector<std::string>();
         }
@@ -945,17 +1057,75 @@ namespace ns_admin_control
             d->judging = root["queue"]["judging"].asInt();
             d->done = root["queue"]["done"].asInt();
             d->total = root["queue"]["total"].asInt();
-            d->recent_count = root["recent"]["count"].asInt();
-            d->avg_ms = root["recent"]["avg_time_ms"].asInt();
-            d->avg_mem_kb = root["recent"]["avg_memory_kb"].asInt();
-            d->max_ms = root["recent"]["max_time_ms"].asInt();
-            d->recent_failed = root["recent"].isMember("failed") ? root["recent"]["failed"].asInt() : 0;
-            d->recent_fail_pct = root["recent"].isMember("fail_pct") ? root["recent"]["fail_pct"].asInt() : 0;
+            const Json::Value &recent = root["recent"];
+            d->recent_count = recent["count"].asInt();
+            d->avg_ms = recent["avg_time_ms"].asInt();
+            d->avg_mem_kb = recent["avg_memory_kb"].asInt();
+            d->max_ms = recent["max_time_ms"].asInt();
+            d->recent_failed = recent.isMember("failed") ? recent["failed"].asInt() : 0;
+            d->recent_fail_pct = recent.isMember("fail_pct") ? recent["fail_pct"].asInt() : 0;
+            auto recent_int = [&recent](const char *key) {
+                return recent.isMember(key) ? recent[key].asInt() : 0;
+            };
+            d->avg_wait_ms = recent_int("avg_wait_ms");
+            d->max_wait_ms = recent_int("max_wait_ms");
+            d->avg_compile_ms = recent_int("avg_compile_ms");
+            d->max_compile_ms = recent_int("max_compile_ms");
+            d->avg_run_wall_ms = recent_int("avg_run_wall_ms");
+            d->max_run_wall_ms = recent_int("max_run_wall_ms");
+            d->recent_requeues = recent_int("requeues");
+            d->recent_backend_failures = recent_int("backend_failures");
             d->online_machines = root.isMember("machines_online") ? root["machines_online"].asInt() : 0;
             d->total_machines = root.isMember("machines_total") ? root["machines_total"].asInt() : 0;
             d->server_time = root["server_time"].asString();
 
+            auto parse_dist = [](const Json::Value &arr, std::vector<MetricsDistItem> *out) {
+                out->clear();
+                if (!arr.isArray())
+                    return;
+                for (Json::ArrayIndex i = 0; i < arr.size(); i++)
+                {
+                    MetricsDistItem item;
+                    item.key = arr[i].isMember("key") ? arr[i]["key"].asString() : "";
+                    item.label = arr[i].isMember("label") ? arr[i]["label"].asString() : item.key;
+                    item.count = arr[i].isMember("count") ? arr[i]["count"].asInt() : 0;
+                    item.pct = arr[i].isMember("pct") ? arr[i]["pct"].asInt() : 0;
+                    out->push_back(item);
+                }
+            };
+            if (root["distributions"].isObject())
+            {
+                parse_dist(root["distributions"]["language"], &d->dist_language);
+                parse_dist(root["distributions"]["mode"], &d->dist_mode);
+                parse_dist(root["distributions"]["verdict"], &d->dist_verdict);
+                parse_dist(root["distributions"]["termination"], &d->dist_termination);
+            }
+
+            d->failures_total = root["failures"].isMember("total") ? root["failures"]["total"].asInt() : 0;
+            d->failures.clear();
+            if (root["failures"].isMember("events") && root["failures"]["events"].isArray())
+            {
+                const Json::Value &arr = root["failures"]["events"];
+                for (Json::ArrayIndex i = 0; i < arr.size(); i++)
+                {
+                    MetricsFailure f;
+                    f.time = arr[i].isMember("time") ? arr[i]["time"].asString() : "";
+                    f.submission_id = arr[i].isMember("submission_id")
+                                          ? arr[i]["submission_id"].asUInt64()
+                                          : 0;
+                    f.attempt = arr[i].isMember("attempt") ? arr[i]["attempt"].asInt() : 0;
+                    f.machine = arr[i].isMember("machine") ? arr[i]["machine"].asString() : "";
+                    f.code = arr[i].isMember("code") ? arr[i]["code"].asString() : "";
+                    f.detail = arr[i].isMember("detail") ? arr[i]["detail"].asString() : "";
+                    d->failures.push_back(f);
+                }
+            }
+
             const Json::Value &ms = root["machines"];
+            d->machines.clear();
+            bool any_stats = false;
+            long long min_disk = 0;
+            long long sum_temp = 0;
             for (Json::ArrayIndex i = 0; i < ms.size(); i++)
             {
                 MetricsMachine m;
@@ -963,8 +1133,22 @@ namespace ns_admin_control
                 m.online = ms[i]["online"].asBool();
                 m.load = ms[i]["load"].asUInt64();
                 m.fail_streak = ms[i]["fail_streak"].asInt();
+                m.has_stats = ms[i].isMember("has_stats") ? ms[i]["has_stats"].asBool() : false;
+                m.disk_free_mb = ms[i].isMember("disk_free_mb") ? (long long)ms[i]["disk_free_mb"].asUInt64() : 0;
+                m.temp_bytes = ms[i].isMember("temp_bytes") ? (long long)ms[i]["temp_bytes"].asUInt64() : 0;
+                m.running = ms[i].isMember("running") ? ms[i]["running"].asInt() : 0;
+                m.max_concurrent = ms[i].isMember("max_concurrent") ? ms[i]["max_concurrent"].asInt() : 0;
+                if (m.online && m.has_stats)
+                {
+                    if (!any_stats || m.disk_free_mb < min_disk)
+                        min_disk = m.disk_free_mb;
+                    any_stats = true;
+                    sum_temp += m.temp_bytes;
+                }
                 d->machines.push_back(m);
             }
+            d->min_disk_free_mb = any_stats ? min_disk : 0;
+            d->sum_temp_bytes = sum_temp;
             if (!root.isMember("machines_online"))
             {
                 int online = 0;
@@ -990,24 +1174,26 @@ namespace ns_admin_control
 
         void EmitMetricAlert(const ns_metric_alert::AlertEvent &e, const MetricsData &d)
         {
+            const std::string phase = PhaseLabel(e.phase);
+            const std::string detail = "【" + phase + "】" + e.detail;
             ns_admin_log_model::AdminLogEntry log;
             log.admin_id = 0;
             log.admin_name = "system";
             log.action = "metric_alert";
             log.target = e.kind;
-            log.detail = e.detail;
+            log.detail = detail;
             log.ip = "system";
             if (!log_model_.Insert(log))
-                LOG(ERROR) << "指标告警写入审计失败：" << e.detail << "\n";
+                LOG(ERROR) << "指标告警写入审计失败：" << detail << "\n";
 
-            LOG(WARNING) << "[" << AlertLabel(e.kind) << "] " << e.detail << "\n";
+            LOG(WARNING) << "[" << AlertLabel(e.kind) << "][" << phase << "] " << e.detail << "\n";
             if (alert_emails_.empty())
             {
                 LOG(INFO) << "未配置 OJ_METRIC_ALERT_EMAILS，本次告警只写审计/日志\n";
                 return;
             }
-            const std::string subject = "【OnlineJudge】" + AlertLabel(e.kind);
-            const std::string body = e.detail + "\n\n采集时间：" + d.server_time +
+            const std::string subject = "【OnlineJudge】[" + phase + "]" + AlertLabel(e.kind);
+            const std::string body = detail + "\n\n采集时间：" + d.server_time +
                                      "\n待判题：" + std::to_string(d.pending) +
                                      "，判题机：" + std::to_string(d.online_machines) + "/" +
                                      std::to_string(d.total_machines) +
@@ -1034,6 +1220,7 @@ namespace ns_admin_control
         int metric_retention_days_ = 30;
         ns_metric_alert::AlertConfig alert_config_;
         ns_metric_alert::AlertState alert_state_;
+        std::mutex alert_mtx_;
         std::vector<std::string> alert_emails_;
     };
 }
