@@ -88,8 +88,10 @@
 同步模式（`OJ_ASYNC_JUDGE=0`）返回最终结果，另含 `verdict / reason / stdout / stderr / time / memory`：
 
 ```json
-{ "status": 0, "verdict": "AC", "reason": "答案正确", "stdout": "", "stderr": "", "time": 3, "memory": 1560 }
+{ "status": 0, "verdict": "AC", "reason": "答案正确", "stdout": "", "stderr": "", "time": 3, "memory": 1560, "compile_time_ms": 320, "wall_time_ms": 8 }
 ```
+
+`time` 仍是用户程序的 CPU 时间；`compile_time_ms` 是编译/语法检查耗时（含 Python `py_compile`，编译失败也返回已花费时间），`wall_time_ms` 是运行阶段墙钟时间（ACM 多组用例取最大值）。旧判题机或不支持计时的响应缺省按 0 处理。
 
 错误示例：
 
@@ -293,14 +295,15 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 {
   "status": 0,
   "reason": "编译成功",
+  "compile_time_ms": 320,
   "results": [
-    {"status": 0, "reason": "运行成功", "stdout": "3\n", "stderr": "", "truncated": false},
-    {"status": 1, "reason": "答案错误", "stdout": "", "stderr": "", "truncated": false}
+    {"status": 0, "reason": "运行成功", "stdout": "3\n", "stderr": "", "truncated": false, "time": 2, "memory": 1024, "wall_time_ms": 5},
+    {"status": 1, "reason": "答案错误", "stdout": "", "stderr": "", "truncated": false, "time": 2, "memory": 1024, "wall_time_ms": 4}
   ]
 }
 ```
 
-`status=-2` 表示判题机繁忙（并发已达上限），调度层会把该次提交记为 `SE`。`language` 默认 `cpp`；传 `python3` 时用 Python 解释器运行（ACM 与函数式题）。函数式题由调度层把 `header.py + 用户代码 + tail.py` 组合成完整脚本，`tail.py` 以退出码 0/1/2 表示 AC/WA/RE；`MemoryError` 归一为 `MLE`（status `134`），顶层未捕获异常（stderr 含 Traceback 的退出码 1）归一为 `RE`（status `2`）。
+`status=-2` 表示判题机繁忙（并发已达上限），调度层会把该次提交记为 `SE`。`language` 默认 `cpp`；传 `python3` 时用 Python 解释器运行（ACM 与函数式题）。函数式题由调度层把 `header.py + 用户代码 + tail.py` 组合成完整脚本，`tail.py` 以退出码 0/1/2 表示 AC/WA/RE；`MemoryError` 归一为 `MLE`（status `134`），顶层未捕获异常（stderr 含 Traceback 的退出码 1）归一为 `RE`（status `2`）。`compile_time_ms` 为编译/语法检查墙钟时间，`wall_time_ms` 为本次运行的墙钟时间；`time` 仍为 CPU 时间，`status=-2` 时这些计时字段为 0。
 
 ## 业务错误码
 

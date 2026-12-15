@@ -494,6 +494,12 @@ if [ "$got" = "0|READ_FAIL" ]; then ok "空 input 时立刻 EOF（不会去读�
     bad "空 input 表现异常：期望 0|READ_FAIL，实际 $got"
 fi
 
+got=$(curl -s -m 30 -X POST "$RUNNER/compile_and_run" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
+        --data-binary "@$TMPD/stdin_ok.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("compile_time_ms",0) > 0, d.get("wall_time_ms",0) > 0))')
+if [ "$got" = "True|True" ]; then ok "compile_server 单次接口返回 compile_time_ms / wall_time_ms"; else
+    bad "compile_server 单次接口缺少 D3 计时字段：期望 True|True，实际 $got"
+fi
+
 # ---------- 6.1 批量接口（编译一次、跑多组） ----------
 echo "== 6.1 批量接口 =="
 python3 - "$TMPD" <<'PYEOF'
@@ -528,6 +534,14 @@ if [ "$got" = "-3|0|" ]; then
     ok "批量接口：编译失败时 results 为空数组"
 else
     bad "批量接口编译失败处理异常：期望 -3|0|，实际 $got"
+fi
+
+got=$(curl -s -m 60 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
+        --data-binary "@$TMPD/batch.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); rs=d.get("results") or []; print("%s|%s|%s" % (d.get("compile_time_ms",0) > 0, len(rs) == 2, all(r.get("wall_time_ms",0) > 0 for r in rs)))')
+if [ "$got" = "True|True|True" ]; then
+    ok "批量接口返回顶层 compile_time_ms 与各用例 wall_time_ms"
+else
+    bad "批量接口 D3 计时字段异常：期望 True|True|True，实际 $got"
 fi
 
 # ---------- 6.2 文件系统沙箱（N3） ----------
@@ -708,6 +722,21 @@ if curl -s "$OJ/question/13" | grep -q "ACM 模式"; then ok "题目页标明了
     bad "题目页没有 ACM 模式说明"
 fi
 check "ACM 全部通过"   13 "$TMPD/acm_ac.json" AC  0
+resp=$(curl -s -m 30 -X POST "$OJ/judge/13" -b "$COOKIE" -H 'Content-Type: application/json' \
+            --data-binary "@$TMPD/acm_ac.json")
+got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s|%s" % (d.get("verdict"), d.get("compile_time_ms",0)>0, d.get("wall_time_ms",0)>0))')
+if [ "$got" = "AC|True|True" ]; then
+    ok "ACM 响应包含 compile_time_ms / wall_time_ms"
+else
+    bad "ACM 响应缺少 D3 计时字段：期望 AC|True|True，实际 $got"
+fi
+acm_lastid=$(sql "select max(id) from submission where question_number='13'")
+acm_mode=$(sql "select mode from submission where id=$acm_lastid")
+if [ "$acm_mode" = "acm" ]; then
+    ok "ACM 提交落库 mode=acm（id=$acm_lastid）"
+else
+    bad "ACM 提交 mode 快照不对：id=$acm_lastid 读到 '$acm_mode'"
+fi
 check "ACM 答案错误"   13 "$TMPD/acm_wa.json" WA  1
 check "ACM 编译错误"   13 "$TMPD/acm_ce.json" CE  -3
 check "ACM 运行超时"   13 "$TMPD/acm_tle.json" TLE 152
@@ -747,6 +776,12 @@ if [ "$got" = "True|True" ]; then
 else
     bad "耗时/内存缺失：$got"
 fi
+got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("compile_time_ms",0) > 0, d.get("wall_time_ms",0) > 0))')
+if [ "$got" = "True|True" ]; then
+    ok "函数式 AC 响应包含 compile_time_ms / wall_time_ms"
+else
+    bad "函数式 AC 响应缺少 D3 计时字段：期望 True|True，实际 $got"
+fi
 
 lastid=$(sql "select max(id) from submission")
 row=$(sql "select time_ms, memory_kb from submission where id=$lastid")
@@ -754,6 +789,13 @@ if [ -n "$row" ] && [ "$row" != "0	0" ]; then
     ok "耗时/内存已落库（id=$lastid: $row）"
 else
     bad "耗时/内存没落库：id=$lastid 的 time_ms/memory_kb 是 '$row'"
+fi
+row=$(sql "select compile_time_ms, run_wall_ms, mode from submission where id=$lastid")
+d3_ok=$(printf '%s' "$row" | awk -F'\t' '{print ($1 > 0 && $2 > 0 && $3 == "func") ? "1" : "0"}')
+if [ "$d3_ok" = "1" ]; then
+    ok "编译/墙钟计时与 mode=func 已落库（id=$lastid: $row）"
+else
+    bad "编译/墙钟计时或 mode 没落库：id=$lastid 读到 '$row'"
 fi
 
 page=$(curl -s "$OJ/submission/$lastid")
@@ -770,6 +812,12 @@ if [ "$got" = "CE|0" ]; then
     ok "编译错误没有运行过，耗时为 0"
 else
     bad "编译错误的耗时不对：$got"
+fi
+got=$(printf '%s' "$resp" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s|%s" % (d.get("compile_time_ms",0) > 0, d.get("wall_time_ms",-1)))')
+if [ "$got" = "True|0" ]; then
+    ok "编译错误仍有 compile_time_ms，且 wall_time_ms=0"
+else
+    bad "编译错误计时不对：期望 True|0，实际 $got"
 fi
 
 # ---------- 10. 代码大小 / 请求体上限（S10-1） ----------

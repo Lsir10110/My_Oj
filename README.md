@@ -128,7 +128,7 @@ my-oj/
 │   │   │       ├── ui/          arena.css、nav-arena.js
 │   │   │       └── icons/       操作图标 SVG（24×24，currentColor）
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–024）
+├── db/migrations/               数据库脚本（建库与增量升级 001–025）
 ├── deploy/                      systemd 单元、备份/恢复与发布脚本
 ├── scripts/
 │   ├── test/                    回归、CI 与浏览器 E2E 脚本、数据层单测
@@ -169,7 +169,7 @@ cd /path/to/my-oj
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–024），全新库可整目录顺序执行
+# 其余升级脚本按编号顺序执行（002–025），全新库可整目录顺序执行
 for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-9]_*.sql db/migrations/02[0-9]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
@@ -478,6 +478,9 @@ ExecStart=/path/to/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
   按保留天数清理。采样/清理失败只记日志，不影响判题。
 - **阈值告警**：待判题、判题机离线、近 1 小时 SE 率任一项越过阈值时写一条 `metric_alert` 审计日志，
   同一次故障只在触发时记一次；配置 `OJ_METRIC_ALERT_EMAILS` 后同时同步发送告警邮件。
+- **判题计时（D3-a）**：提交落库新增 `mode` 快照、排队等待（`enqueued_at`/`queue_wait_ms`）、
+  `compile_time_ms`、`run_wall_ms` 与 `requeue_count`；判题返回新增 `compile_time_ms`/`wall_time_ms`，
+  原 `time` 仍表示 CPU 时间。判题机请求失败尝试写入短期 `judge_event` 表（不记录成功判题）。
 - `/admin/logs`：按动作、管理员、对象、日期筛选的操作审计。
 
 `oj_server` 内置数据库连接看护：每 5s 探测各 model 的 MySQL 长连接，mysqld 重启
@@ -582,7 +585,7 @@ systemctl list-timers my-oj-backup.timer
 | job | 做什么 |
 | --- | --- |
 | `static` | 检查所有 shell 脚本的语法（`bash -n`）、Python 脚本语法、E2E JS 语法与关键文件是否存在 |
-| `build-unit` | 在全新 MySQL 8.0 service container 中构建两个服务，执行 001–024 全量迁移、导入 140 题，并跑 `run_regression.sh --unit-only` |
+| `build-unit` | 在全新 MySQL 8.0 service container 中构建两个服务，执行 001–025 全量迁移、导入 140 题，并跑 `run_regression.sh --unit-only` |
 | `integration-rootless` | 在另一台全新 MySQL 8.0 中执行同样的初始化，然后无 root 运行 `ci_rootless.sh`：sync judge → async/管理端/草稿/题目状态 → 故障注入（共享 CI 库模式） |
 | `e2e-browser` | 在全新 MySQL 8.0 中构建服务、初始化题库，安装 Playwright Chromium，运行 `browser_e2e.sh`：登录/密码显示隐藏、多语言草稿、提交与做题状态、管理端 Python 模板编辑 |
 
@@ -679,12 +682,12 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
-| `ci_db_init.sh` | - | CI/全新空库初始化：需要 root，建 `l_oj` 与遗留空表 `oj.user`，执行 001–024 迁移并导入 140 题；拒绝非空库与误连生产 |
+| `ci_db_init.sh` | - | CI/全新空库初始化：需要 root，建 `l_oj` 与遗留空表 `oj.user`，执行 001–025 迁移并导入 140 题；拒绝非空库与误连生产 |
 | `ci_rootless.sh` | 3 阶段 | CI/无 root 集成入口：sync judge → async（async/admin/draft/problem_status）→ 故障注入共享库模式；日志可上传 |
 | `browser_e2e.sh` | 4 | 浏览器关键路径 E2E（Playwright Chromium）：启动临时 `test_env`、准备 e2e 专用账号、跑页面用例并归档日志；需要 `e2e/node_modules` 与浏览器 |
 | `e2e_seed.sh` | - | 浏览器 E2E 账号准备：创建/复用 `e2euser01`/`e2eadmin01`，清理两者草稿与提交；只能由 `browser_e2e.sh` 在临时环境调用 |
 | `run_regression.sh` | 14 相位 | 一条命令按相位编排核心回归脚本（不含 `fault_injection_regression.sh`/`browser_e2e.sh`/CI 专用脚本；需 root 切换服务）；用法见本节开头 |
-| `judge_regression.sh` | 110 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
+| `judge_regression.sh` | 117 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存/编译与墙钟计时、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 38 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量）、Python 3 异步入队/AC/语言落库 |
 | `admin_regression.sh` | 180 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、Python 模板成对校验与兼容编辑、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
@@ -698,7 +701,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `problem_status_regression.sh` | 21 | 题目状态：匿名"—"、登录通过/尝试过、AC 优先、仅草稿不显示、保存/删除/切换语言草稿不改变状态、提交过（含在途/CE/SE/WA）即尝试过、TESTQ 排除、账号隔离、题单完成度只算 AC、已下线/已删除条目、题库分页与首页接口字段 |
 | `forum_regression.sh` | 154 | 论坛：只读页面/空状态/筛选排序/分页夹取/XSS、写作门槛、发帖校验与 429、编辑/软删除、回复与计数、预览、点赞幂等、采纳权限与改选、我的主题/回复、搜索、举报校验与 409、管理端隐藏/恢复/置顶/精华/举报处理与审计 |
 | `fault_injection_regression.sh` | 26 | 故障注入：默认私有 MySQL，`--shared-db` 可复用 CI MySQL；覆盖 worker 强杀、优雅停机、DB 闪断、判题机掉线/全离线恢复、双 worker 并发认领、并发重判、繁忙重试上限；非 root，不碰生产端口 |
-| `queue_model_test` | 11 | 提交队列数据层单测（含旧 `judge_attempt` 回填拒绝），编译方式见脚本注释 |
+| `queue_model_test` | 14 | 提交队列数据层单测（含等待/编译/墙钟计时、模式快照、重排计数、`JudgeEventModel` 与旧 `judge_attempt` 回填拒绝），编译方式见脚本注释 |
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
 | `metric_alert_test` | 15 | 指标告警纯函数单测：堆积/离线/SE 率阈值、持续只告警一次、恢复重报、样本下限与阈值 0 关闭 |

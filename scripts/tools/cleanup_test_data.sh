@@ -119,6 +119,8 @@ DELETE FROM forum_like WHERE user_id IN ($UID_LIST)
 DELETE FROM forum_reply WHERE $REPLY_WHERE;
 DELETE FROM forum_post WHERE author_id IN ($UID_LIST);
 DELETE FROM user_draft WHERE $USER_WHERE;
+DELETE je FROM judge_event je JOIN submission s ON s.id=je.submission_id
+ WHERE s.${USER_WHERE} OR s.question_number='TESTQ';
 DELETE FROM submission WHERE $USER_WHERE OR question_number='TESTQ';
 DELETE FROM email_token WHERE $USER_WHERE OR $EMAIL_COND;
 DELETE FROM admin_log WHERE admin_id IN ($UID_LIST);

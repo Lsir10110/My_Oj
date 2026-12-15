@@ -490,8 +490,8 @@ echo "   配置文件校验：$(sha256sum "$OJ_DIR/conf/service_machine.conf" | 
     && echo "   service_machine.conf 已恢复原样" \
     || echo "   [WARN] service_machine.conf 与原始校验和不一致"
 
-# 测试遗留兜底：queue_model 自己的 TESTQ 临时行
-mysql_oj -e "DELETE FROM submission WHERE question_number='TESTQ'" >/dev/null 2>&1 || true
+# 测试遗留兜底：queue_model 自己的 TESTQ 临时行（先清事件再清提交）
+mysql_oj -e "DELETE je FROM judge_event je JOIN submission s ON s.id=je.submission_id WHERE s.question_number='TESTQ'; DELETE FROM submission WHERE question_number='TESTQ'" >/dev/null 2>&1 || true
     mysql_oj -N -B -e "DELETE i FROM problem_set_item i JOIN problem_set s ON s.id=i.set_id WHERE s.title LIKE '\\_\\_m42test\\_%'" 2>/dev/null || true
     mysql_oj -N -B -e "DELETE FROM problem_set WHERE title LIKE '\\_\\_m42test\\_%'" 2>/dev/null || true
 

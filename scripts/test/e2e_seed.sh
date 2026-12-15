@@ -69,6 +69,7 @@ ensure_account() {
     [ -n "$uid" ] || fail "读取 $username 的 user.id 失败"
 
     sql "DELETE FROM user_draft WHERE user_id=$uid" >/dev/null || fail "清理 $username 草稿失败"
+    sql "DELETE je FROM judge_event je JOIN submission s ON s.id=je.submission_id WHERE s.user_id=$uid" >/dev/null || fail "清理 $username 判题事件失败"
     sql "DELETE FROM submission WHERE user_id=$uid" >/dev/null || fail "清理 $username 提交失败"
 
     resp=$(curl -s -m 8 -X POST "$OJ/login" -H 'Content-Type: application/json' \

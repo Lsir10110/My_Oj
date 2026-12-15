@@ -20,6 +20,7 @@ namespace ns_submission_model
         uint64_t user_id = 0;
         std::string question_number;
         std::string language = "cpp"; // cpp / python3
+        std::string mode;             // D3：func / acm 快照
         std::string verdict; // AC/CE/TLE/MLE/RE/SE
         int status = 0;
         std::string reason;     // 结论说明（"答案错误：第 N 组未通过"这类），详情页展示
@@ -28,11 +29,16 @@ namespace ns_submission_model
         int mem_limit = 0;
         int time_ms = 0;   // S9：用户程序真正吃掉的 CPU 时间（不是墙钟）
         int memory_kb = 0; // S9：峰值内存，来自 ru_maxrss
+        int queue_wait_ms = 0;   // D3：累计排队等待（pending 时间）
+        int compile_time_ms = 0; // D3：编译耗时（含超时）
+        int run_wall_ms = 0;     // D3：墙钟运行耗时
+        int requeue_count = 0;   // D3：重排/重置次数（不含重判）
         std::string username; // 详情页展示用，由 LEFT JOIN user 得到
         std::string code;
         std::string stdout_text;
         std::string stderr_text;
         std::string create_time;
+        std::string enqueued_at; // D3：当前这轮排队起点
         std::string state = "done"; // S11：pending / judging / done
         std::string judge_time;
         int judge_attempt = 0; // 本次认领的令牌：回填时必须匹配，防止旧 worker 覆盖新结果
@@ -121,9 +127,10 @@ namespace ns_submission_model
         {
             std::lock_guard<std::mutex> lock(mtx_); // 同一条连接不能被多线程并发使用
             std::string sql =
-                "INSERT INTO submission(user_id, question_number, language, verdict, status, reason, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr, truncated, finish_time) VALUES(" +
+                "INSERT INTO submission(user_id, question_number, language, mode, verdict, status, reason, cpu_limit, mem_limit, time_ms, memory_kb, state, code, stdout, stderr, truncated, enqueued_at, queue_wait_ms, compile_time_ms, run_wall_ms, requeue_count, finish_time) VALUES(" +
                 std::to_string(s.user_id) + ", '" + Escape(s.question_number) + "', '" +
                 Escape(s.language) + "', '" +
+                Escape(TruncateUtf8(s.mode, 8)) + "', '" +
                 Escape(s.verdict) + "', " + std::to_string(s.status) + ", '" + Escape(TruncateUtf8(s.reason, 240)) + "', " +
                 std::to_string(s.cpu_limit) + ", " + std::to_string(s.mem_limit) + ", " +
                 std::to_string(s.time_ms) + ", " + std::to_string(s.memory_kb) + ", '" +
@@ -132,6 +139,9 @@ namespace ns_submission_model
                 Escape(TruncateUtf8(s.stdout_text, kMaxTextBytes)) + "', '" +
                 Escape(TruncateUtf8(s.stderr_text, kMaxTextBytes)) + "', " +
                 (s.truncated ? "1" : "0") + ", " +
+                (s.state == "pending" ? "NOW()" : "NULL") + ", " +
+                std::to_string(s.queue_wait_ms) + ", " + std::to_string(s.compile_time_ms) + ", " +
+                std::to_string(s.run_wall_ms) + ", " + std::to_string(s.requeue_count) + ", " +
                 (s.state == "done" ? "NOW()" : "NULL") + ")";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
@@ -197,7 +207,10 @@ namespace ns_submission_model
 
             // judge_attempt 每次认领自增；回填时带上这个值，超时重置后旧 worker 就写不进来。
             std::string upd = "UPDATE submission SET state='judging', judge_time=NOW(), "
-                              "judge_attempt=judge_attempt+1 WHERE id=" +
+                              "judge_attempt=judge_attempt+1, "
+                              "queue_wait_ms=LEAST(2147483647, queue_wait_ms + LEAST(2147483647, "
+                              "GREATEST(0, TIMESTAMPDIFF(MICROSECOND, COALESCE(enqueued_at, create_time), NOW()) DIV 1000))), "
+                              "enqueued_at=NULL WHERE id=" +
                               std::to_string(id) + " AND state='pending'";
             if (mysql_query(&mysql_, upd.c_str()) != 0)
             {
@@ -212,7 +225,8 @@ namespace ns_submission_model
         // 判完回填（S11a）。verdict/status/输出/耗时内存一次性写回，并把 state 置 done。
         bool Finish(uint64_t id, const std::string &verdict, int status, const std::string &reason,
                     const std::string &stdout_s, const std::string &stderr_s,
-                    int time_ms, int memory_kb, bool truncated, int judge_attempt = -1)
+                    int time_ms, int memory_kb, bool truncated, int judge_attempt = -1,
+                    int compile_time_ms = 0, int run_wall_ms = 0, const std::string &mode = "")
         {
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql =
@@ -221,7 +235,12 @@ namespace ns_submission_model
                 "', stdout='" + Escape(TruncateUtf8(stdout_s, kMaxTextBytes)) + "', stderr='" +
                 Escape(TruncateUtf8(stderr_s, kMaxTextBytes)) + "', time_ms=" + std::to_string(time_ms) +
                 ", memory_kb=" + std::to_string(memory_kb) + ", truncated=" + (truncated ? "1" : "0") +
-                ", state='done', finish_time=NOW() WHERE id=" + std::to_string(id) + " AND state='judging'";
+                ", compile_time_ms=" + std::to_string(compile_time_ms) +
+                ", run_wall_ms=" + std::to_string(run_wall_ms) +
+                ", state='done', finish_time=NOW(), enqueued_at=NULL";
+            if (!mode.empty())
+                sql += ", mode='" + Escape(TruncateUtf8(mode, 8)) + "'";
+            sql += " WHERE id=" + std::to_string(id) + " AND state='judging'";
             if (judge_attempt >= 0)
                 sql += " AND judge_attempt=" + std::to_string(judge_attempt);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -243,7 +262,8 @@ namespace ns_submission_model
         {
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql =
-                "UPDATE submission SET state='pending', judge_time=NULL WHERE state='judging' AND judge_time < NOW() - INTERVAL " +
+                "UPDATE submission SET state='pending', judge_time=NULL, enqueued_at=NOW(), "
+                "requeue_count=requeue_count+1 WHERE state='judging' AND judge_time < NOW() - INTERVAL " +
                 std::to_string(timeout_sec) + " SECOND";
             if (mysql_query(&mysql_, sql.c_str()) != 0)
             {
@@ -258,7 +278,8 @@ namespace ns_submission_model
         bool Requeue(uint64_t id, int judge_attempt, std::string *why)
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            std::string sql = "UPDATE submission SET state='pending', judge_time=NULL WHERE id=" +
+            std::string sql = "UPDATE submission SET state='pending', judge_time=NULL, enqueued_at=NOW(), "
+                              "requeue_count=requeue_count+1 WHERE id=" +
                               std::to_string(id) + " AND state='judging' AND judge_attempt=" +
                               std::to_string(judge_attempt);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -274,7 +295,8 @@ namespace ns_submission_model
         int ResetAllJudging()
         {
             std::lock_guard<std::mutex> lock(mtx_);
-            if (mysql_query(&mysql_, "UPDATE submission SET state='pending', judge_time=NULL WHERE state='judging'") != 0)
+            if (mysql_query(&mysql_, "UPDATE submission SET state='pending', judge_time=NULL, enqueued_at=NOW(), "
+                                     "requeue_count=requeue_count+1 WHERE state='judging'") != 0)
             {
                 LOG(ERROR) << "停机重置 judging 失败: " << mysql_error(&mysql_) << "\n";
                 return 0;
@@ -318,7 +340,8 @@ namespace ns_submission_model
                 *why = "这条提交正在判题，等它出结果后再重判";
                 return 0;
             }
-            std::string upd = "UPDATE submission SET state='pending', judge_time=NULL, finish_time=NULL "
+            std::string upd = "UPDATE submission SET state='pending', judge_time=NULL, finish_time=NULL, "
+                              "enqueued_at=NOW(), queue_wait_ms=0, compile_time_ms=0, run_wall_ms=0, requeue_count=0 "
                               "WHERE id=" + std::to_string(id) + " AND state='done'";
             if (mysql_query(&mysql_, upd.c_str()) != 0)
             {
@@ -373,7 +396,8 @@ namespace ns_submission_model
                 *why = "这道题还没有已判完的提交";
                 return 0;
             }
-            std::string upd = "UPDATE submission SET state='pending', judge_time=NULL, finish_time=NULL "
+            std::string upd = "UPDATE submission SET state='pending', judge_time=NULL, finish_time=NULL, "
+                              "enqueued_at=NOW(), queue_wait_ms=0, compile_time_ms=0, run_wall_ms=0, requeue_count=0 "
                               "WHERE question_number='" + q + "' AND state='done' LIMIT 500";
             if (mysql_query(&mysql_, upd.c_str()) != 0)
             {
@@ -398,7 +422,8 @@ namespace ns_submission_model
             std::string sql =
                 "SELECT s.id, u.username, s.question_number, s.language, s.verdict, s.status, s.reason, "
                 "s.cpu_limit, s.mem_limit, s.time_ms, s.memory_kb, s.code, s.stdout, s.stderr, s.truncated, "
-                "s.create_time, s.state, s.judge_time, s.judge_attempt "
+                "s.create_time, s.state, s.judge_time, s.judge_attempt, "
+                "s.mode, s.enqueued_at, s.queue_wait_ms, s.compile_time_ms, s.run_wall_ms, s.requeue_count "
                 "FROM submission s LEFT JOIN user u ON u.id = s.user_id WHERE s.id = " +
                 std::to_string(id);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -452,6 +477,12 @@ namespace ns_submission_model
             out->state = state.empty() ? "done" : state;
             out->judge_time = field(17);
             out->judge_attempt = row[18] ? std::atoi(row[18]) : 0;
+            out->mode = field(19);
+            out->enqueued_at = field(20);
+            out->queue_wait_ms = row[21] ? std::atoi(row[21]) : 0;
+            out->compile_time_ms = row[22] ? std::atoi(row[22]) : 0;
+            out->run_wall_ms = row[23] ? std::atoi(row[23]) : 0;
+            out->requeue_count = row[24] ? std::atoi(row[24]) : 0;
             mysql_free_result(res);
             return true;
         }

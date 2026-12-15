@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <ftw.h>
 #include <ctime>
+#include <chrono>
 #include <cerrno>
 #include <cstring>
 #include <jsoncpp/json/json.h>
@@ -257,11 +258,20 @@ namespace compile_run
         // 一份用户代码最多 64KB：正常题解连 5KB 都不到，
         // 超过这个量级基本是有人在拿判题机当网盘或者想撑爆磁盘
         static const size_t kMaxCodeBytes = 64 * 1024;
+        static int ElapsedMs(const std::chrono::steady_clock::time_point &start)
+        {
+            return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        std::chrono::steady_clock::now() - start)
+                                        .count());
+        }
         // 编译阶段：只做"写源码 + 编译"，跟运行完全分开。
         // 返回 0 成功；-1 代码为空；-4 代码过长；-2 写文件失败；-3 编译失败
+        // compile_time_ms 是编译/语法检查墙钟耗时（含超时/失败）；未进入编译则为 0。
         static int Build(const std::string &code, std::string file_name, const std::string &run_dir,
-                         const std::string &language)
+                         const std::string &language, int *compile_time_ms = nullptr)
         {
+            if (compile_time_ms != nullptr)
+                *compile_time_ms = 0;
             if (code.size() == 0)
                 return -1;
             if (code.size() > kMaxCodeBytes)
@@ -270,7 +280,11 @@ namespace compile_run
             {
                 if (!FileUtil::WriteFile(PathUtil::PySrc(file_name), code))
                     return -2;
-                if (!compiler::CompilePython(file_name, run_dir))
+                const auto start = std::chrono::steady_clock::now();
+                const bool ok = compiler::CompilePython(file_name, run_dir);
+                if (compile_time_ms != nullptr)
+                    *compile_time_ms = ElapsedMs(start);
+                if (!ok)
                     return -3;
                 return 0;
             }
@@ -278,15 +292,21 @@ namespace compile_run
                 return -1;
             if (!FileUtil::WriteFile(PathUtil::Src(file_name), code))
                 return -2;
-            if (!compiler::Compile(file_name, run_dir))
+            const auto start = std::chrono::steady_clock::now();
+            const bool ok = compiler::Compile(file_name, run_dir);
+            if (compile_time_ms != nullptr)
+                *compile_time_ms = ElapsedMs(start);
+            if (!ok)
                 return -3;
             return 0;
         }
         // 运行阶段：喂一组输入跑一次。返回 0 / 信号编号(128+n) / -2 内部错误
         static int RunOnce(const std::string &file_name, const std::string &input, int cpu_limit, int mem_limit,
                            const std::string &run_dir, const std::string &language,
-                           int *time_ms = nullptr, int *mem_kb = nullptr)
+                           int *time_ms = nullptr, int *mem_kb = nullptr, int *wall_time_ms = nullptr)
         {
+            if (wall_time_ms != nullptr)
+                *wall_time_ms = 0;
             // 把这次要喂给程序的输入落盘：run.hpp 会把它 dup2 到子进程的 fd 0。
             // 没传 input 时也要写一个空文件——要保证"文件一定存在"，读 stdin 的程序才有一个确定的 EOF，
             // 而不会因为 open 失败变成继承父进程的 stdin（那会把 compile_server 的终端输入吸走）。
@@ -303,7 +323,10 @@ namespace compile_run
                 run_cpu = cpu_limit > 0 ? cpu_limit * 3 : cpu_limit;
                 run_mem = mem_limit > 0 ? mem_limit * 2 : mem_limit;
             }
+            const auto run_start = std::chrono::steady_clock::now();
             int run_code = Runner::Run(file_name, run_cpu, run_mem, run_dir, language, time_ms, mem_kb);
+            if (wall_time_ms != nullptr)
+                *wall_time_ms = ElapsedMs(run_start);
             if (run_code < 0)
                 return -2;
             // Python 的内存上限由 RLIMIT_AS 触发时表现为 MemoryError + exit(1)，
@@ -322,7 +345,7 @@ namespace compile_run
         }
         // 把一次运行的结果打包成一个 JSON 对象（status / reason / stdout / stderr）
         static Json::Value MakeResultValue(int status_code, const std::string &file_name,
-                                           int time_ms = 0, int mem_kb = 0)
+                                           int time_ms = 0, int mem_kb = 0, int wall_time_ms = 0)
         {
             Json::Value v;
             v["status"] = status_code;
@@ -330,6 +353,7 @@ namespace compile_run
             // 只有真的跑过才有意义：编译失败 / 内部错误时保持 0
             v["time"] = time_ms;
             v["memory"] = mem_kb;
+            v["wall_time_ms"] = wall_time_ms;
             v["truncated"] = false;
             // 只要不是内部错误就把输出带回去：WA/TLE/MLE 的输出对用户排查同样有用
             if (status_code >= 0)
@@ -357,6 +381,8 @@ namespace compile_run
             v["reason"] = "判题机繁忙，请稍后重试";
             v["time"] = 0;
             v["memory"] = 0;
+            v["compile_time_ms"] = 0;
+            v["wall_time_ms"] = 0;
             return ToJson(v);
         }
         static std::string ToJson(const Json::Value &v)
@@ -392,16 +418,23 @@ namespace compile_run
                 v["reason"] = "内部错误：创建运行目录失败";
                 v["time"] = 0;
                 v["memory"] = 0;
+                v["compile_time_ms"] = 0;
+                v["wall_time_ms"] = 0;
                 *out_json = ToJson(v);
                 return;
             }
-            int status_code = Build(code, file_name, run_dir, language);
+            int compile_time_ms = 0;
+            int status_code = Build(code, file_name, run_dir, language, &compile_time_ms);
             int time_ms = 0;
             int mem_kb = 0;
+            int wall_time_ms = 0;
             if (status_code == 0)
-                status_code = RunOnce(file_name, input, cpu_limit, mem_limit, run_dir, language, &time_ms, &mem_kb);
+                status_code = RunOnce(file_name, input, cpu_limit, mem_limit, run_dir, language,
+                                      &time_ms, &mem_kb, &wall_time_ms);
 
-            *out_json = ToJson(MakeResultValue(status_code, file_name, time_ms, mem_kb));
+            Json::Value result = MakeResultValue(status_code, file_name, time_ms, mem_kb, wall_time_ms);
+            result["compile_time_ms"] = compile_time_ms;
+            *out_json = ToJson(result);
             RemoveTempFile(file_name, run_dir);
         }
         // 新接口：编译一次、按顺序跑 N 组输入（ACM 判题走这条）。
@@ -416,6 +449,7 @@ namespace compile_run
             {
                 out_value["status"] = -1;
                 out_value["reason"] = "请求格式错误：缺少 inputs 数组";
+                out_value["compile_time_ms"] = 0;
                 out_value["results"] = Json::Value(Json::arrayValue);
                 *out_json = ToJson(out_value);
                 return;
@@ -434,13 +468,16 @@ namespace compile_run
             {
                 out_value["status"] = -2;
                 out_value["reason"] = "内部错误：创建运行目录失败";
+                out_value["compile_time_ms"] = 0;
                 out_value["results"] = Json::Value(Json::arrayValue);
                 *out_json = ToJson(out_value);
                 return;
             }
-            int status_code = Build(code, file_name, run_dir, language);
+            int compile_time_ms = 0;
+            int status_code = Build(code, file_name, run_dir, language, &compile_time_ms);
             out_value["status"] = status_code;
             out_value["reason"] = CodeToDesc(status_code, file_name);
+            out_value["compile_time_ms"] = compile_time_ms;
 
             Json::Value results(Json::arrayValue);
             if (status_code == 0)
@@ -449,8 +486,10 @@ namespace compile_run
                 {
                     int time_ms = 0;
                     int mem_kb = 0;
-                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit, run_dir, language, &time_ms, &mem_kb);
-                    results.append(MakeResultValue(run_code, file_name, time_ms, mem_kb));
+                    int wall_time_ms = 0;
+                    int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit, run_dir, language,
+                                           &time_ms, &mem_kb, &wall_time_ms);
+                    results.append(MakeResultValue(run_code, file_name, time_ms, mem_kb, wall_time_ms));
                 }
             }
             out_value["results"] = results;

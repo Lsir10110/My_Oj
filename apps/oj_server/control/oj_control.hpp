@@ -22,6 +22,7 @@
 #include "oj_model.hpp"
 #include "oj_view.hpp"
 #include "submission_model.hpp"
+#include "judge_event_model.hpp"
 #include "problem_status_model.hpp"
 #include "../../../libs/common/JudgeToken.hpp"
 
@@ -849,7 +850,8 @@ namespace ns_control
         // 构造一条判题结果，字段与 compile_server 的正常返回保持一致（前端只需要认得这 5 个字段）
         static std::string MakeResult(int status, const std::string &verdict, const std::string &reason,
                                       const std::string &stdout_s, const std::string &stderr_s,
-                                      int time_ms = 0, int memory_kb = 0)
+                                      int time_ms = 0, int memory_kb = 0,
+                                      int compile_time_ms = 0, int wall_time_ms = 0)
         {
             Json::Value value;
             value["status"] = status;
@@ -860,6 +862,8 @@ namespace ns_control
             // S9：只有真的跑过才有值；编译错误、判题机不可用这类一律是 0
             value["time"] = time_ms;
             value["memory"] = memory_kb;
+            value["compile_time_ms"] = compile_time_ms;
+            value["wall_time_ms"] = wall_time_ms;
             Json::StreamWriterBuilder builder;
             builder["emitUTF8"] = true;
             builder["indentation"] = "";
@@ -885,6 +889,10 @@ namespace ns_control
                 value["time"] = 0;
             if (!value.isMember("memory"))
                 value["memory"] = 0;
+            if (!value.isMember("compile_time_ms"))
+                value["compile_time_ms"] = 0;
+            if (!value.isMember("wall_time_ms"))
+                value["wall_time_ms"] = 0;
             Json::StreamWriterBuilder builder;
             builder["emitUTF8"] = true;
             builder["indentation"] = "";
@@ -971,7 +979,9 @@ namespace ns_control
 
             Json::FastWriter writer;
             std::string body;
-            if (RequestBackend(writer.write(compile_value), &body))
+            const uint64_t submission_id = existing_id >= 0 ? static_cast<uint64_t>(existing_id) : 0;
+            const int attempt = judge_attempt >= 0 ? judge_attempt : 0;
+            if (RequestBackend(writer.write(compile_value), &body, "/compile_and_run", submission_id, attempt))
             {
                 *out_json = AddVerdict(body);
                 RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
@@ -1029,6 +1039,7 @@ namespace ns_control
             s.user_id = user_id;
             s.question_number = number;
             s.language = language;
+            s.mode = q.mode;
             s.verdict = "";       // 还没判，先留空
             s.status = 0;
             s.cpu_limit = q.cpu_limit;
@@ -1230,8 +1241,13 @@ namespace ns_control
         // 向后端要一次判题结果。成功返回 true，body 是后端原始 JSON（还没有 verdict 字段）。
         // 机器连不上就立刻摘除；返回非 200 只记日志、换一台再试，最多 kMaxRetry 次。
         bool RequestBackend(const std::string &compile_json, std::string *body,
-                            const std::string &path = "/compile_and_run")
+                            const std::string &path = "/compile_and_run",
+                            uint64_t submission_id = 0, int judge_attempt = 0)
         {
+            auto record_failure = [&](const std::string &machine, const std::string &code,
+                                      const std::string &detail) {
+                judge_event_model_.Insert(submission_id, judge_attempt, "backend_fail", machine, code, detail);
+            };
             for (int retry = 1; retry <= kMaxRetry; retry++)
             {
                 int id = 0;
@@ -1245,6 +1261,7 @@ namespace ns_control
                         continue;
                     }
                     LOG(ERROR) << "没有在线的判题机\n";
+                    record_failure("", "no_online", "没有在线的判题机");
                     return false;
                 }
                 LOG(INFO) << "选择主机成功，主机Id：" << id << "，详情：" << m->ip << ":" << m->port
@@ -1273,6 +1290,8 @@ namespace ns_control
                             busy["reason"].asString().find("繁忙") != std::string::npos)
                         {
                             m->DecLoad();
+                            record_failure(m->ip + ":" + std::to_string(m->port), "busy",
+                                           busy["reason"].asString());
                             LOG(WARNING) << "主机 " << m->ip << ":" << m->port << " 繁忙，换机/退避重试\n";
                             std::this_thread::sleep_for(std::chrono::milliseconds(100 * retry));
                             continue;
@@ -1284,16 +1303,22 @@ namespace ns_control
                     if (res->status == 401 || res->status == 403)
                     {
                         m->DecLoad();
+                        record_failure(m->ip + ":" + std::to_string(m->port), "auth",
+                                       "判题机鉴权失败（HTTP " + std::to_string(res->status) + "）");
                         loadblance_.MarkAuthFailed(id);
                         continue;
                     }
                     LOG(ERROR) << "主机 " << m->ip << ":" << m->port << " 返回 HTTP " << res->status << "\n";
+                    record_failure(m->ip + ":" + std::to_string(m->port), "http",
+                                   "HTTP " + std::to_string(res->status));
                     m->DecLoad();
                 }
                 else
                 {
                     LOG(ERROR) << "请求主机：" << m->ip << ":" << m->port
                                << " 失败，底层错误码(Error Code): " << static_cast<int>(res.error()) << "\n";
+                    record_failure(m->ip + ":" + std::to_string(m->port), "connect",
+                                   "请求判题机失败，错误码 " + std::to_string(static_cast<int>(res.error())));
                     m->DecLoad();
                     loadblance_.OfflineMachine(id); // 连接不上 -> 立即摘除，交给 Recovery 恢复
                     loadblance_.ShowMachines();
@@ -1391,7 +1416,10 @@ namespace ns_control
 
             Json::FastWriter writer;
             std::string body;
-            if (!RequestBackend(writer.write(compile_value), &body, "/compile_and_run_batch"))
+            const uint64_t submission_id = existing_id >= 0 ? static_cast<uint64_t>(existing_id) : 0;
+            const int attempt = judge_attempt >= 0 ? judge_attempt : 0;
+            if (!RequestBackend(writer.write(compile_value), &body, "/compile_and_run_batch",
+                                submission_id, attempt))
             {
                 *out_json = MakeJudgeError(-2, "判题服务暂时不可用，请稍后重试");
                 return;
@@ -1407,9 +1435,11 @@ namespace ns_control
 
             // 2. 顶层的 status 是"编译"的结果：编译挂了，N 组用例都是同一份错误
             const int build_status = value.get("status", -2).asInt();
+            const int compile_time_ms = value.get("compile_time_ms", 0).asInt();
             if (build_status == -3)
             {
-                *out_json = MakeResult(-3, "CE", value.get("reason", "编译错误").asString(), "", "");
+                *out_json = MakeResult(-3, "CE", value.get("reason", "编译错误").asString(), "", "",
+                                       0, 0, compile_time_ms);
                 RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                 return;
             }
@@ -1431,6 +1461,7 @@ namespace ns_control
             // 耗时/内存取"所有用例里最大的那个"：既是这题的真实开销，也是离超限最近的一组
             int max_time = 0;
             int max_mem = 0;
+            int max_wall = 0;
             for (Json::ArrayIndex i = 0; i < results.size(); i++)
             {
                 const Json::Value &r = results[i];
@@ -1439,10 +1470,13 @@ namespace ns_control
                 const std::string err = r.get("stderr", "").asString();
                 const int case_time = r.get("time", 0).asInt();
                 const int case_mem = r.get("memory", 0).asInt();
+                const int case_wall = r.get("wall_time_ms", 0).asInt();
                 if (case_time > max_time)
                     max_time = case_time;
                 if (case_mem > max_mem)
                     max_mem = case_mem;
+                if (case_wall > max_wall)
+                    max_wall = case_wall;
 
                 if (status < 0)
                 {
@@ -1455,7 +1489,7 @@ namespace ns_control
                     *out_json = MakeResult(status, "RE",
                                            "第 " + std::to_string(i + 1) + " 组：程序异常退出（退出码 " +
                                                std::to_string(status) + "）",
-                                           got, err, case_time, case_mem);
+                                           got, err, case_time, case_mem, compile_time_ms, case_wall);
                     RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                     return;
                 }
@@ -1465,7 +1499,7 @@ namespace ns_control
                     *out_json = MakeResult(status, ToVerdict(status),
                                            "第 " + std::to_string(i + 1) + " 组：" +
                                                r.get("reason", "程序异常退出").asString(),
-                                           got, err, case_time, case_mem);
+                                           got, err, case_time, case_mem, compile_time_ms, case_wall);
                     RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                     return;
                 }
@@ -1478,14 +1512,14 @@ namespace ns_control
                                              "--- 期望输出 ---\n" + NormalizeOutput(expects[i]) + "\n";
                     *out_json = MakeResult(1, "WA",
                                            "答案错误：第 " + std::to_string(i + 1) + " 组测试用例未通过",
-                                           diff, err, case_time, case_mem);
+                                           diff, err, case_time, case_mem, compile_time_ms, case_wall);
                     RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
                     return;
                 }
             }
 
             *out_json = MakeResult(0, "AC", "答案正确：" + total + " 组测试用例全部通过", "", "",
-                                   max_time, max_mem);
+                                   max_time, max_mem, compile_time_ms, max_wall);
             RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
         }
 
@@ -1506,6 +1540,7 @@ namespace ns_control
             s.user_id = user_id;
             s.question_number = number;
             s.language = language;
+            s.mode = q.mode;
             s.verdict = value.get("verdict", "SE").asString();
             s.status = value.get("status", -2).asInt();
             s.cpu_limit = q.cpu_limit;
@@ -1515,6 +1550,8 @@ namespace ns_control
             s.stderr_text = value.get("stderr", "").asString();
             s.time_ms = value.get("time", 0).asInt();
             s.memory_kb = value.get("memory", 0).asInt();
+            s.compile_time_ms = value.get("compile_time_ms", 0).asInt();
+            s.run_wall_ms = value.get("wall_time_ms", 0).asInt();
             s.reason = value.get("reason", "").asString();
             // 两种截断都算：判题机回传时截到 1MB（它自己打的 truncated），落库时我们再截到 16KB
             s.truncated = value.get("truncated", false).asBool() ||
@@ -1524,7 +1561,7 @@ namespace ns_control
             {
                 if (submission_model_.Finish(static_cast<uint64_t>(existing_id), s.verdict, s.status, s.reason,
                                              s.stdout_text, s.stderr_text, s.time_ms, s.memory_kb, s.truncated,
-                                             judge_attempt))
+                                             judge_attempt, s.compile_time_ms, s.run_wall_ms, s.mode))
                     LOG(INFO) << "提交记录已回填，id=" << existing_id << "，verdict=" << s.verdict << "\n";
                 return;
             }
@@ -1535,6 +1572,7 @@ namespace ns_control
 
         LoadBlance loadblance_;
         ns_submission_model::SubmissionModel submission_model_;
+        ns_judge_event_model::JudgeEventModel judge_event_model_;
         ns_problem_status_model::ProblemStatusModel status_model_;
         bool async_ = false;
         std::atomic<bool> worker_running_{false};

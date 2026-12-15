@@ -182,7 +182,7 @@ apps/oj_server/questions/
 | --- | --- | --- |
 | `user` | `username`(唯一)、`password_hash`、`role`(0/1)、`status`(0/1)、`token_version` | 用户与权限；`token_version` 递增即让该用户所有 JWT 失效 |
 | `user_identity` | `user_id`、`type`、`value`、`verified`、`is_primary`、`UNIQUE(type,value)` | 邮箱等身份；一个用户可挂多个身份 |
-| `submission` | `user_id`、`question_number`、`verdict`、`status`、`reason`、`time_ms`、`memory_kb`、`state`、`code`、`stdout`、`stderr`、`truncated`、`finish_time` | 提交与判题结果；`state` 驱动异步队列；`finish_time` 用于指标窗口 |
+| `submission` | `user_id`、`question_number`、`language`、`mode`、`verdict`、`status`、`reason`、`time_ms`、`memory_kb`、`state`、`code`、`stdout`、`stderr`、`truncated`、`finish_time`、`enqueued_at`、`queue_wait_ms`、`compile_time_ms`、`run_wall_ms`、`requeue_count` | 提交与判题结果；`state` 驱动异步队列；`finish_time` 用于指标窗口；D3 起记录等待/编译/墙钟计时、模式快照与重排次数 |
 | `problem` | `number`(唯一)、`title`、`star`(难度)、`time_limit`、`mem_limit`、`mode`(func/acm)、`status`、`tags` | 题目元数据 |
 | `admin_log` | `admin_id`、`admin_name`、`action`、`target`、`detail`、`ip`、`create_time` | 管理操作审计 |
 | `email_token` | `email`、`token_hash`、`purpose`、`used`、`expires_at`、`attempts`、`ip` | 只存哈希；注册/重置/补验证三种用途 |
@@ -195,9 +195,14 @@ apps/oj_server/questions/
 | `problem_set` | `title`、`description`、`is_public`、`created_by` | 管理员维护的题单；私有题单只出现在管理端 |
 | `problem_set_item` | `set_id`、`problem_number`、`position`、`PRIMARY(set_id,problem_number)` | 题单条目与展示顺序；加题时校验题目在架 |
 | `user_draft` | `(user_id, question_number, language)` 主键、`code`、`updated_at` | 登录用户每道题每种语言一份代码草稿；提交成功/恢复初始代码时删除当前语言，不保留历史版本 |
-| `metric_sample` | `sample_time`、`pending/judging/done/total`、在线/总判题机、近 1 小时判完/失败/耗时 | M2-1 运行指标采样；默认 60 秒一条，按保留天数清理 |
+| `metric_sample` | `sample_time`、`pending/judging/done/total`、在线/总判题机、近 1 小时判完/失败/耗时；D3 预留等待/编译/墙钟、重排、后端失败与机器资源列 | M2-1 运行指标采样；默认 60 秒一条，按保留天数清理；D3-b 起写入新趋势列 |
+| `judge_event` | `submission_id`、`judge_attempt`、`event_type`、`machine`、`code`、`detail`、`create_time` | D3-a 判题机请求失败尝试（不记成功判题）；短期诊断数据，D3-b 接入保留清理 |
 
-升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–024` 为增量。
+升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–025` 为增量。
+
+D3-a 数据基础：`submission` 记录 `mode` 快照、排队等待（`enqueued_at`/`queue_wait_ms`）、
+`compile_time_ms`、`run_wall_ms` 与 `requeue_count`；`judge_event` 记录判题机请求失败尝试
+（`event_type=backend_fail`，失败不阻断判题主流程），指标页与周期性清理在 D3-b 接入。
 
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、
