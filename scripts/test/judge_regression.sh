@@ -95,6 +95,19 @@ if ! curl -s -m 3 -o /dev/null "$RUNNER/hello"; then
     exit 1
 fi
 ok "compile_server $RUNNER 可达"
+ping_json=$(curl -s -m 3 -H "X-Judge-Token: $TOKEN" "$RUNNER/ping" || true)
+got=$(printf '%s' "$ping_json" | python3 -c '
+import json,sys
+try: d = json.load(sys.stdin)
+except Exception: print("BAD_JSON"); sys.exit()
+vals = [d.get(k) for k in ("temp_bytes", "disk_free_mb", "running", "max_concurrent")]
+ok = (d.get("status") == 0 and all(isinstance(v, int) and v >= 0 for v in vals)
+      and isinstance(d.get("max_concurrent"), int) and d.get("max_concurrent") >= 1)
+print("OK" if ok else "BAD")
+' 2>/dev/null || true)
+if [ "$got" = "OK" ]; then ok "compile_server /ping 返回资源字段"; else
+    bad "compile_server /ping 资源字段异常：期望 OK，实际 ${got:-EMPTY}"
+fi
 
 # 0) 单实例检查：httplib 在 Linux 给监听 socket 设了 SO_REUSEPORT，两个 oj_server 能同时绑 8080，
 #    内核把请求分给任意一个。若一个是同步、一个是异步，就会出现"探测说同步、判题却拿到 PENDING"的怪象。

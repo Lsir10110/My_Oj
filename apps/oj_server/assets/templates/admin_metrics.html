@@ -22,6 +22,10 @@
         .alert-item .atime { font: 11px var(--oj-mono); color: var(--oj-muted); }
         .alert-item .akind { font-size: 13px; font-weight: 600; color: var(--oj-ink); }
         .alert-item .adetail { font-size: 12px; color: var(--oj-muted); }
+        .dist-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .dist-grid .board table { min-width: 0; width: 100%; }
+        .dist-grid .board h3 { margin-bottom: 8px; }
+        .active-alert .alive { color: var(--oj-ink); font-weight: 600; }
     </style>
 
 </head>
@@ -48,12 +52,38 @@
             <div>
                 <p class="kicker">ADMIN / METRICS</p>
                 <h1>运行指标</h1>
-                <p class="sub">队列积压、判题耗时、判题机健康与采样趋势。页面数据每次刷新现查；趋势来自后台采样，采样间隔 {{sample_interval_text}}。</p>
+                <p class="sub">队列积压、判题耗时、分布、判题机健康与采样趋势。页面数据每次刷新现查；趋势来自后台采样，采样间隔 {{sample_interval_text}}。</p>
             </div>
             <div class="head-ops">
                 <span class="count">采集时间 {{server_time}}</span>
             </div>
         </div>
+
+        {{#alerts_sampling_off}}
+        <div class="notice banner">采样已关闭，活动告警状态不可用。</div>
+        {{/alerts_sampling_off}}
+
+        <section class="board active-alert">
+            <div class="card-head">
+                <h2>活动告警</h2>
+                <span class="count">待判题 ≥ {{alert_pending_threshold}} · 离线 ≥ {{alert_offline_threshold}} 台 · SE 率 ≥ {{alert_fail_rate_pct}}%（至少 {{alert_fail_min_done}} 条） · 提醒间隔 {{alert_remind_sec}} 秒</span>
+            </div>
+            {{#active_alerts}}
+            <ul class="alert-list">
+                <li class="alert-item">
+                    <span class="akind">{{kind}}</span>
+                    <span class="adetail">{{detail}}</span>
+                    <span class="atime">开始 {{since}} · 上次通知 {{last_notify}}</span>
+                </li>
+            </ul>
+            {{/active_alerts}}
+            {{#no_active_alerts}}
+            <div class="empty">当前没有活动告警。</div>
+            {{/no_active_alerts}}
+            <div class="board-foot">
+                <span>活动状态只保存在服务内存中，重启后清空；重启后仍异常会重新触发一次，恢复时发送【恢复】通知。</span>
+            </div>
+        </section>
 
         {{#has_backlog}}
         <div class="notice warn banner">当前有待判题的提交（{{pending}} 条），如果长时间不下降，先看下面的判题机是否在线。</div>
@@ -73,7 +103,7 @@
             <div class="board">
                 <h3>近 1 小时判完</h3>
                 <div class="num">{{recent_count}}</div>
-                <p>平均 {{avg_ms}} ms · 峰值 {{max_ms}} ms</p>
+                <p>平均 CPU {{avg_ms}} ms · 峰值 {{max_ms}} ms</p>
             </div>
             <div class="board">
                 <h3>近 1 小时判题失败</h3>
@@ -89,6 +119,39 @@
                 <h3>累计判完</h3>
                 <div class="num">{{done}}</div>
                 <p>历史总提交 {{total}} 条</p>
+            </div>
+        </section>
+
+        <section class="boards">
+            <div class="board">
+                <h3>平均排队等待</h3>
+                <div class="num">{{avg_wait_ms}}</div>
+                <p>毫秒 · 最大 {{max_wait_ms}} ms · 只统计异步队列等待</p>
+            </div>
+            <div class="board">
+                <h3>平均编译耗时</h3>
+                <div class="num">{{avg_compile_ms}}</div>
+                <p>毫秒 · 最大 {{max_compile_ms}} ms · 含编译等待</p>
+            </div>
+            <div class="board">
+                <h3>平均墙钟运行</h3>
+                <div class="num">{{avg_run_wall_ms}}</div>
+                <p>毫秒 · 最大 {{max_run_wall_ms}} ms（不等于 CPU 时间）</p>
+            </div>
+            <div class="board">
+                <h3>近 1 小时重排</h3>
+                <div class="num">{{recent_requeues}}</div>
+                <p>已判完提交的 requeue_count 之和</p>
+            </div>
+            <div class="board">
+                <h3>近 1 小时后端失败</h3>
+                <div class="num">{{recent_backend_failures}}</div>
+                <p>失败尝试次数 · 最近 5 条见下方</p>
+            </div>
+            <div class="board">
+                <h3>在线机器最小磁盘空闲</h3>
+                <div class="num">{{min_disk_free_mb}}</div>
+                <p>MB · 临时目录合计 {{sum_temp_bytes}} B</p>
             </div>
         </section>
 
@@ -110,12 +173,97 @@
                     <h3>SE 率（%）</h3>
                     {{trend_fail_svg}}
                 </div>
+                <div class="board">
+                    <h3>平均等待（ms）</h3>
+                    {{trend_wait_svg}}
+                </div>
+                <div class="board">
+                    <h3>平均编译（ms）</h3>
+                    {{trend_compile_svg}}
+                </div>
             </div>
             {{#no_trend}}
             <div class="empty">还没有采样数据。服务启动后约 5 秒开始第一次采样，默认每 60 秒一条；如果采样被关闭，请检查 OJ_METRIC_SAMPLE_INTERVAL_SEC。</div>
             {{/no_trend}}
             <div class="board-foot">
-                <span>趋势只反映采样时刻的瞬时值；SE 率按“已判完”中的 SE 数计算，不含 WA/TLE。</span>
+                <span>趋势只反映采样时刻的瞬时值；SE 率按“已判完”中的 SE 数计算，不含 WA/TLE；旧样本的新计时列为 0。</span>
+            </div>
+        </section>
+
+        <section class="dist-grid">
+            <div class="board">
+                <h3>语言分布</h3>
+                <table>
+                    <thead><tr><th>语言</th><th>数量</th><th>占比</th></tr></thead>
+                    <tbody>
+                    {{#dist_language}}<tr><td class="mono">{{label}}</td><td class="mono">{{count}}</td><td class="mono">{{pct}}%</td></tr>{{/dist_language}}
+                    </tbody>
+                </table>
+                {{#no_dist_language}}<div class="empty">近 1 小时没有判完提交。</div>{{/no_dist_language}}
+            </div>
+            <div class="board">
+                <h3>模式分布</h3>
+                <table>
+                    <thead><tr><th>模式</th><th>数量</th><th>占比</th></tr></thead>
+                    <tbody>
+                    {{#dist_mode}}<tr><td class="mono">{{label}}</td><td class="mono">{{count}}</td><td class="mono">{{pct}}%</td></tr>{{/dist_mode}}
+                    </tbody>
+                </table>
+                {{#no_dist_mode}}<div class="empty">近 1 小时没有判完提交。</div>{{/no_dist_mode}}
+            </div>
+            <div class="board">
+                <h3>结论分布</h3>
+                <table>
+                    <thead><tr><th>结论</th><th>数量</th><th>占比</th></tr></thead>
+                    <tbody>
+                    {{#dist_verdict}}<tr><td class="mono">{{label}}</td><td class="mono">{{count}}</td><td class="mono">{{pct}}%</td></tr>{{/dist_verdict}}
+                    </tbody>
+                </table>
+                {{#no_dist_verdict}}<div class="empty">近 1 小时没有判完提交。</div>{{/no_dist_verdict}}
+            </div>
+            <div class="board">
+                <h3>终止原因 Top 8</h3>
+                <table>
+                    <thead><tr><th>原因</th><th>数量</th><th>占比</th></tr></thead>
+                    <tbody>
+                    {{#dist_termination}}<tr><td>{{label}}</td><td class="mono">{{count}}</td><td class="mono">{{pct}}%</td></tr>{{/dist_termination}}
+                    </tbody>
+                </table>
+                {{#no_dist_termination}}<div class="empty">近 1 小时没有 TLE/MLE/RE 提交。</div>{{/no_dist_termination}}
+            </div>
+        </section>
+
+        <section class="board">
+            <div class="card-head">
+                <h2>最近后端失败</h2>
+                <span class="count">近 1 小时失败尝试 {{failures_total}} 次 · 最近 5 条</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>时间</th><th>提交</th><th>尝试</th><th>机器</th><th>code</th><th>detail</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{#failures}}
+                        <tr>
+                            <td class="mono">{{time}}</td>
+                            <td class="mono"><a href="{{submission_url}}">{{submission_text}}</a></td>
+                            <td class="mono">{{attempt}}</td>
+                            <td class="mono">{{machine}}</td>
+                            <td class="mono">{{code}}</td>
+                            <td>{{detail}}</td>
+                        </tr>
+                        {{/failures}}
+                    </tbody>
+                </table>
+            </div>
+            {{#no_failures}}
+            <div class="empty">最近没有后端失败事件。</div>
+            {{/no_failures}}
+            <div class="board-foot">
+                <span>只记录失败尝试（no_online / busy / auth / http / connect）；事件保留由 OJ_JUDGE_EVENT_RETENTION_DAYS 控制。</span>
             </div>
         </section>
 
@@ -132,6 +280,9 @@
                             <th class="cmstate">状态</th>
                             <th class="cmload">当前负载</th>
                             <th class="cmfail">连续探活失败</th>
+                            <th>磁盘空闲</th>
+                            <th>temp 目录</th>
+                            <th>运行/并发</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -141,6 +292,9 @@
                             <td><span class="pill {{state_class}}">{{state_text}}</span></td>
                             <td class="mono">{{load}}</td>
                             <td class="mono">{{fail_streak}}</td>
+                            <td class="mono">{{disk_free_text}}</td>
+                            <td class="mono">{{temp_text}}</td>
+                            <td class="mono">{{running_text}}</td>
                         </tr>
                         {{/machines}}
                     </tbody>
@@ -150,14 +304,14 @@
             <div class="empty">服务配置里没有任何判题机，检查 oj_server/conf/service_machine.conf。</div>
             {{/no_machines}}
             <div class="board-foot">
-                <span>连续失败 2 次才摘除，避免网络抖动导致误判；离线的机器探活成功后自动回到池子里。</span>
+                <span>连续失败 2 次才摘除，避免网络抖动导致误判；离线或旧版判题机没有资源字段时显示 —。</span>
             </div>
         </section>
 
         <section class="board">
             <div class="card-head">
                 <h2>告警记录</h2>
-                <span class="count">最近 5 次 · 同一次故障只在触发时记一条</span>
+                <span class="count">最近 5 次 · 触发 / 持续 / 恢复</span>
             </div>
             <ul class="alert-list">
                 {{#alerts}}
@@ -169,10 +323,10 @@
                 {{/alerts}}
             </ul>
             {{#no_alerts}}
-            <div class="empty">最近没有触发告警。阈值由 OJ_METRIC_PENDING_ALERT、OJ_METRIC_OFFLINE_ALERT、OJ_METRIC_FAIL_RATE_PCT 控制，设为 0 可关闭对应告警。</div>
+            <div class="empty">最近没有触发告警。阈值由 OJ_METRIC_PENDING_ALERT、OJ_METRIC_OFFLINE_ALERT、OJ_METRIC_FAIL_RATE_PCT 控制，设为 0 可关闭对应告警；OJ_METRIC_ALERT_REMIND_SEC 控制持续提醒间隔，设为 0 可关闭提醒。</div>
             {{/no_alerts}}
             <div class="board-foot">
-                <span>告警同时写入操作日志（action=metric_alert）；配置 OJ_METRIC_ALERT_EMAILS 后会额外入队发送邮件，邮件发送失败不影响采样。</span>
+                <span>告警事件（【触发】/【持续】/【恢复】）写入操作日志（action=metric_alert）；配置 OJ_METRIC_ALERT_EMAILS 后会额外入队发送邮件，邮件发送失败不影响采样。</span>
             </div>
         </section>
     </main>

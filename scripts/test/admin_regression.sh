@@ -822,6 +822,14 @@ case "$mp" in
     *"近 1 小时判题失败"*"SE / 已判完"*) ok "指标页包含 SE 失败率说明";;
     *) bad "指标页缺少 SE 失败率说明";;
 esac
+case "$mp" in
+    *"活动告警"*"平均等待"*"平均编译"*"最近后端失败"*) ok "指标页包含 D3-b 活动告警/耗时/失败区块";;
+    *) bad "指标页缺少 D3-b 新区块";;
+esac
+case "$mp" in
+    *"语言分布"*"终止原因 Top 8"*"磁盘空闲"*) ok "指标页包含分布与判题机资源列";;
+    *) bad "指标页缺少分布或判题机资源列";;
+esac
 
 mj=$(curl -s -m 10 -b "$ADMIN_COOKIE" "$OJ/admin/metrics.json")
 if printf '%s' "$mj" | python3 -c '
@@ -839,8 +847,25 @@ assert isinstance(d["machines"], list) and len(d["machines"]) >= 1
 for m in d["machines"]:
     assert isinstance(m["online"], bool) and ":" in m["addr"]
     assert isinstance(m["fail_streak"], int)
+    assert isinstance(m["has_stats"], bool)
+    assert isinstance(m["disk_free_mb"], int) and isinstance(m["temp_bytes"], int)
+    assert isinstance(m["running"], int) and isinstance(m["max_concurrent"], int)
+for k in ("avg_wait_ms", "max_wait_ms", "avg_compile_ms", "max_compile_ms",
+          "avg_run_wall_ms", "max_run_wall_ms", "requeues", "backend_failures"):
+    assert isinstance(d["recent"][k], int)
+assert isinstance(d["distributions"], dict)
+for k in ("language", "mode", "verdict", "termination"):
+    assert isinstance(d["distributions"][k], list)
+    for it in d["distributions"][k]:
+        assert isinstance(it["key"], str) and isinstance(it["count"], int)
+assert isinstance(d["failures"]["total"], int)
+assert isinstance(d["failures"]["events"], list)
+assert isinstance(d["alerts"], dict)
+assert isinstance(d["alerts"]["active"], list)
+for k in ("pending_threshold", "offline_threshold", "fail_rate_pct", "fail_min_done", "remind_sec"):
+    assert isinstance(d["alerts"]["config"][k], int)
 ' 2>/dev/null; then
-    ok "metrics.json 结构正确（队列/统计/失败率/判题机字段齐全）"
+    ok "metrics.json 结构正确（队列/统计/失败率/判题机/D3-b 字段齐全）"
 else
     bad "metrics.json 结构不对：$(printf '%s' "$mj" | head -c 120)"
 fi

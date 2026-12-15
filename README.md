@@ -22,7 +22,7 @@
 | 草稿 | 登录用户在作答页写的代码自动保存到服务端（停止输入约 1.2 秒 + 本地缓冲 400ms，刷新/关页/断电可恢复）；按用户+题号+语言隔离，C++/Python 各一份，切换语言不丢；提交成功或"恢复初始代码"只清当前语言；单份 ≤64KB、每人 ≤600 份、同题同语言 1 次/秒 |
 | 做题状态 | 题库、题单详情、题目页与首页每日一题/推荐按登录用户展示状态：通过（绿，有 AC）/尝试过（琥珀，有任意提交但无 AC，含在途与 CE/SE/WA/TLE/MLE/RE）；无提交显示"—"（草稿不参与状态）；匿名显示"—"；状态只作展示，不增加新页面 |
 | 提交 | 异步判题（默认）与同步判题可切换；列表页筛选分页；详情页展示代码、输出、耗时、内存、失败原因与截断提示 |
-| 管理端 | 题库一致性自检、题目新增/编辑（题面 Markdown 预览、函数式 Python 模板成对编辑）/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标、邮件自检与测试发信（失败原因可见）、判题机探活与恢复、重判（单条/按题，异步队列） |
+| 管理端 | 题库一致性自检、题目新增/编辑（题面 Markdown 预览、函数式 Python 模板成对编辑）/下线归档/恢复、ACM 用例逐组管理、用户角色与封禁、强制下线、操作审计日志、运行指标（三态告警/分布/后端失败/资源）、邮件自检与测试发信（失败原因可见）、判题机探活与恢复、重判（单条/按题，异步队列） |
 | 论坛 | 版块（站务公告 / 提问求助 / 闲聊灌水）与每道题的讨论区；最新/最热排序、只看题解筛选、服务端分页、标题/正文搜索；登录后可发帖与回复（题解需该题 AC、公告版仅管理员），作者可编辑/软删除；帖子/回复点赞、楼主采纳最佳答案、我的主题与我的回复；举报（主题/回复，理由与日限）；管理员可隐藏/恢复、置顶、加精、处理举报，动作全部写入审计日志；Markdown 预览与渲染、频率限制、邮箱验证门槛 |
 | 沙箱 | 独立系统用户身份、`RLIMIT_CPU/AS/FSIZE`、关闭继承 fd、`umask`、`NO_NEW_PRIVS`、Landlock 文件系统白名单、seccomp 禁网 |
 | 运维 | 多判题机最小负载调度、故障摘除与自动恢复、共享 token 鉴权、systemd 加固单元、指标 JSON |
@@ -322,9 +322,11 @@ scripts/tools/cleanup_test_data.sh --apply    # 先 mysqldump 整库备份，再
 | `OJ_MAIL_ECHO` | 环境变量 | `1` 时 `curl` 后端把邮件正文也写进日志（调试用，默认关） |
 | `OJ_METRIC_SAMPLE_INTERVAL_SEC` | 环境变量，默认 `60` | 指标采样间隔秒；`0` 关闭，`1–9` 会被夹到 10，避免误配写爆库 |
 | `OJ_METRIC_RETENTION_DAYS` | 环境变量，默认 `30` | `metric_sample` 保留天数；`0` 不清理 |
+| `OJ_JUDGE_EVENT_RETENTION_DAYS` | 环境变量，默认 `14` | `judge_event` 短期诊断记录保留天数；`0` 关闭后台清理，每次最多删 10000 条 |
 | `OJ_EMAIL_TOKEN_RETENTION_DAYS` | 环境变量，默认 `7` | `email_token` 过期/已用记录保留天数；`0` 关闭后台清理 |
 | `OJ_METRIC_PENDING_ALERT` / `OJ_METRIC_OFFLINE_ALERT` / `OJ_METRIC_FAIL_RATE_PCT` | 环境变量 | 待判题条数 / 离线判题机台数 / 近 1 小时 SE 率阈值；`0` 关闭对应告警 |
 | `OJ_METRIC_FAIL_MIN_DONE` | 环境变量，默认 `5` | 计算 SE 率前至少需要多少条已判完样本，避免单条提交误报 |
+| `OJ_METRIC_ALERT_REMIND_SEC` | 环境变量，默认 `21600` | 活动告警持续提醒间隔秒；`0` 关闭持续提醒（触发/恢复仍记录），正数最小 60 |
 | `OJ_METRIC_ALERT_EMAILS` | 环境变量 | 告警收件人，逗号/分号分隔；空则不发电邮，只写审计和日志 |
 | `OJ_LOG_LEVEL` | 环境变量，默认 `INFO` | 日志级别：`DEBUG/INFO/WARNING/ERROR/FATAL`；低于该级别的日志直接丢弃，`DEBUG` 默认关闭 |
 | 数据库连接 | 环境变量 `OJ_DB_HOST/OJ_DB_PORT/OJ_DB_USER/OJ_DB_PASS/OJ_DB_NAME` | 默认本机 `oj@127.0.0.1/l_oj`；生产写 `/etc/my-oj/db.env`（root 600，模板 `deploy/db.env.example`） |
@@ -426,7 +428,7 @@ curl -s -b admin.cookie http://127.0.0.1:8080/admin/machines
 
 `service_machine.conf` 由运行 `oj_server` 的用户（本机 `lsir`）持有，权限 `644`；不要用 root 写入后
 留下不可读属主。调度按"当前负载最少"选择机器，单台并发由 `OJ_MAX_CONCURRENT` 控制；机器故障会被
-摘除，恢复后由 5 秒一次的探活自动放回调度池。在线状态与队列积压可在 `/admin/machines`、
+摘除，恢复后由 5 秒一次的探活自动放回调度池。在线状态、负载与资源（磁盘空闲、temp 占用、运行/并发）以及队列积压可在 `/admin/machines`、
 `/admin/metrics` 查看。
 
 扩容自检：`sudo ./scripts/test/scale_check.sh`（要求同步模式 `OJ_ASYNC_JUDGE=0`，会停/起最后一台实例验证
@@ -470,14 +472,16 @@ ExecStart=/path/to/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 
 ### 运行指标
 
-- `/admin/metrics`：队列积压、近一小时判题耗时/内存/SE 失败率、判题机在线状态、最近 60 个采样点的趋势，
-  以及最近 5 次阈值告警；
-- `/admin/metrics.json`：同一份数据的 JSON 版本，便于接监控（额外含 `recent.failed`、`recent.fail_pct`、
-  `machines_online`、`machines_total`）；
-- **采样落库（M2-1）**：服务启动 5 秒后写第一条 `metric_sample`，之后默认每 60 秒一条；启动时和每 6 小时
-  按保留天数清理。采样/清理失败只记日志，不影响判题。
-- **阈值告警**：待判题、判题机离线、近 1 小时 SE 率任一项越过阈值时写一条 `metric_alert` 审计日志，
-  同一次故障只在触发时记一次；配置 `OJ_METRIC_ALERT_EMAILS` 后同时同步发送告警邮件。
+- `/admin/metrics`（D3-b）：
+  - 活动告警区：展示当前仍未恢复的堆积/判题机离线/失败率告警、触发时间、上次通知时间与持续时长；采样关闭时明确提示活动状态不可用；
+  - 队列与耗时卡：待判题/判题中、近 1 小时平均/最大排队等待、编译耗时、运行墙钟、后端失败与重排；
+  - 5 条内联趋势（待判题、在线判题机、SE 率、平均等待、平均编译）、最近 60 个采样点；
+  - 四类分布（语言、模式、结论、终止原因 Top 8 + 其他）、最近后端失败事件（含 submission_id/尝试次数/机器/错误码）；
+  - 判题机在线状态、连续探活失败、磁盘空闲、temp 占用、运行/并发上限；
+  - 最近 5 次告警审计记录与触发/持续/恢复阶段标记；
+- `/admin/metrics.json`：同一份数据的 JSON 版本，包含 `queue`、扩展后的 `recent`（等待/编译/墙钟/重排/后端失败）、`distributions`、`failures`、`machines`（含资源字段）、`alerts.active` 与 `alerts.config`，便于接监控；
+- **采样落库（M2-1/D3-b）**：服务启动 5 秒后写第一条 `metric_sample`，之后默认每 60 秒一条，写入等待/编译/墙钟均值与最大值、重排/后端失败计数、判题机资源聚合；启动时和每 6 小时按保留天数清理 `metric_sample`，并按 `OJ_JUDGE_EVENT_RETENTION_DAYS` 清理 `judge_event`（每批最多 10000 条）。采样/清理失败只记日志，不影响判题。
+- **阈值告警（三态）**：待判题、判题机离线、近 1 小时 SE 率任一项越过阈值时发出 `trigger`；异常持续超过 `OJ_METRIC_ALERT_REMIND_SEC` 发出 `reminder`；恢复时发出 `recover` 并清空活动状态。所有阶段写 `metric_alert` 审计日志，配置 `OJ_METRIC_ALERT_EMAILS` 后同时同步发送告警邮件；告警记录详情/邮件主题带【触发】/【持续】/【恢复】标记。阈值设 0 关闭对应告警（活动中的告警按恢复处理），`OJ_METRIC_ALERT_REMIND_SEC=0` 只关闭持续提醒。
 - **判题计时（D3-a）**：提交落库新增 `mode` 快照、排队等待（`enqueued_at`/`queue_wait_ms`）、
   `compile_time_ms`、`run_wall_ms` 与 `requeue_count`；判题返回新增 `compile_time_ms`/`wall_time_ms`，
   原 `time` 仍表示 CPU 时间。判题机请求失败尝试写入短期 `judge_event` 表（不记录成功判题）。
@@ -687,10 +691,10 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `browser_e2e.sh` | 4 | 浏览器关键路径 E2E（Playwright Chromium）：启动临时 `test_env`、准备 e2e 专用账号、跑页面用例并归档日志；需要 `e2e/node_modules` 与浏览器 |
 | `e2e_seed.sh` | - | 浏览器 E2E 账号准备：创建/复用 `e2euser01`/`e2eadmin01`，清理两者草稿与提交；只能由 `browser_e2e.sh` 在临时环境调用 |
 | `run_regression.sh` | 14 相位 | 一条命令按相位编排核心回归脚本（不含 `fault_injection_regression.sh`/`browser_e2e.sh`/CI 专用脚本；需 root 切换服务）；用法见本节开头 |
-| `judge_regression.sh` | 117 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存/编译与墙钟计时、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
+| `judge_regression.sh` | 117 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存/编译与墙钟计时、`/ping` 资源字段、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
 | `async_regression.sh` | 38 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量）、Python 3 异步入队/AC/语言落库 |
-| `admin_regression.sh` | 180 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、Python 模板成对校验与兼容编辑、用例、审计、指标、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
+| `admin_regression.sh` | 182 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、Python 模板成对校验与兼容编辑、用例、审计、指标（D3-b 活动告警/耗时/分布/后端失败/资源与新 JSON 字段）、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `scale_check.sh` | 12 | 判题机扩容：conf 一致性、N×2 并发分摊、停一台探活摘除、重启自动回池；需要 root 与同步模式 |
 | `email_regression.sh` | 34 | 注册验证码：发码、冷却、错码上限、注册、邮箱登录、未验证禁提交、补验证链接；需要 log 后端（`OJ_MAIL_BACKEND=log` 或 conf） |
@@ -704,7 +708,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `queue_model_test` | 14 | 提交队列数据层单测（含等待/编译/墙钟计时、模式快照、重排计数、`JudgeEventModel` 与旧 `judge_attempt` 回填拒绝），编译方式见脚本注释 |
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
-| `metric_alert_test` | 15 | 指标告警纯函数单测：堆积/离线/SE 率阈值、持续只告警一次、恢复重报、样本下限与阈值 0 关闭 |
+| `metric_alert_test` | 30 | 指标告警纯函数单测：堆积/离线/SE 率阈值、触发/持续提醒/恢复三态、持续时长、提醒间隔、now 未知、样本下限、阈值 0 关闭与活动告警转恢复 |
 
 ```bash
 cd /path/to/my-oj

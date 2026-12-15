@@ -53,7 +53,7 @@
 
 ### 判题机管理
 
-- **探活**：后台线程每 5 秒 `GET /hello`（配了口令时再 `GET /ping` 验证 token）；
+- **探活**：后台线程每 5 秒 `GET /hello`（配了口令时再 `GET /ping` 验证 token，并解析 temp 占用/磁盘空闲/运行并发等资源字段，旧版或失败时标记无资源）；
 - **摘除**：连续 2 次失败才标记离线，避免一次抖动误杀；
 - **恢复**：离线机器由同一线程锁外探测，连续成功即放回调度池；
 - **选择**：`SmartChoice` 按"当前负载最少"选机器，负载并列时轮转，避免总是压第一台；
@@ -195,14 +195,14 @@ apps/oj_server/questions/
 | `problem_set` | `title`、`description`、`is_public`、`created_by` | 管理员维护的题单；私有题单只出现在管理端 |
 | `problem_set_item` | `set_id`、`problem_number`、`position`、`PRIMARY(set_id,problem_number)` | 题单条目与展示顺序；加题时校验题目在架 |
 | `user_draft` | `(user_id, question_number, language)` 主键、`code`、`updated_at` | 登录用户每道题每种语言一份代码草稿；提交成功/恢复初始代码时删除当前语言，不保留历史版本 |
-| `metric_sample` | `sample_time`、`pending/judging/done/total`、在线/总判题机、近 1 小时判完/失败/耗时；D3 预留等待/编译/墙钟、重排、后端失败与机器资源列 | M2-1 运行指标采样；默认 60 秒一条，按保留天数清理；D3-b 起写入新趋势列 |
-| `judge_event` | `submission_id`、`judge_attempt`、`event_type`、`machine`、`code`、`detail`、`create_time` | D3-a 判题机请求失败尝试（不记成功判题）；短期诊断数据，D3-b 接入保留清理 |
+| `metric_sample` | `sample_time`、`pending/judging/done/total`、在线/总判题机、近 1 小时判完/失败/耗时，以及平均/最大等待、平均/最大编译、平均/最大运行墙钟、重排/后端失败计数、最小磁盘空闲与 temp 占用合计（D3-b） | M2-1/D3-b 运行指标采样；默认 60 秒一条，按保留天数清理 |
+| `judge_event` | `submission_id`、`judge_attempt`、`event_type`、`machine`、`code`、`detail`、`create_time` | D3-a 判题机请求失败尝试（不记成功判题）；D3-b 起在采样线程同节拍按 `OJ_JUDGE_EVENT_RETENTION_DAYS`（默认 14 天）清理 |
 
 升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–025` 为增量。
 
 D3-a 数据基础：`submission` 记录 `mode` 快照、排队等待（`enqueued_at`/`queue_wait_ms`）、
 `compile_time_ms`、`run_wall_ms` 与 `requeue_count`；`judge_event` 记录判题机请求失败尝试
-（`event_type=backend_fail`，失败不阻断判题主流程），指标页与周期性清理在 D3-b 接入。
+（`event_type=backend_fail`，失败不阻断判题主流程）。D3-b 起：`metric_sample` 写入等待/编译/墙钟/重排/后端失败/机器资源聚合；`/admin/metrics` 增加活动告警、三态告警记录、分布、最近后端失败与机器资源列；`/admin/metrics.json` 增补 `distributions`/`failures`/`alerts` 及 `recent` 新字段，`/ping` 返回判题机资源。告警按 trigger/reminder/recover 三态写入审计并支持持续提醒间隔；判题机探活采集资源字段。
 
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、
@@ -287,6 +287,7 @@ M4-2 题单/每日一题：`problem_set_model.hpp` 维护 `problem_set` / `probl
 - 异步队列是单 worker 串行认领，判题吞吐由判题机并发决定；如需多 worker，
   可在 `submission_model.ClaimPending` 的条件更新基础上直接增加线程；
 - 题库查询是"COUNT + 列表 + 标签"三条 SQL，题量到千级时建议加缓存或标签字典表；
-- 指标采样由后台线程每 60 秒写一条 `metric_sample`（`019_create_metrics.sql`），保留 30 天（可配）；
-  `/admin/metrics` 展示最近 60 个采样点趋势，阈值告警写 `admin_log(action=metric_alert)`；
-  需要长期观测/外部告警时仍可采集 `/admin/metrics.json`，采样失败不影响判题链路。
+- 指标采样由后台线程每 60 秒写一条 `metric_sample`（`019_create_metrics.sql`，D3-b 扩展列），保留 30 天（可配）；
+  `/admin/metrics` 展示最近 60 个采样点趋势、等待/编译耗时、分布、后端失败与活动告警；阈值告警按
+  trigger/reminder/recover 三态写 `admin_log(action=metric_alert)`，告警状态保存在服务器内存；
+  需要长期观测/外部告警时采集 `/admin/metrics.json`，采样失败不影响判题链路。

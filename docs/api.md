@@ -198,6 +198,12 @@
 
 `/admin/metrics.json` 的 `queue`/`recent`/`machines` 字段与页面同源；M2-1 起 `recent` 额外包含
 `failed`（近 1 小时 SE 数）与 `fail_pct`（SE / 已判完），顶层额外包含 `machines_online`/`machines_total`。
+D3-b 起 `recent` 还包含 `avg_wait_ms`/`max_wait_ms`、`avg_compile_ms`/`max_compile_ms`、
+`avg_run_wall_ms`/`max_run_wall_ms`、`requeues`、`backend_failures`；顶层新增 `distributions`
+（`language`/`mode`/`verdict`/`termination` 数组，每项 `key`/`count`/`pct`，termination 另含 `label`）、
+`failures`（`total` 与最近失败 `events`）、机器对象新增 `has_stats`/`disk_free_mb`/`temp_bytes`/`running`/
+`max_concurrent`，以及 `alerts.active`（活动告警 kind/since/last_notify/detail）和
+`alerts.config`（pending_threshold/offline_threshold/fail_rate_pct/fail_min_done/remind_sec）。
 指标采样每 60 秒落一条 `metric_sample`（可用 `OJ_METRIC_SAMPLE_INTERVAL_SEC` 调整，`0` 关闭）。
 
 `curl` 示例：
@@ -279,7 +285,7 @@ curl -s -b /tmp/oj.cookie http://127.0.0.1:8080/submission/123/status
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/hello` | 存活探测，返回 `{"status":0,...}` |
-| GET | `/ping` | 带 token 的探测；token 不匹配返回 401 |
+| GET | `/ping` | 带 token 的探测；返回 `status/reason` 与 `temp_bytes`（temp 目录占用）、`disk_free_mb`（磁盘空闲 MB）、`running`/`max_concurrent`（当前/并发上限）；token 不匹配返回 401 |
 | POST | `/compile_and_run` | 编译并运行一次（函数式题） |
 | POST | `/compile_and_run_batch` | 编译一次、运行多组输入（ACM 题） |
 
