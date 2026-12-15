@@ -593,7 +593,7 @@ systemctl list-timers my-oj-backup.timer
 | `integration-rootless` | 在另一台全新 MySQL 8.0 中执行同样的初始化，然后无 root 运行 `ci_rootless.sh`：sync judge → async/管理端/草稿/题目状态 → 故障注入（共享 CI 库模式） |
 | `e2e-browser` | 在全新 MySQL 8.0 中构建服务、初始化题库，安装 Playwright Chromium，运行 `browser_e2e.sh`：登录/密码显示隐藏、多语言草稿、提交与做题状态、管理端 Python 模板编辑 |
 
-CI 使用独立的临时 MySQL 容器、临时题库副本、随机端口和随机 token，不接触生产服务、不写仓库题库，也不会发真实邮件。`.github/workflows/ci.yml` 是 GitHub Actions 的入口；Gitee 作为镜像同步提交，可在镜像侧另行接入流水线。
+CI 使用独立的临时 MySQL 容器、临时题库副本、随机端口和随机 token，不接触生产服务、不写仓库题库，也不会发真实邮件。集成 job 失败时会在检查注释中给出失败 suite 摘要，完整日志同时作为 artifact 上传。`.github/workflows/ci.yml` 是 GitHub Actions 的入口；Gitee 作为镜像同步提交，可在镜像侧另行接入流水线。
 
 本地演练（普通用户 + 私有临时 MySQL）可直接复用入口：
 
