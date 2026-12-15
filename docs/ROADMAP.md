@@ -1,6 +1,6 @@
 # 上线路线图（ROADMAP）
 
-> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1（2026-12-15 更新）：M0/M1/S、M2-1～M2-3、M3-1、M3-2（Python 3 ACM + A3 12 道函数题）、M4-1、M4-2、M4-4a/b（含 A1 草稿按语言隔离、A2 提交后才标记尝试）、UI/UX P0–P5、D1-a/b 无 root 临时环境与故障注入、D2-a/b/c CI 与浏览器 E2E 均已完成并推送；M1-1 HTTPS/CSRF、M1-2 提交频控按计划暂缓；下一步：进入 D3 可观测性设计评审，Java/M4-3 SPJ 按需另立项，产品功能暂缓。
+> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1（2026-12-15 更新）：M0/M1/S、M2-1～M2-3、M3-1、M3-2（Python 3 ACM + A3 12 道函数题）、M4-1、M4-2、M4-4a/b（含 A1 草稿按语言隔离、A2 提交后才标记尝试）、UI/UX P0–P5、D1-a/b 无 root 临时环境与故障注入、D2-a/b/c CI 与浏览器 E2E、D3-a 可观测性数据基础与判题计时均已完成并推送；M1-1 HTTPS/CSRF、M1-2 提交频控按计划暂缓；下一步：D3-b 指标/告警/页面；Java/M4-3 SPJ 按需另立项，产品功能暂缓。
 >
 > 本文是执行计划，不是完成态文档。项目现状见 [`README.md`](../README.md)，
 > 架构与接口见 [`architecture.md`](architecture.md)、[`api.md`](api.md)。
@@ -35,7 +35,7 @@
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
 - [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
-- [x] 全量回归（当前 818 项，14 个相位；另含故障注入 26 项、浏览器 E2E 4 项）+ 判题机故障演练通过（M0-4/M1/M3-1/D1-b 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
+- [x] 全量回归（当前 828 项，14 个相位；另含故障注入 26 项、浏览器 E2E 4 项）+ 判题机故障演练通过（M0-4/M1/M3-1/D1-b 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
 - [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（开发库已清理，`admin` 已改强口令；回归测试数据按约定默认保留，上线前用 `--cleanup` 清理）；数据库口令非默认值（已外置到 `/etc/my-oj/db.env`，值仍为开发默认，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
@@ -49,7 +49,7 @@
 ## 2. 现状基线（更新 2026-12-15）
 
 - **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）、草稿自动保存（M4-4a/A1 按语言隔离）、题目状态（M4-4b/A2 通过/尝试过）、Python 3（M3-2/A3，ACM + 12 道函数式题）均已实现并推送；D1-a/b 无 root 临时环境与故障注入、D2-a/b/c CI 与浏览器 E2E 已补齐。
-- **回归**：核心 14 相位 818 项（`--with-offline` 口径；unit 83 = queue 11 + seccomp 3 + markdown 54 + metric_alert 15；judge 110、scale 12、judge_offline 80、offline 12、async 38、admin 180、forum 154、profile 14、problemlist 20、draft 16、problem_status 21、email 34、account 44）；另有故障注入 26 项、浏览器 E2E 4 项；CI 四 job（static/build-unit/integration-rootless/e2e-browser）全绿（GitHub Actions run 49332239315）。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；计数口径演进见 §9。
+- **回归**：核心 14 相位 828 项（`--with-offline` 口径；unit 86 = queue 14 + seccomp 3 + markdown 54 + metric_alert 15；judge 117、scale 12、judge_offline 80、offline 12、async 38、admin 180、forum 154、profile 14、problemlist 20、draft 16、problem_status 21、email 34、account 44）；另有故障注入 26 项、浏览器 E2E 4 项；CI 四 job（static/build-unit/integration-rootless/e2e-browser）在 D2-c 全绿（GitHub Actions run 49332239315），D3-a 推送后由 CI 复验。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；计数口径演进见 §9。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -58,7 +58,7 @@
   - 安全治理：数据库口令硬编码、service 未加固、判题机监听 `0.0.0.0`（M1-5a/M1-5b 已解决：`OJ_DB_*` 外置、单元加固、判题机默认回环）。
   - 数据：测试账号/提交/帖已清理（M1-4）；2026-12-08 起回归数据默认保留以加速回归，上线前用 `scripts/tools/cleanup_test_data.sh` 清理。
   - 工程：仓库曾跟踪编译产物与第三方 zip（M0-2 已处理）；GitHub Actions CI 四 job 已落地（D2-a/b/c，含静态检查、构建单测、无 root 集成与浏览器 E2E）；回归脚本依赖 `backend=log` + `/tmp/oj.log` 的问题由 M0-4 runner 与 D1-a 临时环境统一解决。
-  - 文档：2026-12-15 文档收尾同步迁移 001–024、CI/E2E/故障注入说明、测试账号清理与全部实现记录；架构/API/前端规范/论坛设计的历史漂移同步修正；内部设计与评估文档只在本地维护（`.git/info/exclude` 忽略）。
+  - 文档：2026-12-15 文档收尾同步迁移 001–024、CI/E2E/故障注入说明、测试账号清理与全部实现记录；D3-a 同步迁移 025、判题计时与 `judge_event` 说明；架构/API/前端规范/论坛设计的历史漂移同步修正；内部设计与评估文档只在本地维护（`.git/info/exclude` 忽略）。
 
 ## 3. 阶段总览
 
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；S 阶段已全部完成（2026-12-07）；M2 最小集（M2-1～M2-3）与 D1/D2 增补已完成。
-当前状态：M1 与 S 全部完成；M3-1 重判、M4-1 用户主页、M4-2 题单/每日一题、M4-4a/b、M3-2（Python 3 ACM + A3 函数式 12 题）、UI/UX P0–P5、D1-a/b、D2-a/b/c、M2-1～M2-3 均已完成并推送；M4-3 未启动；下一步：进入 D3 可观测性设计评审；Java/M4-3 SPJ 按需另立项，产品功能暂缓。
+当前状态：M1 与 S 全部完成；M3-1 重判、M4-1 用户主页、M4-2 题单/每日一题、M4-4a/b、M3-2（Python 3 ACM + A3 函数式 12 题）、UI/UX P0–P5、D1-a/b、D2-a/b/c、D3-a（可观测性数据基础与判题计时）、M2-1～M2-3 均已完成并推送；M4-3 未启动；下一步：D3-b 指标/告警/页面；Java/M4-3 SPJ 按需另立项，产品功能暂缓。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -427,7 +427,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 1. **构建**：源码构建成功；`oj_server`/`compile_server` 版本与预期提交一致。
 2. **回归**：全量回归全绿；判题机故障演练、扩容演练通过。
 3. **安全**：HTTPS/HSTS；Cookie `Secure`；CSRF；登录锁定（现有）；默认/测试口令已清；8081/3306 不对外；防火墙只开 80/443/22。提交频控按 D4 暂缓，上线后观察队列。
-4. **数据**：备份成功且恢复演练通过；迁移到最新编号（当前 024，只增不改）；测试数据为 0。
+4. **数据**：备份成功且恢复演练通过；迁移到最新编号（当前 025，只增不改）；测试数据为 0。
 5. **邮件**：真实发信成功；`base_url` 与域名一致；退信/重试队列可见。
 6. **服务**：`systemctl enable` 开机自启；重启后自动恢复；磁盘余量 > 20%；日志轮转生效。
 7. **监控**：判题机离线、队列积压、备份失败至少各有一个告警出口。
@@ -460,7 +460,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 
 ## 9. 进度记录
 
-> 计数口径：2026-12-10 前部分记录把 unit 记作 62，漏计 `seccomp_test` 的 3 项；2026-12-11 至 2026-12-14 逐步增补后，当前口径为 unit 83（queue 11 + seccomp 3 + markdown 54 + metric_alert 15）、核心 14 相位 `--with-offline` 818 项；另有故障注入 26 项、浏览器 E2E 4 项。历史行保留当时写法。
+> 计数口径：2026-12-10 前部分记录把 unit 记作 62，漏计 `seccomp_test` 的 3 项；2026-12-15 D3-a 增补后，当前口径为 unit 86（queue 14 + seccomp 3 + markdown 54 + metric_alert 15）、核心 14 相位 `--with-offline` 828 项；另有故障注入 26 项、浏览器 E2E 4 项。历史行保留当时写法。
 
 > 行序按完成时间排列（2026-12-09 回填 commit，便于对照 git 历史）。
 
@@ -526,3 +526,4 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-14 | D2-a CI 基础（static/build-unit） | `1d7c0cd` | GitHub Actions 首次全绿（run 49325443670）；build-unit 含编译 + 4 个单测 | `.github/workflows/ci.yml` 四个 job；`scripts/test/ci_db_init.sh` 从 001–024 初始化空库并导入 140 题、校验迁移账本；ubuntu-24.04 + MySQL 8 service |
 | 2026-12-14 | D2-b CI 无 root 集成 | `3555989` | CI 全绿；`ci_rootless.sh` 本地 8 相位 0 失败（judge 109/async 38/admin 180/draft 16/status 21/fault 26 等） | `scripts/test/ci_rootless.sh` 编排同步 judge、异步 async/admin/draft/problem_status、shared-db fault；`admin_regression.sh`/`async_regression.sh` 支持 `OJ_QUESTIONS_DIR`；`fault_injection_regression.sh --shared-db`；README CI 段与 .gitignore |
 | 2026-12-15 | D2-c 浏览器 E2E | `192f2d1` | CI 四 job 全绿（run 49332239315）；本地 Chromium E2E 4/4 | `e2e/` Playwright 配置与用例（登录密码显隐、语言/草稿、提交/状态、管理端 Python 模板）；`e2e_seed.sh`/`browser_e2e.sh`；CI `e2e-browser` job 与静态检查；README 更新 |
+| 2026-12-15 | D3-a 可观测性数据基础与判题计时 | `f5eb676` | unit 86、judge 117、`ci_rootless` 8 相位全绿（judge 117/async 38/admin 180/draft 16/status 21/fault 26）；私有 MySQL 024→025 升级、001→025 全新初始化通过 | 迁移 025：submission 增加 mode/enqueued_at/queue_wait_ms/compile_time_ms/run_wall_ms/requeue_count，metric_sample 扩展趋势列，新增 judge_event；判题协议返回 compile_time_ms/wall_time_ms；RequestBackend 写 backend_fail 事件；备份/恢复/清理/种子脚本纳入 18 张表；README/api/architecture/forum-design 同步 |
