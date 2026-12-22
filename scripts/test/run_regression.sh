@@ -8,7 +8,7 @@
 # 把「同步/异步切换、log 邮件后端、日志落盘」固化成一条命令：
 #   sudo ./scripts/test/run_regression.sh                    # 全量（同步 judge + 异步 admin/forum/profile/email/account）
 #   sudo ./scripts/test/run_regression.sh --with-offline     # 额外跑 judge --offline（判题机真下线）
-#   ./scripts/test/run_regression.sh --unit-only             # 只跑三个单测（不需要 root）
+#   ./scripts/test/run_regression.sh --unit-only             # 只跑单测（不需要 root）
 #   ./scripts/test/run_regression.sh --no-restart --mode async
 #                                                    # 不碰服务，对已手工准备的环境回归
 #   sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时账号（默认保留测试数据）
@@ -203,7 +203,7 @@ chmod 644 "$SERVER_LOG"
 # ---------- 单测 ----------
 run_units() {
     local name="unit" log="$LOGDIR/unit.log" rc=0 t
-    info "▶ 单元测试（queue_model / seccomp / markdown / metric_alert）"
+    info "▶ 单元测试（queue_model / seccomp / markdown / metric_alert / jwt）"
     local build_ok=1
     ( cd "$OJ_DIR" && g++ -std=c++11 -I. -Iinfra -Imodel -I../../libs/common -o "$BUILD_DIR/queue_model_test" \
           "$ROOT/scripts/test/queue_model_test.cc" -lmysqlclient -lpthread ) >>"$log" 2>&1 || build_ok=0
@@ -213,6 +213,8 @@ run_units() {
           "$ROOT/scripts/test/seccomp_test.cc" ) >>"$log" 2>&1 || build_ok=0
     ( cd "$OJ_DIR" && g++ -std=c++11 -I. -o "$BUILD_DIR/metric_alert_test" \
           "$ROOT/scripts/test/metric_alert_test.cc" ) >>"$log" 2>&1 || build_ok=0
+    ( cd "$ROOT" && g++ -std=c++11 -o "$BUILD_DIR/test_jwt" \
+          "$ROOT/scripts/test/test_jwt.cc" -ljsoncpp -lcrypto ) >>"$log" 2>&1 || build_ok=0
     if [ "$build_ok" = 0 ]; then
         echo "   [FAIL] 单测编译失败，见 $log"
         tail -n 12 "$log" | sed 's/^/   /'
@@ -220,7 +222,7 @@ run_units() {
         FAILCOUNT=$((FAILCOUNT + 1))
         return 0
     fi
-    for t in queue_model_test seccomp_test markdown_test metric_alert_test; do
+    for t in queue_model_test seccomp_test markdown_test metric_alert_test test_jwt; do
         echo "---- $t ----" >>"$log"
         if [ "$(id -u)" -eq 0 ] && [ "$MANAGED" = 1 ]; then
             runuser -u lsir -- env PATH="$PATH" HOME=/home/lsir "$BUILD_DIR/$t" >>"$log" 2>&1 || rc=1

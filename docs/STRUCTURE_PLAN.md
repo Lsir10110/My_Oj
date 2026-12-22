@@ -138,7 +138,7 @@ grep -rn "OnlineJudge/" --exclude-dir=.git --exclude-dir=third_path . # 应为 0
 - [x] 两个应用从新路径构建成功，4 个 systemd 服务从新单元启动；
 - [x] 全量回归 569 项全绿，备份/恢复演练通过；
 - [x] `docs/architecture.md` 写明分层依赖规则，`docs/STRUCTURE_PLAN.md` 标记完成。
-- 遗留（不阻塞 S 阶段）：页脚 partial 原计划留到 UI/UX 阶段，2026-12-10 已由 `partials/footer.html` + `{{FOOT}}` 完成；`test_jwt.cc`/`testcryptoutil.cc` 仍为手动自检程序，未纳入 runner。
+- 遗留（不阻塞 S 阶段）：页脚 partial 原计划留到 UI/UX 阶段，2026-12-10 已由 `partials/footer.html` + `{{FOOT}}` 完成；`test_jwt.cc` 已接入 runner；`testcryptoutil.cc` 仍为手动自检程序，未纳入 runner。
 
 ## 9. 风险
 
