@@ -97,8 +97,10 @@ w("wa.json", head % """        if (x == 121) return false;
 w("ce.json", "#include <bits/stdc++.h>\nint main(){ this_is_not_cpp }\n")
 w("acm_ac.json", "#include <iostream>\nusing namespace std;\n"
                  "int main(){long long a,b;if(!(cin>>a>>b))return 0;cout<<a+b<<endl;return 0;}\n")
-w("slow.json", head % """        std::this_thread::sleep_for(std::chrono::milliseconds(1500)); return true;""",
-  cpu_limit=5, mem_limit=30000)
+# 慢提交用于判题中页面与重判幂等测试。tail.cpp 会调用两次 isPalindrome，
+# 所以每次 800ms 合计约 1.6s，必须明显小于题目 cpu_limit=1 对应的 3s 墙钟上限；
+# 提交 payload 里的 cpu_limit/mem_limit 服务端不采用（以题目配置为准），填了也会被忽略。
+w("slow.json", head % """        std::this_thread::sleep_for(std::chrono::milliseconds(800)); return true;""")
 w("py_ac.json", "import sys\na,b=map(int,sys.stdin.read().split())\nprint(a+b)\n",
   language="python3")
 PY
@@ -259,13 +261,16 @@ else
     ok "匿名用户详情页没有重判按钮"
 fi
 
-# 7.2 单条重判：慢提交（1.5s）判完后重置，重复点击应被拒绝
+# 7.2 单条重判：慢提交（约 1.6s）判完后重置，重复点击应被拒绝
 rid=$(submit 1 slow.json | pick submission_id)
 for _ in $(seq 1 40); do
     [ "$(sql "select state from submission where id=$rid")" = "done" ] && break
     sleep 0.5
 done
 old_verdict=$(sql "select verdict from submission where id=$rid")
+# 代码恒定 return true：Test1(121) 过、Test2(-10) 挂，结论确定是 WA（不随判题耗时抖动）
+[ "$old_verdict" = "WA" ] && ok "慢提交原结论为 WA（$old_verdict）" \
+    || bad "慢提交原结论不对：期望 WA，实际 $old_verdict"
 r1=$(curl -s -X POST -d '' "$OJ/admin/rejudge/submission/$rid" -b "$COOKIE")
 if [ "$(printf '%s' "$r1" | pick status)" = "0" ] && [ "$(printf '%s' "$r1" | pick count)" = "1" ]; then
     ok "单条重判已入队（原结论 $old_verdict）"
@@ -290,8 +295,8 @@ for _ in $(seq 1 40); do
     [ "${rid_verdict%%|*}" = "done" ] && break
     sleep 0.5
 done
-[ "$rid_verdict" = "done|$old_verdict" ] && ok "重判后重新判完且结论与原来一致（$rid_verdict）" \
-    || bad "重判后结论不对：期望 done|$old_verdict，实际 $rid_verdict"
+[ "$rid_verdict" = "done|WA" ] && ok "重判后重新判完且结论仍为 WA（$rid_verdict）" \
+    || bad "重判后结论不对：期望 done|WA，实际 $rid_verdict"
 
 # 7.3 审计：admin_log 记录 rejudge + 原结论
 audit=$(sql "select count(*) from admin_log where action='rejudge' and target='submission:$rid'")
