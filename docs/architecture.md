@@ -245,7 +245,7 @@ M4-2 题单/每日一题：`problem_set_model.hpp` 维护 `problem_set` / `probl
 | 面 | 措施 |
 | --- | --- |
 | 密码 | PBKDF2-HMAC-SHA256，10 万次迭代，随机盐 |
-| 会话 | JWT HS256，2 小时有效，`HttpOnly` + `SameSite=Lax` Cookie；`token_version` 支持全量失效，`revoked_token` 支持单 token 吊销；密钥来自 `conf/jwt.conf`（或 `OJ_JWT_SECRET`），缺失时拒绝启动 |
+| 会话 | JWT HS256，2 小时有效，`HttpOnly` + `SameSite=Lax` Cookie；`token_version` 支持全量失效，`revoked_token` 支持单 token 吊销；密钥来自 `conf/jwt.conf`（由 `scripts/tools/gen_jwt_conf.sh` 生成，权限 600；或 `OJ_JWT_SECRET`），缺失、过短或仍是模板占位符时拒绝启动 |
 | 注册 | 邮箱 6 位验证码，10 分钟有效、5 次尝试、一次性；未验证不能提交代码 |
 | 限流 | 登录：同一账号+IP 连错 5 次锁 10 分钟；发码：60 秒冷却、单邮箱 10 封/天、单 IP 20 封/时 |
 | 枚举 | 找回密码对未注册邮箱返回与成功一致的话术，且不写库 |

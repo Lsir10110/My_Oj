@@ -31,7 +31,19 @@ namespace ns_user_control
 
     // JWT 签名密钥不再硬编码：泄露源码等于泄露密钥，任何人都能伪造任意用户。
     // 读取顺序：OJ_JWT_SECRET 环境变量 → OJ_JWT_CONF 指定的文件 → conf/jwt.conf。
-    // 缺失或长度不足 32 字节时直接拒绝启动，避免"悄悄用默认值跑起来"。
+    // 缺失、长度不足 32 字节、或仍是模板占位符时直接拒绝启动，避免"悄悄用默认值跑起来"。
+    // 模板占位符恰好超过 32 字节，单靠长度校验拦不住，必须显式比对。
+    const char *const kJwtPlaceholderSecret = "CHANGE_ME_TO_A_LONG_RANDOM_STRING";
+
+    inline void RejectPlaceholderJwtSecret(const std::string &secret, const std::string &source)
+    {
+        if (secret != kJwtPlaceholderSecret)
+            return;
+        LOG(FATAL) << "JWT 密钥仍是模板占位符：" << source
+                   << "（请运行 scripts/tools/gen_jwt_conf.sh 生成随机密钥，或改用 OJ_JWT_SECRET）\n";
+        exit(1);
+    }
+
     inline std::string LoadTokenSecret()
     {
         const char *env = getenv("OJ_JWT_SECRET");
@@ -39,7 +51,10 @@ namespace ns_user_control
         {
             std::string s(env);
             if (s.size() >= 32)
+            {
+                RejectPlaceholderJwtSecret(s, "OJ_JWT_SECRET");
                 return s;
+            }
             LOG(FATAL) << "OJ_JWT_SECRET 太短（至少 32 字节）\n";
             exit(1);
         }
@@ -50,7 +65,7 @@ namespace ns_user_control
         if (!ns_util::FileUtil::ReadFile(path, &content, true))
         {
             LOG(FATAL) << "读取 JWT 配置失败：" << path
-                       << "（可从 conf/jwt.conf.example 复制，或用 OJ_JWT_SECRET）\n";
+                       << "（可运行 scripts/tools/gen_jwt_conf.sh 生成，或改用 OJ_JWT_SECRET）\n";
             exit(1);
         }
         std::istringstream in(content);
@@ -83,6 +98,7 @@ namespace ns_user_control
                 LOG(FATAL) << "JWT 密钥太短（至少 32 字节）：" << path << "\n";
                 exit(1);
             }
+            RejectPlaceholderJwtSecret(val, path);
             return val;
         }
         LOG(FATAL) << "JWT 配置缺少 secret：" << path << "\n";

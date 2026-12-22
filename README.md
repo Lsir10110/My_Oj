@@ -248,17 +248,17 @@ cd ../oj_server && make
    `ALTER USER 'oj'@'localhost' IDENTIFIED BY '<新口令>';`，然后重启 `oj_server`。
    测试/备份/清理脚本同样读这些变量，root 跑全量回归时会自动加载该文件。
 
-5. **JWT 密钥**：从模板生成独立密钥（不再硬编码在源码里）：
+5. **JWT 密钥**：在仓库根目录用生成脚本创建独立密钥（不再硬编码在源码里）：
 
    ```bash
-   cd apps/oj_server
-   cp conf/jwt.conf.example conf/jwt.conf
-   sed -i "s/^secret = .*/secret = $(openssl rand -hex 32)/" conf/jwt.conf
-   chmod 600 conf/jwt.conf
+   ./scripts/tools/gen_jwt_conf.sh          # 生成 conf/jwt.conf，权限 600
+   ./scripts/tools/gen_jwt_conf.sh --force  # 轮换密钥（所有已登录会话失效）
    ```
 
-   也可以用环境变量 `OJ_JWT_SECRET` 覆盖。缺失或短于 32 字节时 `oj_server` 会拒绝启动；
-   轮换密钥会让所有已登录会话失效一次。
+   脚本幂等：已存在有效密钥时不覆盖；文件已是模板占位符或损坏时会拒绝，需要显式
+   `--force`。请在 `oj_server` 的运行用户下执行（默认 `lsir`），否则 600 权属可能导致
+   服务读不到。也可以用环境变量 `OJ_JWT_SECRET` 覆盖。缺失、短于 32 字节或仍是模板
+   占位符时 `oj_server` 会拒绝启动；轮换密钥会让所有已登录会话失效一次。
 
 ### 4. 启动
 
