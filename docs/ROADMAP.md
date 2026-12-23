@@ -1,6 +1,6 @@
 # 上线路线图（ROADMAP）
 
-> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1（2026-12-23 更新）：M0/M1/S、M2-1～M2-3、M3-1、M3-2（Python 3 ACM + A3 12 道函数题）、M4-1、M4-2、M4-4a/b（含 A1 草稿按语言隔离、A2 提交后才标记尝试）、UI/UX P0–P5、D1-a/b 无 root 临时环境与故障注入、D2-a/b/c CI 与浏览器 E2E、D3-a 可观测性数据基础与判题计时、D3-b 指标/告警/页面、D3-c 判题日志链路追踪均已完成并推送；M1-1 HTTPS/CSRF、M1-2 提交频控按计划暂缓；D3 系列已收口；Java/M4-3 SPJ 按需另立项，产品功能暂缓。
+> 制定：2026-12-07 ｜ 目标场景：**小范围真实用户** ｜ 状态：v1（2026-12-23 更新）：M0/M1/S、M2-1～M2-3、M3-1、M3-2（Python 3 ACM + A3 12 道函数题）、M4-1、M4-2、M4-4a/b（含 A1 草稿按语言隔离、A2 提交后才标记尝试）、UI/UX P0–P5、D1-a/b 无 root 临时环境与故障注入、D2-a/b/c CI 与浏览器 E2E、D3-a 可观测性数据基础与判题计时、D3-b 指标/告警/页面、D3-c 判题日志链路追踪、判题控制分层拆分（阶段 1–5）与 SIGQUIT 信号安全修复均已完成并推送；M1-1 HTTPS/CSRF、M1-2 提交频控按计划暂缓；D3 系列已收口；Java/M4-3 SPJ 按需另立项，产品功能暂缓。
 >
 > 本文是执行计划，不是完成态文档。项目现状见 [`README.md`](../README.md)，
 > 架构与接口见 [`architecture.md`](architecture.md)、[`api.md`](api.md)。
@@ -35,7 +35,7 @@
 - 说明：提交频控按 D4 决策**暂缓**（小范围使用），不作为上线门槛；风险与触发条件见 §7 与 M1-2。
 - [x] 邮件真实可达；SMTP 失败有重试与可见的队列积压（M1-6 完成）。
 - [x] 每日备份执行成功，且**实际演练过一次恢复**（M1-3 完成，timer 每日 03:30）。
-- [x] 全量回归（当前 859 项，14 个相位；另含故障注入 26 项、浏览器 E2E 4 项）+ 判题机故障演练通过（M0-4/M1/M3-1/D1-b 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
+- [x] 全量回归（当前 859 项，14 个相位；另含故障注入 32 项、浏览器 E2E 4 项）+ 判题机故障演练通过（M0-4/M1/M3-1/D1-b 完成，每片均复跑；日常按 §0 第 3 条分级验证）。
 - [ ] 默认/测试账号清理完毕，管理员使用正式账号与强口令（开发库已清理，`admin` 已改强口令；回归测试数据按约定默认保留，上线前用 `--cleanup` 清理）；数据库口令非默认值（已外置到 `/etc/my-oj/db.env`，值仍为开发默认，上线前轮换）。
 
 ### 1.3 非目标（本轮明确不做）
@@ -49,7 +49,7 @@
 ## 2. 现状基线（更新 2026-12-23）
 
 - **功能**：S0–S12 / P / N / E / K / F / C 阶段全部完成，S 结构整理完成；论坛 F1–F4、账号闭环、邮件重试队列、审计留存、换绑邮箱、重判（M3-1）、用户主页（M4-1）、题单/每日一题（M4-2）、草稿自动保存（M4-4a/A1 按语言隔离）、题目状态（M4-4b/A2 通过/尝试过）、Python 3（M3-2/A3，ACM + 12 道函数式题）均已实现并推送；D1-a/b 无 root 临时环境与故障注入、D2-a/b/c CI 与浏览器 E2E 已补齐。
-- **回归**：核心 14 相位 859 项（`--with-offline` 口径；unit 108 = queue 14 + seccomp 3 + markdown 54 + metric_alert 30 + jwt 7；judge 122、scale 12、judge_offline 80、offline 12、async 40、admin 182、forum 154、profile 14、problemlist 20、draft 16、problem_status 21、email 34、account 44）；另有故障注入 26 项、浏览器 E2E 4 项；CI 四 job（static/build-unit/integration-rootless/e2e-browser）在 D2-c 全绿（GitHub Actions run 49332239315），D3-b 推送后复验全绿（run 49503938738，HEAD `c78d3df`），D3-c 推送后复验全绿（run 51259863409，HEAD `7697e25`）。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；计数口径演进见 §9。
+- **回归**：核心 14 相位 859 项（`--with-offline` 口径；unit 108 = queue 14 + seccomp 3 + markdown 54 + metric_alert 30 + jwt 7；judge 122、scale 12、judge_offline 80、offline 12、async 40、admin 182、forum 154、profile 14、problemlist 20、draft 16、problem_status 21、email 34、account 44）；另有故障注入 32 项、浏览器 E2E 4 项；CI 四 job（static/build-unit/integration-rootless/e2e-browser）在 D2-c 全绿（GitHub Actions run 49332239315），D3-b 推送后复验全绿（run 49503938738，HEAD `c78d3df`），D3-c 推送后复验全绿（run 51259863409，HEAD `7697e25`）。其中 scale、judge_offline 仅在 `--with-offline` 时计入运行；计数口径演进见 §9。
 - **环境**：依赖/数据库/服务/沙箱/判题链路已实测通过（本机记录见 `LOCAL_SETUP.md`，不入库）。
 - **邮件**：SMTP 已切到 QQ 邮箱并实测发信成功（配置在 `apps/oj_server/conf/mail.conf`，该文件已 gitignore）。
 - **已知缺口**（本路线图的输入；S/M1 完成后大部分已解决，实现记录见 §4）：
@@ -72,7 +72,7 @@
 | M4 | 用户价值功能 | 否 | 3–5 | M1 |
 
 顺序：**M1 收尾 → S 结构整理（S1→S2a–d→S3→S4→S5）→ 功能 → UI/UX**；S 阶段已全部完成（2026-12-07）；M2 最小集（M2-1～M2-3）与 D1/D2 增补已完成。
-当前状态：M1 与 S 全部完成；M3-1 重判、M4-1 用户主页、M4-2 题单/每日一题、M4-4a/b、M3-2（Python 3 ACM + A3 函数式 12 题）、UI/UX P0–P5、D1-a/b、D2-a/b/c、D3-a（可观测性数据基础与判题计时）、D3-b（指标/告警/页面）、D3-c（判题日志链路追踪）、M2-1～M2-3 均已完成并推送；M4-3 未启动；D3 系列已收口，后续按需选择公网加固或产品功能（Java/M4-3 SPJ），当前暂缓。
+当前状态：M1 与 S 全部完成；M3-1 重判、M4-1 用户主页、M4-2 题单/每日一题、M4-4a/b、M3-2（Python 3 ACM + A3 函数式 12 题）、UI/UX P0–P5、D1-a/b、D2-a/b/c、D3-a（可观测性数据基础与判题计时）、D3-b（指标/告警/页面）、D3-c（判题日志链路追踪）、判题控制分层拆分（阶段 1–5）、SIGQUIT 信号安全修复、M2-1～M2-3 均已完成并推送；M4-3 未启动；D3 系列已收口，后续按需选择公网加固或产品功能（Java/M4-3 SPJ），当前暂缓。
 S 阶段每片单独 commit 并跑全量回归，详见 [`docs/STRUCTURE_PLAN.md`](STRUCTURE_PLAN.md)。
 M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其余按 M1-4 → M1-3 → M1-5 → M1-6 推进（先清测试数据、再备份干净库），M1-3/M1-4 是上线硬门槛；以上均已完成（2026-12-07）。
 
@@ -460,7 +460,7 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 
 ## 9. 进度记录
 
-> 计数口径：2026-12-10 前部分记录把 unit 记作 62，漏计 `seccomp_test` 的 3 项；2026-12-15 D3-b 增补后为 unit 101、核心 845 项；2026-12-23 D3-c 增补 `test_jwt` 7 项后，当前口径为 unit 108（queue 14 + seccomp 3 + markdown 54 + metric_alert 30 + jwt 7）、核心 14 相位 `--with-offline` 859 项；另有故障注入 26 项、浏览器 E2E 4 项。历史行保留当时写法。
+> 计数口径：2026-12-10 前部分记录把 unit 记作 62，漏计 `seccomp_test` 的 3 项；2026-12-15 D3-b 增补后为 unit 101、核心 845 项；2026-12-23 D3-c 增补 `test_jwt` 7 项后，当前口径为 unit 108（queue 14 + seccomp 3 + markdown 54 + metric_alert 30 + jwt 7）、核心 14 相位 `--with-offline` 859 项；另有故障注入 32 项、浏览器 E2E 4 项。历史行保留当时写法。
 
 > 行序按完成时间排列（2026-12-09 回填 commit，便于对照 git 历史）。
 
@@ -533,3 +533,5 @@ M1 内部：M1-1（HTTPS）等待 D2 域名确定；M1-2（频控）暂缓；其
 | 2026-12-22 | `test_jwt` 修复并接入单测 runner | `e7f084f` | 2026-12-23 `--unit-only` 复跑 unit 全部通过（含 `test_jwt` 7 项断言） | 补齐 `tv` 必需声明；覆盖三段式、正确/错误密钥、篡改签名、缺少 `tv`、过期；`run_regression.sh` 编译并运行 `test_jwt`；STRUCTURE_PLAN 遗留更新 |
 | 2026-12-22 | 异步重判用例消除墙钟边界抖动 | `4089584` | 提交未附回归记录；用例慢提交从 2×1500ms 改为 2×800ms（约 1.6s，低于题目 cpu_limit=1 的 3s 墙钟上限） | 移除服务端不采用的 `cpu_limit`/`mem_limit` 请求载荷并加注释说明；重判断言说明同步更新 |
 | 2026-12-23 | D3-c 判题日志链路追踪 | `7697e25` | 局部回归 unit 108 全绿、judge 122、async 40、admin 182；私有 MySQL 001→025 全新初始化通过；CI 四 job 全绿（run 51259863409） | `Log.hpp` 线程局部 trace 上下文/清洗（最长 96 字符）与旧格式兼容；`oj_server` 同步 `req=`、worker `sid=...;attempt=...` 与 `X-OJ-Trace-Id` 透传；`compile_server` 鉴权后绑定 trace、输出不含代码/输入输出正文的请求摘要并补批量顶层 `wall_time_ms`；judge/async 回归新增 trace/摘要断言；README/api/architecture 同步 |
+| 2026-12-23 | 判题控制分层拆分（阶段 1–5） | `63f4b2c` / `35a8d7c` / `9376355` / `fd3b80c` / `531e908` | 每阶段完整 `ci_rootless` 8 相位通过；CI 复验全绿（run 51288392367） | 拆出 `judge_machine_pool.hpp`、`metrics_control.hpp`、`question_control.hpp`、`submission_control.hpp`、`judge_control.hpp`/`judge_protocol.hpp`；`oj_control.hpp` 收敛为 229 行门面，保持路由与行为不变 |
+| 2026-12-23 | SIGQUIT 恢复信号安全 | `466d114` | 完整 `ci_rootless` PASS=8 FAIL=0（fault 32 项，F10 6 项）；SIGQUIT 离线恢复与判题中连续信号通过 | `main.cc` 移除 `ctrl_ptr`，提前用 `sigaction` 安装只置位的处理器；`StartRecoveryLoop` 接收 `std::function<bool()>` 回调，在 100ms 切片与恢复线程执行 `Recovery()`；fault 脚本新增 F10；README/ROADMAP 计数与记录同步 |

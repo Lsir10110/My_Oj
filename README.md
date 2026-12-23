@@ -705,7 +705,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `draft_regression.sh` | 16 | 草稿接口：未登录 401、非法 JSON/题号/语言/超长正文、题目不存在 404、保存/读取/覆盖、缺省 cpp、双语言隔离、删除只清当前语言、限频按语言隔离、双账号隔离、64KB 与 128KB 边界、600 份配额、封禁 403、no-store |
 | `problem_status_regression.sh` | 21 | 题目状态：匿名"—"、登录通过/尝试过、AC 优先、仅草稿不显示、保存/删除/切换语言草稿不改变状态、提交过（含在途/CE/SE/WA）即尝试过、TESTQ 排除、账号隔离、题单完成度只算 AC、已下线/已删除条目、题库分页与首页接口字段 |
 | `forum_regression.sh` | 154 | 论坛：只读页面/空状态/筛选排序/分页夹取/XSS、写作门槛、发帖校验与 429、编辑/软删除、回复与计数、预览、点赞幂等、采纳权限与改选、我的主题/回复、搜索、举报校验与 409、管理端隐藏/恢复/置顶/精华/举报处理与审计 |
-| `fault_injection_regression.sh` | 26 | 故障注入：默认私有 MySQL，`--shared-db` 可复用 CI MySQL；覆盖 worker 强杀、优雅停机、DB 闪断、判题机掉线/全离线恢复、双 worker 并发认领、并发重判、繁忙重试上限；非 root，不碰生产端口 |
+| `fault_injection_regression.sh` | 32 | 故障注入：默认私有 MySQL，`--shared-db` 可复用 CI MySQL；覆盖 worker 强杀、优雅停机、DB 闪断、判题机掉线/全离线恢复、SIGQUIT 强制恢复（信号安全，F10）、双 worker 并发认领、并发重判、繁忙重试上限；非 root，不碰生产端口 |
 | `queue_model_test` | 14 | 提交队列数据层单测（含等待/编译/墙钟计时、模式快照、重排计数、`JudgeEventModel` 与旧 `judge_attempt` 回填拒绝），编译方式见脚本注释 |
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
