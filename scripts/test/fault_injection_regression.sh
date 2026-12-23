@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# D1-b 故障注入回归（F1–F8）
+# D1-b 故障注入回归（F1–F9、F10 SIGQUIT）
 #
 # 目标：在无 root、无 systemd 的隔离临时环境中，真实注入进程死亡、停机、
 # 数据库连接闪断、判题机中途掉线、并发认领、重判竞争、判题机繁忙等故障，
@@ -345,6 +345,16 @@ login() {
 submit() { # submit <题号> <payload 文件>
     curl -sS -m 30 -X POST "$OJ_BASE/judge/$1" -b "$COOKIE" \
         -H 'Content-Type: application/json' --data-binary "@$2"
+}
+
+machines_online_count() {
+    curl -sS -m 5 -b "$ADMIN_COOKIE" "$OJ_BASE/admin/machines" 2>/dev/null | \
+        python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+    print(sum(1 for m in d if m.get("online")))
+except Exception:
+    print(-1)' 2>/dev/null || echo -1
 }
 
 # ---------- 1. 数据库隔离 ----------
@@ -752,6 +762,84 @@ else
     bad "F5 恢复后新提交未完成: $resp"
 fi
 
+# ---------- F10：SIGQUIT 强制恢复（信号处理器不得加锁/写日志） ----------
+section "F10 SIGQUIT 强制恢复"
+# 先让两台判题机真正离线；恢复由 SIGQUIT 置位触发，不依赖判题机存活。
+kill_compile "$CS1_PORT" >/dev/null 2>&1 || true
+kill_compile "$CS2_PORT" >/dev/null 2>&1 || true
+f10_offline_deadline=$((SECONDS + 30))
+f10_offline=0
+while [ "$SECONDS" -lt "$f10_offline_deadline" ]; do
+    f10_online="$(machines_online_count)"
+    if [ "$f10_online" = "0" ]; then
+        f10_offline=1
+        break
+    fi
+    sleep 0.2
+done
+if [ "$f10_offline" = "1" ]; then
+    ok "F10 两台判题机已离线（online=0）"
+else
+    bad "F10 等待判题机离线超时（online=$f10_online）"
+fi
+
+f10_pid="$(cat "$ENV_WORKDIR/run/oj.pid")"
+f10_log_start="$(wc -l < "$OJ_LOG")"
+kill -QUIT "$f10_pid" 2>/dev/null || true
+if wait_new_log_pattern "$OJ_LOG" "$f10_log_start" "全部主机重新上线！" 10; then
+    if [ "$(machines_online_count)" = "2" ]; then
+        ok "F10 SIGQUIT 后两台判题机恢复在线（online=2）"
+    else
+        bad "F10 SIGQUIT 后在线数不是 2（online=$(machines_online_count)）"
+    fi
+    f10_cnt="$(tail -n +$((f10_log_start + 1)) "$OJ_LOG" | grep -cF "全部主机重新上线！" || true)"
+    if [ "$f10_cnt" = "1" ]; then
+        ok "F10 单次 SIGQUIT 只触发一次强制恢复"
+    else
+        bad "F10 单次 SIGQUIT 强制恢复次数异常: $f10_cnt"
+    fi
+else
+    bad "F10 SIGQUIT 后未在 10s 内触发强制恢复"
+fi
+if kill -0 "$f10_pid" 2>/dev/null; then
+    ok "F10 SIGQUIT 后 oj_server 进程存活"
+else
+    bad "F10 SIGQUIT 后 oj_server 进程退出"
+fi
+
+# 恢复真实判题机端口，供后续 F6/F7/F8 使用。
+start_compile "$CS1_PORT" || bad "F10 重启 compile_server($CS1_PORT) 失败"
+start_compile "$CS2_PORT" || bad "F10 重启 compile_server($CS2_PORT) 失败"
+
+# 判题进行中连续发送多个 SIGQUIT：只应合并成一次恢复，判题结果不受影响。
+sleep 1
+resp="$(submit 1 "$SLOW_JSON")"
+f10_judging="$(printf '%s' "$resp" | pick submission_id 2>/dev/null || true)"
+if [ -n "$f10_judging" ] && [ "$f10_judging" != "0" ] && wait_state "$f10_judging" judging 15; then
+    for _ in $(seq 1 8); do
+        kill -QUIT "$f10_pid" 2>/dev/null || true
+    done
+    if wait_state "$f10_judging" done 40; then
+        got="$(state_of "$f10_judging")"
+        if [[ "$got" == done\|AC\|0\|1\|* ]]; then
+            ok "F10 判题中连续 SIGQUIT 后正常完成 AC"
+        else
+            bad "F10 判题中连续 SIGQUIT 后结果不对: $got"
+            diag "$f10_judging"
+        fi
+    else
+        bad "F10 判题中连续 SIGQUIT 后超时"
+        diag "$f10_judging"
+    fi
+else
+    bad "F10 连续 SIGQUIT 测试提交没有进入 judging: $resp"
+fi
+if kill -0 "$f10_pid" 2>/dev/null; then
+    ok "F10 连续 SIGQUIT 后 oj_server 进程存活"
+else
+    bad "F10 连续 SIGQUIT 后 oj_server 进程退出"
+fi
+
 # ---------- F6：并发认领 ----------
 section "F6 双 worker 并发认领"
 if start_oj "$OJ2_PORT" "$ENV_WORKDIR/logs/oj_server_2.log" "$EXTRA_OJ_PIDFILE" "http://127.0.0.1:$OJ2_PORT"; then
@@ -868,6 +956,7 @@ echo "  [AUDIT] Python 顶层异常：judge_regression 已覆盖；方法内 Sys
 echo "  [AUDIT] Python 顶层 sys.exit(0)/os._exit(0) 绕过测试：A3 设计已记录为同进程信任模型的已知限制，不属于本次故障修复"
 echo "  [AUDIT] fork/NPROC 限制：实现存在（RLIMIT_NPROC=128，UID 全局），未做真实 fork 炸弹 e2e"
 echo "  [AUDIT] 编译超时/编译被杀：实现存在（墙钟 15s），未做高抖动 e2e"
+echo "  [AUDIT] SIGQUIT 信号安全：F10 已覆盖（只置位、普通线程恢复）"
 ok "F9 缺失项核对完成（详见上方审计条目）"
 
 # ---------- F8：判题机繁忙与重试上限（最后替换成 fake） ----------

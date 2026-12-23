@@ -4,6 +4,7 @@
 #include <thread>
 #include <chrono>
 #include <signal.h>
+#include <cstring>
 #include <mysql/mysql.h>
 #include <jsoncpp/json/json.h>
 #include "db_conf.hpp"
@@ -27,11 +28,29 @@ using namespace httplib;
 using namespace ns_control;
 using namespace ns_user_control;
 
-Control *ctrl_ptr = nullptr;
+// SIGQUIT：信号处理器只置位；真正的恢复由恢复线程在普通上下文执行，
+// 避免在信号处理器里加锁或写日志（非 async-signal-safe）。
+static volatile sig_atomic_t g_force_recovery_requested = 0;
 
-void Recovery(int signal)
+static void RequestForceRecovery(int)
 {
-    ctrl_ptr->Recovery();
+    g_force_recovery_requested = 1;
+}
+
+static bool TakeForceRecoveryRequest()
+{
+    if (g_force_recovery_requested == 0)
+        return false;
+    // 清除标志时短暂屏蔽 SIGQUIT，避免"读到 1 后被新信号置位又立刻清零"丢请求。
+    sigset_t mask, old_mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGQUIT);
+    if (sigprocmask(SIG_BLOCK, &mask, &old_mask) != 0)
+        return false;
+    const bool requested = g_force_recovery_requested != 0;
+    g_force_recovery_requested = 0;
+    sigprocmask(SIG_SETMASK, &old_mask, nullptr);
+    return requested;
 }
 
 // SIGTERM/SIGINT：只做 async-signal-safe 的事——写一个字节唤醒停机线程。
@@ -114,10 +133,15 @@ static void StartDbWatchdog()
 
 int main()
 {
-    signal(SIGQUIT, Recovery);
+    struct sigaction force_recovery_action = {};
+    force_recovery_action.sa_handler = RequestForceRecovery;
+    sigemptyset(&force_recovery_action.sa_mask);
+    force_recovery_action.sa_flags = SA_RESTART;
+    if (sigaction(SIGQUIT, &force_recovery_action, nullptr) != 0)
+        LOG(ERROR) << "安装 SIGQUIT 处理失败: " << strerror(errno) << "\n";
+
     Server svr;
     Control ctrl;
-    ctrl_ptr = &ctrl;
 
     // 优雅停机：SIGTERM/SIGINT 唤醒该线程，调 svr.stop() 让 listen 返回；
     // 随后 main 里 ctrl.Stop() join worker，把仍在判的提交判完再退出。
@@ -172,7 +196,7 @@ int main()
     // 需要排查判题链路时可以 OJ_ASYNC_JUDGE=0 退回同步模式（行为和 S11 之前一致）。
     const char *async_env = getenv("OJ_ASYNC_JUDGE");
     const bool async_off = (async_env != nullptr && std::string(async_env) == "0");
-    ctrl.StartRecoveryLoop();
+    ctrl.StartRecoveryLoop(TakeForceRecoveryRequest);
 
     if (!async_off)
     {

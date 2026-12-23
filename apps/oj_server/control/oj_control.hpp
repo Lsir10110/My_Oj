@@ -15,6 +15,7 @@
 #include <random>
 #include <map>
 #include <utility>
+#include <functional>
 #include <jsoncpp/json/json.h>
 #include "../../../libs/vendor/httplib.h"
 #include "../../../libs/common/Log.hpp"
@@ -90,23 +91,37 @@ namespace ns_control
 
         // 后台恢复线程：每 5 秒扫一次离线机器，探活成功就拉回在线列表。
         // 之前全离线后只能 kill -QUIT oj_server 才能恢复，判题会一直报"暂时不可用"。
-        void StartRecoveryLoop()
+        // force_recovery 为 SIGQUIT 置位回调：只在普通线程上下文触发强制恢复，
+        // 由恢复线程 100ms 切片检查，避免信号处理器里直接加锁/记日志。
+        void StartRecoveryLoop(std::function<bool()> force_recovery = nullptr)
         {
             if (recovery_running_)
                 return;
             recovery_running_ = true;
-            recovery_ = std::thread([this]() {
-                std::this_thread::sleep_for(std::chrono::seconds(5)); // 启动时先让判题机就位
+            recovery_ = std::thread([this, force_recovery]() {
+                auto run_force_recovery = [&]() {
+                    if (force_recovery && force_recovery())
+                        Recovery();
+                };
+                auto short_wait = [&](int total_ms) {
+                    for (int elapsed = 0; elapsed < total_ms && recovery_running_; elapsed += 100)
+                    {
+                        run_force_recovery();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(
+                            std::min(100, total_ms - elapsed)));
+                    }
+                };
+                short_wait(5000); // 启动时先让判题机就位
                 while (recovery_running_)
                 {
+                    run_force_recovery();
                     // 在线机器也一起探：一台机器悄悄死了、又恰好没被调度选中，
                     // 以前的"只探离线"永远发现不了它（N1 遗留的"死机仍显示 online"）。
                     int changed = machine_pool_.ProbeAll();
                     if (changed > 0)
                         LOG(INFO) << "健康检查：判题机在线状态变化 " << changed << " 台\n";
-                    // 拆成 100ms 小睡，SIGTERM 时不用等满 5 秒。
-                    for (int i = 0; i < 50 && recovery_running_; ++i)
-                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    // 拆成 100ms 小睡，SIGTERM/强制恢复都不用等满 5 秒。
+                    short_wait(5000);
                 }
             });
         }
