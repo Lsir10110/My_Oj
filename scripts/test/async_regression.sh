@@ -149,6 +149,11 @@ for _ in $(seq 1 40); do
     sleep 0.5
 done
 [ "$all_done" = "4" ] && ok "4 条提交在 20 秒内全部判完" || bad "20 秒后仍有未判完的记录（done=$all_done/4）"
+if grep -aF "[trace sid=$id_ac;attempt=1]" "${OJ_LOG:-/tmp/oj.log}" >/dev/null 2>&1; then
+    ok "worker 判题日志带 trace sid=...;attempt=..."
+else
+    bad "worker 判题日志缺少 trace sid=...;attempt=..."
+fi
 
 # 4. 结论都对
 check_verdict() { # check_verdict <id> <期望 verdict> <说明>

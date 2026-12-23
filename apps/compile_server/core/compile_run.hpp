@@ -450,6 +450,7 @@ namespace compile_run
                 out_value["status"] = -1;
                 out_value["reason"] = "请求格式错误：缺少 inputs 数组";
                 out_value["compile_time_ms"] = 0;
+                out_value["wall_time_ms"] = 0;
                 out_value["results"] = Json::Value(Json::arrayValue);
                 *out_json = ToJson(out_value);
                 return;
@@ -469,6 +470,7 @@ namespace compile_run
                 out_value["status"] = -2;
                 out_value["reason"] = "内部错误：创建运行目录失败";
                 out_value["compile_time_ms"] = 0;
+                out_value["wall_time_ms"] = 0;
                 out_value["results"] = Json::Value(Json::arrayValue);
                 *out_json = ToJson(out_value);
                 return;
@@ -480,6 +482,7 @@ namespace compile_run
             out_value["compile_time_ms"] = compile_time_ms;
 
             Json::Value results(Json::arrayValue);
+            int max_wall_time_ms = 0;
             if (status_code == 0)
             {
                 for (Json::ArrayIndex i = 0; i < inputs.size(); i++)
@@ -489,9 +492,12 @@ namespace compile_run
                     int wall_time_ms = 0;
                     int run_code = RunOnce(file_name, inputs[i].asString(), cpu_limit, mem_limit, run_dir, language,
                                            &time_ms, &mem_kb, &wall_time_ms);
+                    if (wall_time_ms > max_wall_time_ms)
+                        max_wall_time_ms = wall_time_ms;
                     results.append(MakeResultValue(run_code, file_name, time_ms, mem_kb, wall_time_ms));
                 }
             }
+            out_value["wall_time_ms"] = max_wall_time_ms;
             out_value["results"] = results;
 
             *out_json = ToJson(out_value);

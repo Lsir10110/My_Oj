@@ -7,9 +7,14 @@
 #include <cstdlib>
 #include <vector>
 #include <string>
+#include <cctype>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+
+using namespace compile_run;
+using namespace ns_log;
+using namespace httplib;
 
 // 同时最多处理这么多个判题请求。默认线程池有 8 个线程，
 // 但每个请求都会 fork 一个 g++ 和一个用户程序，真放 8 个进来机器就只剩编译了。
@@ -70,6 +75,77 @@ static uint64_t DiskFreeMb(const std::string &path)
     return bytes / (1024ULL * 1024ULL);
 }
 
+// 请求摘要只记录元信息，不打印代码/输入/输出正文。
+static void LogJudgeRequestStart(const std::string &path, const std::string &body, bool batch)
+{
+    std::string language = "-";
+    size_t code_bytes = 0;
+    Json::Value in_value;
+    Json::Reader reader;
+    if (reader.parse(body, in_value) && in_value.isObject())
+    {
+        language = "cpp";
+        if (in_value.isMember("language") && in_value["language"].isString())
+            language = in_value["language"].asString();
+        if (in_value.isMember("code") && in_value["code"].isString())
+            code_bytes = in_value["code"].asString().size();
+    }
+    // language 来自请求，只保留安全字符并限制长度，避免伪造日志字段。
+    std::string safe_language;
+    for (size_t i = 0; i < language.size() && safe_language.size() < 24; i++)
+    {
+        const unsigned char c = static_cast<unsigned char>(language[i]);
+        if (std::isalnum(c) || c == '_' || c == '-' || c == '.')
+            safe_language.push_back(static_cast<char>(c));
+        else
+            safe_language.push_back('_');
+    }
+    if (safe_language.empty())
+        safe_language = "-";
+    LOG(INFO) << "判题请求开始 path=" << path << " language=" << safe_language
+              << " code_bytes=" << code_bytes << " batch=" << (batch ? 1 : 0) << "\n";
+}
+
+static void LogJudgeRequestEnd(const std::string &path, const std::string &res_json, bool batch)
+{
+    int status = -1;
+    int compile_time_ms = 0;
+    int wall_time_ms = 0;
+    size_t result_count = 0;
+    Json::Value out_value;
+    Json::Reader reader;
+    if (reader.parse(res_json, out_value) && out_value.isObject())
+    {
+        status = out_value.get("status", -1).asInt();
+        compile_time_ms = out_value.get("compile_time_ms", 0).asInt();
+        wall_time_ms = out_value.get("wall_time_ms", 0).asInt();
+        if (batch)
+        {
+            const Json::Value &results = out_value["results"];
+            if (results.isArray())
+            {
+                result_count = results.size();
+                if (wall_time_ms == 0)
+                {
+                    for (Json::ArrayIndex i = 0; i < results.size(); i++)
+                    {
+                        const int w = results[i].get("wall_time_ms", 0).asInt();
+                        if (w > wall_time_ms)
+                            wall_time_ms = w;
+                    }
+                }
+            }
+        }
+        else if (status != -2)
+        {
+            result_count = 1;
+        }
+    }
+    LOG(INFO) << "判题请求结束 path=" << path << " status=" << status
+              << " compile_time_ms=" << compile_time_ms << " wall_time_ms=" << wall_time_ms
+              << " results=" << result_count << "\n";
+}
+
 // 试图占一个并发名额：占到了返回 true，满了返回 false（并且把之前 +1 的退回去）
 static bool AcquireSlot()
 {
@@ -85,8 +161,6 @@ struct SlotGuard
 {
     ~SlotGuard() { g_running.fetch_sub(1); }
 };
-using namespace compile_run;
-using namespace httplib;
 void USAGE(std::string proc)
 {
     std::cerr << "Usage:" << "\n\t" << proc << " prot [listen_addr]" << std::endl;
@@ -127,7 +201,8 @@ int main(int argc, char *argv[])
     // /ping 与 /hello 的区别：它受 token 保护，oj_server 用它区分"机器死了"和"机器活着但 token 配错"。
     svr.Get("/ping", [](const Request &req, Response &res)
             {
-        if(!CheckJudgeToken(req,res)) return;
+        if(!CheckJudgeToken(req,res)) { LOG(WARNING) << "判题请求鉴权失败 path=/ping\n"; return; }
+        ScopedContext trace_scope(req.get_header_value(TraceHeaderName()));
         Json::Value root;
         root["status"] = 0;
         root["reason"] = "pong";
@@ -140,9 +215,14 @@ int main(int argc, char *argv[])
         res.set_content(Json::writeString(wb, root), "application/json;charset=utf-8"); });
     svr.Post("/compile_and_run", [](const Request &req, Response &res)
              {
-        if(!CheckJudgeToken(req,res)) return;
+        if(!CheckJudgeToken(req,res)) { LOG(WARNING) << "判题请求鉴权失败 path=/compile_and_run\n"; return; }
+        ScopedContext trace_scope(req.get_header_value(TraceHeaderName()));
+        LogJudgeRequestStart("/compile_and_run", req.body, false);
         if(!AcquireSlot()){
-            res.set_content(CompileAndRun::BusyJson(),"application/json;charset=utf-8");
+            LOG(WARNING) << "判题机繁忙，拒绝请求 path=/compile_and_run\n";
+            const std::string busy = CompileAndRun::BusyJson();
+            res.set_content(busy,"application/json;charset=utf-8");
+            LogJudgeRequestEnd("/compile_and_run", busy, false);
             return;
         }
         SlotGuard guard;
@@ -151,13 +231,20 @@ int main(int argc, char *argv[])
         if(!req_json.empty()){
         CompileAndRun::Start(req_json, &res_json);
         res.set_content(res_json,"application/json;charset=utf-8");
- } });
+        }
+        LogJudgeRequestEnd("/compile_and_run", res_json, false);
+    });
     // 批量接口：编译一次，按顺序跑 N 组输入。ACM 判题用它，省掉 N-1 次重复编译。
     svr.Post("/compile_and_run_batch", [](const Request &req, Response &res)
              {
-        if(!CheckJudgeToken(req,res)) return;
+        if(!CheckJudgeToken(req,res)) { LOG(WARNING) << "判题请求鉴权失败 path=/compile_and_run_batch\n"; return; }
+        ScopedContext trace_scope(req.get_header_value(TraceHeaderName()));
+        LogJudgeRequestStart("/compile_and_run_batch", req.body, true);
         if(!AcquireSlot()){
-            res.set_content(CompileAndRun::BusyJson(),"application/json;charset=utf-8");
+            LOG(WARNING) << "判题机繁忙，拒绝请求 path=/compile_and_run_batch\n";
+            const std::string busy = CompileAndRun::BusyJson();
+            res.set_content(busy,"application/json;charset=utf-8");
+            LogJudgeRequestEnd("/compile_and_run_batch", busy, true);
             return;
         }
         SlotGuard guard;
@@ -166,7 +253,9 @@ int main(int argc, char *argv[])
         if(!req_json.empty()){
         CompileAndRun::StartBatch(req_json, &res_json);
         res.set_content(res_json,"application/json;charset=utf-8");
- } });
+        }
+        LogJudgeRequestEnd("/compile_and_run_batch", res_json, true);
+    });
     // 判题服务只做编译和执行，没有任何需要 root 的操作，不允许以 root 启动。
     // 之前试过"root 启动后 fork 再 setuid"，那要求进程先拿到 root，攻击面反而更大；
     // 现在改成从源头解决：用专用低权限用户（ojrun）直接启动。

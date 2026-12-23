@@ -509,6 +509,16 @@ namespace ns_control
 
         static const int kFailThreshold = 2; // 连续失败几次才摘除
     };
+    // 单次同步请求或无法关联到具体提交的请求，用毫秒时间戳 + 进程内序号生成 req trace。
+    static std::string MakeJudgeRequestTrace()
+    {
+        static std::atomic<unsigned long long> seq(0);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::system_clock::now().time_since_epoch())
+                            .count();
+        return "req=" + std::to_string(ms) + "-" + std::to_string(++seq);
+    }
+
     class Control
     {
     public:
@@ -1269,6 +1279,12 @@ namespace ns_control
         void Judge(uint64_t user_id, const std::string &number, const std::string in_json, std::string *out_json,
                    long long existing_id = -1, int judge_attempt = -1)
         {
+            // worker 已经带上 sid 上下文；同步请求没有上下文，生成 req=... 串起本次判题日志。
+            std::string trace_value = ns_log::CurrentTrace();
+            if (trace_value.empty())
+                trace_value = MakeJudgeRequestTrace();
+            ns_log::ScopedContext trace_scope(trace_value);
+
             // 0~1. 题目存在 / 请求合法 / 代码不超限（与异步路径共用同一份校验）
             Question q;
             std::string code, input, language, err;
@@ -1327,6 +1343,11 @@ namespace ns_control
         int JudgeAsync(uint64_t user_id, const std::string &number,
                        const std::string in_json, std::string *out_json)
         {
+            std::string trace_value = ns_log::CurrentTrace();
+            if (trace_value.empty())
+                trace_value = MakeJudgeRequestTrace();
+            ns_log::ScopedContext trace_scope(trace_value);
+
             Question q;
             std::string code, input, language, err;
             int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &language, &err);
@@ -1510,6 +1531,8 @@ namespace ns_control
                     std::this_thread::sleep_for(std::chrono::milliseconds(500));
                     continue;
                 }
+                ns_log::ScopedContext trace_scope(
+                    "sid=" + std::to_string(s.id) + ";attempt=" + std::to_string(s.judge_attempt));
                 LOG(INFO) << "worker 认领提交 #" << s.id << "，题目 " << s.question_number << "\n";
 
                 // worker 只存了代码，没存 input：函数式题目的用例在 tail.cpp 里，用不到输入；
@@ -1598,6 +1621,9 @@ namespace ns_control
                 httplib::Headers headers;
                 if (!ns_judge_token::Get().empty())
                     headers.emplace(ns_judge_token::HeaderName(), ns_judge_token::Get());
+                // trace 只用于日志串联；请求头是普通字段，不参与鉴权。
+                if (!ns_log::CurrentTrace().empty())
+                    headers.emplace(ns_log::TraceHeaderName(), ns_log::CurrentTrace());
                 auto res = cli.Post(path.c_str(), headers, compile_json, "application/json;charset=utf-8");
                 if (res)
                 {

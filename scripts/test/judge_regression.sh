@@ -344,6 +344,11 @@ if [ "$(printf '%s' "$probe" | pick verdict)" = "PENDING" ]; then
     exit 1
 fi
 ok "当前是同步模式（verdict=$(printf '%s' "$probe" | pick verdict)）"
+if grep -aF "[trace req=" "${OJ_LOG:-/tmp/oj.log}" >/dev/null 2>&1; then
+    ok "同步判题日志带 trace req=..."
+else
+    bad "同步判题日志缺少 trace req=..."
+fi
 
 echo "== 2. 判题结果矩阵 =="
 before=$(sql "select count(*) from submission")
@@ -550,11 +555,11 @@ else
 fi
 
 got=$(curl -s -m 60 -X POST "$RUNNER/compile_and_run_batch" -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
-        --data-binary "@$TMPD/batch.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); rs=d.get("results") or []; print("%s|%s|%s" % (d.get("compile_time_ms",0) > 0, len(rs) == 2, all(r.get("wall_time_ms",0) > 0 for r in rs)))')
-if [ "$got" = "True|True|True" ]; then
-    ok "批量接口返回顶层 compile_time_ms 与各用例 wall_time_ms"
+        --data-binary "@$TMPD/batch.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); rs=d.get("results") or []; print("%s|%s|%s|%s|%s" % (d.get("compile_time_ms",0) > 0, len(rs) == 2, all(r.get("wall_time_ms",0) > 0 for r in rs), d.get("wall_time_ms",0) > 0, d.get("wall_time_ms",0) == max([r.get("wall_time_ms",0) for r in rs], default=0)))')
+if [ "$got" = "True|True|True|True|True" ]; then
+    ok "批量接口返回顶层 compile_time_ms、wall_time_ms（用例最大值）与各用例 wall_time_ms"
 else
-    bad "批量接口 D3 计时字段异常：期望 True|True|True，实际 $got"
+    bad "批量接口 D3 计时字段异常：期望 True|True|True|True|True，实际 $got"
 fi
 
 # ---------- 6.2 文件系统沙箱（N3） ----------
@@ -947,6 +952,33 @@ if [ -n "$TOKEN" ]; then
     [ "$c_hello" = "200" ] && ok "健康检查 /hello 不要求 token（200）" || bad "/hello 需要 token（http=$c_hello）"
 else
     ok "未配置 token（单机开发模式），跳过鉴权断言"
+fi
+
+# trace 头只用于日志：非法字符应被替换、不能伪造额外日志行；请求摘要不得包含代码正文。
+if [ -n "${OJ_TEST_WORKDIR:-}" ] && [ -n "$TOKEN" ]; then
+    c_trace=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$RUNNER/compile_and_run" \
+            -H 'Content-Type: application/json' -H "X-Judge-Token: $TOKEN" \
+            -H 'X-OJ-Trace-Id: trace test;1' -d "$body")
+    sleep 0.2
+    log_glob="$OJ_TEST_WORKDIR"/logs/compile_server_*.log
+    [ "$c_trace" = "200" ] && ok "带 trace 头调用判题机成功（200）" || bad "带 trace 头调用判题机失败（http=$c_trace）"
+    if grep -aF '[trace trace_test;1]' $log_glob >/dev/null 2>&1; then
+        ok "trace 非法字符被清洗（空格→下划线）"
+    else
+        bad "trace 头未按预期清洗"
+    fi
+    if grep -aE '判题请求开始 path=/compile_and_run language=cpp code_bytes=[0-9]+ batch=0' $log_glob >/dev/null 2>&1; then
+        ok "compile_server 请求摘要（入口）"
+    else
+        bad "compile_server 缺少入口请求摘要"
+    fi
+    if grep -aE '判题请求结束 path=/compile_and_run status=0 compile_time_ms=[0-9]+ wall_time_ms=[0-9]+ results=1' $log_glob >/dev/null 2>&1; then
+        ok "compile_server 请求摘要（出口）"
+    else
+        bad "compile_server 缺少出口请求摘要"
+    fi
+else
+    echo "  [SKIP] 未在 test_env 临时环境中，跳过 compile_server trace 日志断言"
 fi
 
 # ---------- 14. 运行沙箱（S10c） ----------

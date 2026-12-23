@@ -467,6 +467,7 @@ ExecStart=/path/to/my-oj/apps/compile_server/compile_server 8081 0.0.0.0
 ### 日志与审计导出
 
 - 服务日志写 stdout，由 systemd-journald 收集和轮转，不需要额外 logrotate；用 `OJ_LOG_LEVEL` 控制输出级别。
+- 判题日志链路（D3-c）：`oj_server` 生成最长 96 字符的 trace 标识，同步判题/异步入队为 `req=<毫秒时间戳>-<序号>`，worker 认领提交后为 `sid=<提交ID>;attempt=<尝试次数>`，并通过 `X-OJ-Trace-Id` 传给判题机；带上下文的日志在时间后追加 `[trace <标识>]`，无上下文时格式不变。`compile_server` 鉴权后绑定 trace，并记录不包含代码/输入输出正文的请求摘要（语言、代码字节数、状态、编译/墙钟耗时、结果数）。
 - 管理端「操作日志」页支持按动作/管理员/对象/日期筛选，并可用「导出 CSV」下载当前筛选结果（最多 10000 行，UTF-8 BOM，Excel 可直接打开）；导出动作本身也会写一条 `log_export` 审计。
 - 审计表保留 90 天，由 `OJ_LOG_RETENTION_DAYS` 控制；轮转不影响数据库审计。
 
@@ -691,9 +692,9 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `browser_e2e.sh` | 4 | 浏览器关键路径 E2E（Playwright Chromium）：启动临时 `test_env`、准备 e2e 专用账号、跑页面用例并归档日志；需要 `e2e/node_modules` 与浏览器 |
 | `e2e_seed.sh` | - | 浏览器 E2E 账号准备：创建/复用 `e2euser01`/`e2eadmin01`，清理两者草稿与提交；只能由 `browser_e2e.sh` 在临时环境调用 |
 | `run_regression.sh` | 14 相位 | 一条命令按相位编排核心回归脚本（不含 `fault_injection_regression.sh`/`browser_e2e.sh`/CI 专用脚本；需 root 切换服务）；用法见本节开头 |
-| `judge_regression.sh` | 117 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存/编译与墙钟计时、`/ping` 资源字段、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
+| `judge_regression.sh` | 122 | 同步判题矩阵：结论映射、落库、列表/详情、XSS、stdin、批量接口、ACM、Python 3（AC/WA/CE/TLE/MLE/RE/语言校验）、12 道函数题 Python AC 与 WA/CE/TLE/MLE/RE、题面 Markdown、耗时内存/编译与墙钟计时、`/ping` 资源字段、日志 trace/请求摘要、上限、沙箱；需以 `OJ_ASYNC_JUDGE=0` 启动 `oj_server` |
 | `judge_regression.sh --offline` | + | 额外覆盖"判题机全部下线"与恢复；可用 `OJ_START_CMD` 指定重启判题机的方式 |
-| `async_regression.sh` | 38 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量）、Python 3 异步入队/AC/语言落库 |
+| `async_regression.sh` | 40 | 异步链路：入队、排队、回填、轮询、"判题中"页面、重判（幂等/审计/批量）、Python 3 异步入队/AC/语言落库、worker trace（`sid=...;attempt=...`） |
 | `admin_regression.sh` | 182 | 管理端：鉴权矩阵（含重判接口）、题目 CRUD、Python 模板成对校验与兼容编辑、用例、审计、指标（D3-b 活动告警/耗时/分布/后端失败/资源与新 JSON 字段）、用户管理、强制下线、标签、题面 Markdown 预览、邮件自检；脚本自建 `admin01` |
 | `offline_regression.sh` | 12 | 假判题机离线回归，不需要 g++/root/真实判题机 |
 | `scale_check.sh` | 12 | 判题机扩容：conf 一致性、N×2 并发分摊、停一台探活摘除、重启自动回池；需要 root 与同步模式 |
@@ -709,6 +710,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 | `seccomp_test` | 3 | 网络沙箱单测：`socket/socketpair` 返回 `EPERM`、普通文件访问不受影响；编译方式见脚本注释 |
 | `markdown_test` | 54 | 题面 Markdown 渲染单测：段落/标题/列表/代码/样例块/引用/链接白名单/XSS 转义；编译方式见脚本注释 |
 | `metric_alert_test` | 30 | 指标告警纯函数单测：堆积/离线/SE 率阈值、触发/持续提醒/恢复三态、持续时长、提醒间隔、now 未知、样本下限、阈值 0 关闭与活动告警转恢复 |
+| `test_jwt` | 7 | JWT 单测：三段式、正确/错误密钥、payload、篡改签名、缺少 `tv`、过期；由 `run_regression.sh` 的 unit 相位编译运行 |
 
 ```bash
 cd /path/to/my-oj

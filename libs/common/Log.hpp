@@ -3,6 +3,8 @@
 #include <sstream>
 #include <cstdlib>
 #include <cctype>
+#include <cstring>
+#include <string>
 #include "./Util.hpp"
 
 namespace ns_log
@@ -52,6 +54,57 @@ namespace ns_log
         int overflow(int c) override { return c; }
     };
 
+    // trace 上下文是线程局部的，只在当前线程的日志里追加，不改变无上下文日志的格式。
+    inline std::string &TraceBuffer()
+    {
+        static thread_local std::string trace;
+        return trace;
+    }
+
+    // 只允许安全字符，最多 96 字符；换行/控制字符等一律替换为下划线，防止日志注入。
+    inline std::string SanitizeTrace(const std::string &raw)
+    {
+        static const char *allowed = "_.=;:-";
+        const size_t max_len = 96;
+        std::string out;
+        out.reserve(raw.size() < max_len ? raw.size() : max_len);
+        for (size_t i = 0; i < raw.size() && out.size() < max_len; i++)
+        {
+            const unsigned char c = static_cast<unsigned char>(raw[i]);
+            if (std::isalnum(c) || std::strchr(allowed, static_cast<int>(c)) != nullptr)
+                out.push_back(static_cast<char>(c));
+            else
+                out.push_back('_');
+        }
+        return out;
+    }
+
+    inline const std::string &CurrentTrace()
+    {
+        return TraceBuffer();
+    }
+
+    inline const char *TraceHeaderName()
+    {
+        return "X-OJ-Trace-Id";
+    }
+
+    // 在请求入口/worker 认领后设置上下文，离开作用域自动恢复该线程原来的上下文。
+    class ScopedContext
+    {
+    public:
+        explicit ScopedContext(const std::string &trace) : old_(TraceBuffer())
+        {
+            TraceBuffer() = SanitizeTrace(trace);
+        }
+        ~ScopedContext() { TraceBuffer() = old_; }
+        ScopedContext(const ScopedContext &) = delete;
+        ScopedContext &operator=(const ScopedContext &) = delete;
+
+    private:
+        std::string old_;
+    };
+
     inline std::ostream &Log(const std::string &Level, const std::string &file_name, int line)
     {
         static NullBuffer null_buf;
@@ -80,6 +133,14 @@ namespace ns_log
         message += "[";
         message += TimeUtil::GetTimeStamp();
         message += "]";
+
+        const std::string &trace = CurrentTrace();
+        if (!trace.empty())
+        {
+            message += "[trace ";
+            message += trace;
+            message += "]";
+        }
 
         std::cout << message;
         return std::cout;

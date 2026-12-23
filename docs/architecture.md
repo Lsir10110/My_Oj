@@ -204,6 +204,8 @@ D3-a 数据基础：`submission` 记录 `mode` 快照、排队等待（`enqueued
 `compile_time_ms`、`run_wall_ms` 与 `requeue_count`；`judge_event` 记录判题机请求失败尝试
 （`event_type=backend_fail`，失败不阻断判题主流程）。D3-b 起：`metric_sample` 写入等待/编译/墙钟/重排/后端失败/机器资源聚合；`/admin/metrics` 增加活动告警、三态告警记录、分布、最近后端失败与机器资源列；`/admin/metrics.json` 增补 `distributions`/`failures`/`alerts` 及 `recent` 新字段，`/ping` 返回判题机资源。告警按 trigger/reminder/recover 三态写入审计并支持持续提醒间隔；判题机探活采集资源字段。
 
+D3-c 日志链路：`Log.hpp` 提供线程局部 trace 上下文（`ScopedContext`），带上下文的日志在时间后输出 `[trace <id>]`；trace 只保留字母/数字/`_.=;:-`，最长 96 字符。`oj_server` 在同步判题/异步入队入口生成 `req=<毫秒时间戳>-<序号>`，worker 认领提交后使用 `sid=<提交编号>;attempt=<尝试次数>`，并通过 `X-OJ-Trace-Id` 传给 `compile_server`；判题机在 token 校验通过后绑定该头，鉴权失败日志不绑定；请求摘要只记录路径、语言、代码字节数、状态、编译/墙钟耗时与结果数，不记录代码、输入输出正文。
+
 论坛模块（F1/F2）：`forum_model.hpp` 提供版块、帖子列表（版块/题目/最新/最热）、帖子详情、
 回复列表，以及发帖/回复/编辑/软删除与计数；`forum_control.hpp` 负责 slug/题号校验、页码夹取、
 登录与邮箱门槛（登录 + 未封禁 + 已验证邮箱）、版块 `min_role`、题解 AC 校验、标题/正文长度与
