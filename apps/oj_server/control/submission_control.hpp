@@ -7,10 +7,12 @@
 #include <jsoncpp/json/json.h>
 #include "oj_view.hpp"
 #include "submission_model.hpp"
+#include "judge_protocol.hpp"
 
 namespace ns_control
 {
     using namespace ns_view;
+    using namespace ns_judge_protocol;
     // 提交记录页与重判操作：只读/重置提交状态，不执行判题。
     class SubmissionControl
     {
@@ -145,7 +147,7 @@ namespace ns_control
                     v["time"] = s.time_ms;
                     v["memory"] = s.memory_kb;
                 }
-                v["reason"] = VerdictReason(verdict);
+                v["reason"] = ns_judge_protocol::VerdictReason(verdict);
             }
             else
             {
@@ -158,17 +160,6 @@ namespace ns_control
             return true;
         }
 
-        // 结果 JSON 里不存 reason（历史设计），轮询接口用它把结论翻译回一句话
-        static std::string VerdictReason(const std::string &verdict)
-        {
-            if (verdict == "AC") return "答案正确";
-            if (verdict == "WA") return "答案错误：部分测试用例未通过";
-            if (verdict == "CE") return "编译错误";
-            if (verdict == "TLE") return "超出时间限制";
-            if (verdict == "MLE") return "超出内存限制";
-            if (verdict == "RE") return "运行错误";
-            return "判题服务内部错误";
-        }
 
 
     private:

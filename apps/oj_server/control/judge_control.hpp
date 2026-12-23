@@ -1,0 +1,674 @@
+#pragma once
+#include <string>
+#include <vector>
+#include <sstream>
+#include <cstdlib>
+#include <algorithm>
+#include <chrono>
+#include <ctime>
+#include <thread>
+#include <atomic>
+#include <dirent.h>
+#include <signal.h>
+#include <jsoncpp/json/json.h>
+#include "../../../libs/vendor/httplib.h"
+#include "../../../libs/common/Log.hpp"
+#include "../../../libs/common/Util.hpp"
+#include "../../../libs/common/JudgeToken.hpp"
+#include "oj_model.hpp"
+#include "submission_model.hpp"
+#include "judge_event_model.hpp"
+#include "judge_machine_pool.hpp"
+#include "judge_protocol.hpp"
+
+namespace ns_control
+{
+    using namespace ns_model;
+    using namespace ns_log;
+    using namespace ns_judge_pool;
+    using namespace ns_judge_protocol;
+    // 单次同步请求或无法关联到具体提交的请求，用毫秒时间戳 + 进程内序号生成 req trace。
+    static std::string MakeJudgeRequestTrace()
+    {
+        static std::atomic<unsigned long long> seq(0);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::system_clock::now().time_since_epoch())
+                            .count();
+        return "req=" + std::to_string(ms) + "-" + std::to_string(++seq);
+    }
+
+    // 判题流水线：同步/异步判题、worker、后端请求、结果落库。
+    class JudgeControl
+    {
+    public:
+        JudgeControl(ns_model::Model *model, ns_judge_pool::JudgeMachinePool *machine_pool,
+                     ns_submission_model::SubmissionModel *submission_model,
+                     ns_judge_event_model::JudgeEventModel *judge_event_model)
+            : model_(model), machine_pool_(machine_pool),
+              submission_model_(submission_model), judge_event_model_(judge_event_model) {}
+        ~JudgeControl() { Stop(); }
+
+        /*
+        status 约定（compile_server 与 oj_server 共用）：
+          0    程序正常结束
+         -1    请求侧错误（提交代码为空 / 题目不存在 / 请求格式不对）
+         -2    内部错误（判题机不可用 / 返回体无法解析）
+         -3    编译错误
+         >0    进程被信号终止，数值即信号编号（如 24 = SIGXCPU）
+        */
+        /*
+        判题结论（verdict）取值：
+          AC  通过        WA  答案错误（有测试用例没过）
+          CE  编译错误    TLE 运行超时
+          MLE 内存超限    RE  运行错误（崩溃 / 除零 / 段错误）
+          SE  系统内部错误（题目不存在 / 判题机不可用）
+
+        status 与 verdict 的对应（compile_server 用 shell 约定上报状态）：
+          0        -> AC    程序自己 return 0
+          1        -> WA    tail.cpp 的约定：有测试用例没过就 return 1
+          2~127    -> RE    程序自己返回了其它非 0 退出码
+          128+n    -> TLE/MLE/RE  被信号 n 杀死（152=SIGXCPU，134=SIGABRT）
+        */
+        // existing_id >= 0 时表示"这条记录已经在库里了"（S11b 的 worker 认领来的），
+        // 判完只 UPDATE 不 INSERT；默认 -1 保持原来的同步语义。
+        // 同步/异步两条路共用的请求校验（S12 去重）：
+        //   题目存在 -> 有 code 字段 -> 代码不超过 64KB
+        // 返回值：0 通过；-1 / -4 失败，错误 JSON 已经写进 err_json。
+        // q/code 在通过时带出题目和用户代码，失败时也可能部分有效（-4 时 q 和 code 是好的），
+        // 调用方要用它们记录"代码过长"那条 CE。
+        int ValidateJudgeRequest(const std::string &number, const std::string &in_json,
+                                 Question *q, std::string *code, std::string *input,
+                                 std::string *language, std::string *err_json)
+        {
+            if (!model_->GetOneQuestion(number, q))
+            {
+                *err_json = MakeJudgeError(-1, "题目 " + number + " 不存在");
+                return -1;
+            }
+            Json::Reader reader;
+            Json::Value in_value;
+            if (!reader.parse(in_json, in_value) || !in_value.isMember("code"))
+            {
+                *err_json = MakeJudgeError(-1, "请求格式错误：缺少 code 字段");
+                return -1;
+            }
+            *code = in_value["code"].asString();
+            *input = in_value["input"].asString();
+            *language = "cpp";
+            if (in_value.isMember("language") && in_value["language"].isString())
+                *language = in_value["language"].asString();
+            if (*language != "cpp" && *language != "python3")
+            {
+                *err_json = MakeJudgeError(-1, "不支持的语言：" + *language);
+                return -1;
+            }
+            // 支持性由题目模板决定：ACM 恒支持 Python；函数式要求 header.py 与 tail.py 成对存在。
+            if (*language == "python3" && !q->supports_python)
+            {
+                *err_json = MakeResult(-4, "CE", "本题暂不支持 Python 提交", "", "");
+                return -4;
+            }
+            if (code->size() > kMaxCodeBytes)
+            {
+                *err_json = MakeResult(-4, "CE", "提交的代码过长（上限 64KB）", "", "");
+                return -4;
+            }
+            return 0;
+        }
+
+        void Judge(uint64_t user_id, const std::string &number, const std::string in_json, std::string *out_json,
+                   long long existing_id = -1, int judge_attempt = -1)
+        {
+            // worker 已经带上 sid 上下文；同步请求没有上下文，生成 req=... 串起本次判题日志。
+            std::string trace_value = ns_log::CurrentTrace();
+            if (trace_value.empty())
+                trace_value = MakeJudgeRequestTrace();
+            ns_log::ScopedContext trace_scope(trace_value);
+
+            // 0~1. 题目存在 / 请求合法 / 代码不超限（与异步路径共用同一份校验）
+            Question q;
+            std::string code, input, language, err;
+            int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &language, &err);
+            if (rc != 0)
+            {
+                *out_json = err;
+                if (rc == -4) // 代码过长也要留一条记录，用户在提交记录里能看到为什么被拒
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
+                LOG(WARNING) << "判题失败：" << err << "\n";
+                return;
+            }
+
+            // 2. ACM 模式：输入由题目自带的用例提供，输出要跟标准答案比，跟函数式完全分开走
+            if (q.mode == "acm")
+            {
+                JudgeAcm(user_id, number, q, code, out_json, existing_id, judge_attempt, language);
+                return;
+            }
+
+            // 3. 函数式：尾部拼上对应语言的测试（C++ 用 tail.cpp，Python 用 tail.py），交给后端跑一次
+            const std::string &tail = (language == "python3") ? q.tail_py : q.tail;
+            Json::Value compile_value;
+            compile_value["code"] = code + "\n" + tail;
+            compile_value["language"] = language;
+            compile_value["input"] = input;
+            compile_value["cpu_limit"] = q.cpu_limit;
+            compile_value["mem_limit"] = q.mem_limit;
+
+            Json::FastWriter writer;
+            std::string body;
+            const uint64_t submission_id = existing_id >= 0 ? static_cast<uint64_t>(existing_id) : 0;
+            const int attempt = judge_attempt >= 0 ? judge_attempt : 0;
+            if (RequestBackend(writer.write(compile_value), &body, "/compile_and_run", submission_id, attempt))
+            {
+                *out_json = AddVerdict(body);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
+                LOG(INFO) << "请求编译和运行服务成功...\n";
+            }
+            else
+            {
+                *out_json = MakeJudgeError(-2, "判题服务暂时不可用，请稍后重试");
+                LOG(ERROR) << "判题失败：重试 " << kMaxRetry << " 次后仍无可用结果\n";
+            }
+        }
+
+        // ---------------- S11b 异步判题 ----------------
+        // 开关：app/main.cc 里读 OJ_ASYNC_JUDGE 决定要不要打开。
+        // 关掉时完全走原来的同步路径，行为一字不变。
+        bool AsyncJudgeEnabled() const { return async_; }
+        void EnableAsyncJudge() { async_ = true; }
+
+        // 入队：只插一条 state='pending' 就返回，真正的判题交给后台 worker。
+        // 注意这里也要挡题目不存在/缺 code/代码过长——不然用户要等到 worker 才能看到错误。
+        // 返回 0 表示入队/已直接返回；返回 1 表示队列满，路由层应回 429。
+        int JudgeAsync(uint64_t user_id, const std::string &number,
+                       const std::string in_json, std::string *out_json)
+        {
+            std::string trace_value = ns_log::CurrentTrace();
+            if (trace_value.empty())
+                trace_value = MakeJudgeRequestTrace();
+            ns_log::ScopedContext trace_scope(trace_value);
+
+            Question q;
+            std::string code, input, language, err;
+            int rc = ValidateJudgeRequest(number, in_json, &q, &code, &input, &language, &err);
+            if (rc != 0)
+            {
+                *out_json = err;
+                if (rc == -4) // 代码过长不排队，直接记一条 CE 返回
+                    RecordSubmission(user_id, number, code, q, *out_json, -1, -1, language);
+                LOG(WARNING) << "提交入队失败：" << err << "\n";
+                return 0;
+            }
+
+            // 队列保护：每用户最多 5 条未认领，全局最多 200 条（pending+judging）。
+            // 在 Insert 之前挡，避免先写库再拒绝留下垃圾记录。
+            const int user_pending = submission_model_->CountPendingByUser(user_id);
+            if (user_pending >= kUserPendingLimit)
+            {
+                *out_json = MakeJudgeError(-2, "你的待判提交过多（上限 5 条），请等前面的判完再提交");
+                return 1;
+            }
+            const int pending_all = submission_model_->CountByState("pending");
+            const int judging_all = submission_model_->CountByState("judging");
+            if (pending_all >= 0 && judging_all >= 0 &&
+                pending_all + judging_all >= kGlobalQueueLimit)
+            {
+                *out_json = MakeJudgeError(-2, "判题队列已满，请稍后重试");
+                return 1;
+            }
+
+            ns_submission_model::Submission s;
+            s.user_id = user_id;
+            s.question_number = number;
+            s.language = language;
+            s.mode = q.mode;
+            s.verdict = "";       // 还没判，先留空
+            s.status = 0;
+            s.cpu_limit = q.cpu_limit;
+            s.mem_limit = q.mem_limit;
+            s.code = code;
+            s.state = "pending";
+            long long id = submission_model_->Insert(s);
+            if (id <= 0)
+            {
+                *out_json = MakeJudgeError(-2, "提交入队失败，请稍后重试");
+                return 0;
+            }
+            Json::Value v;
+            v["status"] = 0;
+            v["verdict"] = "PENDING";
+            v["state"] = "pending";
+            v["submission_id"] = Json::UInt64(static_cast<Json::UInt64>(id));
+            v["reason"] = "已进入判题队列";
+            v["stdout"] = "";
+            v["stderr"] = "";
+            v["time"] = 0;
+            v["memory"] = 0;
+            Json::StreamWriterBuilder builder;
+            builder["emitUTF8"] = true;
+            builder["indentation"] = "";
+            *out_json = Json::writeString(builder, v);
+            LOG(INFO) << "提交已入队，id=" << id << "\n";
+            return 0;
+        }
+
+        // 后台线程入口（不返回，直到进程退出）
+        void StartWorker()
+        {
+            if (worker_running_)
+                return;
+            worker_running_ = true;
+            // 不再等 worker 连续空闲 4 分钟才扫：启动时无条件把上次遗留的 judging 放回 pending。
+            const int n = submission_model_->ResetStale(120);
+            if (n > 0)
+                LOG(WARNING) << "启动时把 " << n << " 条卡住的 judging 记录放回 pending\n";
+            worker_ = std::thread(&JudgeControl::WorkerLoop, this);
+        }
+
+        // 优雅停机：停止认领，join worker（正在判的那条会判完再退出），
+        // 最后把仍处于 judging 的记录放回 pending。
+        void Stop()
+        {
+            worker_running_ = false;
+            if (worker_.joinable())
+                worker_.join();
+
+            const int n = submission_model_->ResetAllJudging();
+            if (n > 0)
+                LOG(WARNING) << "停机时把 " << n << " 条 judging 记录放回 pending\n";
+        }
+
+    private:
+        // worker 主循环：认领 -> 判 -> 回填。没活干就睡 500ms。
+        // 顺便每 4 分钟左右清一次卡在 judging 太久的记录（worker 崩过/机器重启过）。
+        void WorkerLoop()
+        {
+            auto last_reset = std::chrono::steady_clock::now();
+            while (worker_running_)
+            {
+                // 时间驱动：每 60 秒扫一次，不管队列忙不忙；不再依赖"连续空闲 480 个 tick"。
+                const auto now = std::chrono::steady_clock::now();
+                if (now - last_reset >= std::chrono::seconds(60))
+                {
+                    last_reset = now;
+                    int n = submission_model_->ResetStale(120);
+                    if (n > 0)
+                        LOG(WARNING) << "worker：把 " << n << " 条卡住的 judging 记录放回 pending\n";
+                }
+                ns_submission_model::Submission s;
+                if (!submission_model_->ClaimPending(&s))
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                    continue;
+                }
+                ns_log::ScopedContext trace_scope(
+                    "sid=" + std::to_string(s.id) + ";attempt=" + std::to_string(s.judge_attempt));
+                LOG(INFO) << "worker 认领提交 #" << s.id << "，题目 " << s.question_number << "\n";
+
+                // worker 只存了代码，没存 input：函数式题目的用例在 tail.cpp 里，用不到输入；
+                // ACM 题目的输入来自 cases/*.in，JudgeAcm 自己会读。所以这里传空 input。
+                Json::Value in;
+                in["code"] = s.code;
+                in["language"] = s.language;
+                Json::FastWriter writer;
+                std::string out_json;
+                Judge(s.user_id, s.question_number, writer.write(in), &out_json,
+                      static_cast<long long>(s.id), s.judge_attempt);
+
+                // 兜底：Judge 在"题目被删了""判题机全挂了"这类分支上不落库，
+                // 记录会一直卡在 judging。这里发现还卡着就补一条 SE，别让用户永远等。
+                ns_submission_model::Submission chk;
+                if (submission_model_->GetById(s.id, &chk) && chk.state == "judging")
+                {
+                    std::string reason = "判题服务内部错误：结果未回填";
+                    Json::Value v;
+                    Json::Reader r;
+                    if (r.parse(out_json, v) && v.isMember("reason"))
+                        reason = v["reason"].asString();
+
+                    // 忙/暂时不可用不是最终结论：最多重排 3 次，避免把"换台机器就好"写成 SE。
+                    const bool retryable = reason.find("繁忙") != std::string::npos ||
+                                           reason.find("暂时不可用") != std::string::npos;
+                    if (retryable && s.judge_attempt < 3)
+                    {
+                        std::string why;
+                        if (submission_model_->Requeue(s.id, s.judge_attempt, &why))
+                        {
+                            LOG(WARNING) << "worker：提交 #" << s.id << " 判题机繁忙，放回队列重试"
+                                         << "（attempt=" << s.judge_attempt << "）\n";
+                            std::this_thread::sleep_for(std::chrono::seconds(1));
+                            continue;
+                        }
+                        LOG(WARNING) << "worker：提交 #" << s.id << " 重排失败：" << why << "\n";
+                    }
+                    submission_model_->Finish(s.id, "SE", -2, reason, "", "", 0, 0, false, s.judge_attempt);
+                    LOG(ERROR) << "worker：提交 #" << s.id << " 没能回填，补记为 SE：" << reason << "\n";
+                }
+            }
+        }
+
+        static const int kMaxRetry = 3;
+        // 与 compile_server 的 kMaxCodeBytes 保持一致
+        static const size_t kMaxCodeBytes = 64 * 1024;
+
+        // 向后端要一次判题结果。成功返回 true，body 是后端原始 JSON（还没有 verdict 字段）。
+        // 机器连不上就立刻摘除；返回非 200 只记日志、换一台再试，最多 kMaxRetry 次。
+        bool RequestBackend(const std::string &compile_json, std::string *body,
+                            const std::string &path = "/compile_and_run",
+                            uint64_t submission_id = 0, int judge_attempt = 0)
+        {
+            auto record_failure = [&](const std::string &machine, const std::string &code,
+                                      const std::string &detail) {
+                judge_event_model_->Insert(submission_id, judge_attempt, "backend_fail", machine, code, detail);
+            };
+            for (int retry = 1; retry <= kMaxRetry; retry++)
+            {
+                int id = 0;
+                Machine *m = nullptr;
+                if (!machine_pool_->SmartChoice(&id, &m))
+                {
+                    // 可能是"刚临时抖动、探测线程还没跑到"：立刻手动探一轮再重试。
+                    if (machine_pool_->RecoverOffline() > 0)
+                    {
+                        LOG(INFO) << "提交时发现离线判题机已恢复，重试\n";
+                        continue;
+                    }
+                    LOG(ERROR) << "没有在线的判题机\n";
+                    record_failure("", "no_online", "没有在线的判题机");
+                    return false;
+                }
+                LOG(INFO) << "选择主机成功，主机Id：" << id << "，详情：" << m->ip << ":" << m->port
+                          << "（第 " << retry << " 次尝试）\n";
+
+                httplib::Client cli(m->ip, m->port);
+                cli.set_connection_timeout(2, 0); // 连不上就别傻等
+                cli.set_read_timeout(60, 0);      // 判题含编译和批量用例，给 60s
+
+                m->IncLoad();
+                LOG(INFO) << "判题请求 -> " << m->ip << ":" << m->port << "（当前负载 " << m->Load() << "）\n";
+                // S10d：和判题机约定同一个 token，没配置就不带头（单机开发）
+                httplib::Headers headers;
+                if (!ns_judge_token::Get().empty())
+                    headers.emplace(ns_judge_token::HeaderName(), ns_judge_token::Get());
+                // trace 只用于日志串联；请求头是普通字段，不参与鉴权。
+                if (!ns_log::CurrentTrace().empty())
+                    headers.emplace(ns_log::TraceHeaderName(), ns_log::CurrentTrace());
+                auto res = cli.Post(path.c_str(), headers, compile_json, "application/json;charset=utf-8");
+                if (res)
+                {
+                    if (res->status == 200)
+                    {
+                        // 判题机并发满了会返回 200 + status=-2；这不是这条提交的最终结果。
+                        // 换一台/退避重试，不能把"繁忙"写成 SE 让用户以为代码/判题机坏了。
+                        Json::Value busy;
+                        Json::Reader reader;
+                        if (reader.parse(res->body, busy) && busy["status"].asInt() == -2 &&
+                            busy["reason"].asString().find("繁忙") != std::string::npos)
+                        {
+                            m->DecLoad();
+                            record_failure(m->ip + ":" + std::to_string(m->port), "busy",
+                                           busy["reason"].asString());
+                            LOG(WARNING) << "主机 " << m->ip << ":" << m->port << " 繁忙，换机/退避重试\n";
+                            std::this_thread::sleep_for(std::chrono::milliseconds(100 * retry));
+                            continue;
+                        }
+                        *body = res->body;
+                        m->DecLoad();
+                        return true;
+                    }
+                    if (res->status == 401 || res->status == 403)
+                    {
+                        m->DecLoad();
+                        record_failure(m->ip + ":" + std::to_string(m->port), "auth",
+                                       "判题机鉴权失败（HTTP " + std::to_string(res->status) + "）");
+                        machine_pool_->MarkAuthFailed(id);
+                        continue;
+                    }
+                    LOG(ERROR) << "主机 " << m->ip << ":" << m->port << " 返回 HTTP " << res->status << "\n";
+                    record_failure(m->ip + ":" + std::to_string(m->port), "http",
+                                   "HTTP " + std::to_string(res->status));
+                    m->DecLoad();
+                }
+                else
+                {
+                    LOG(ERROR) << "请求主机：" << m->ip << ":" << m->port
+                               << " 失败，底层错误码(Error Code): " << static_cast<int>(res.error()) << "\n";
+                    record_failure(m->ip + ":" + std::to_string(m->port), "connect",
+                                   "请求判题机失败，错误码 " + std::to_string(static_cast<int>(res.error())));
+                    m->DecLoad();
+                    machine_pool_->OfflineMachine(id); // 连接不上 -> 立即摘除，交给 Recovery 恢复
+                    machine_pool_->ShowMachines();
+                }
+            }
+            return false;
+        }
+
+        // 找出题目目录下所有 N.in，按 N 的数字大小排序（1.in、2.in、10.in 才是对的顺序）
+        static bool LoadCases(const std::string &number, std::vector<std::string> *stems)
+        {
+            std::string dir = questions_path + number + "/cases";
+            DIR *dp = opendir(dir.c_str());
+            if (dp == nullptr)
+            {
+                LOG(ERROR) << "打开用例目录失败：" << dir << "\n";
+                return false;
+            }
+            struct dirent *ent = nullptr;
+            while ((ent = readdir(dp)) != nullptr)
+            {
+                std::string name = ent->d_name;
+                if (name.size() > 3 && name.compare(name.size() - 3, 3, ".in") == 0)
+                    stems->push_back(name.substr(0, name.size() - 3));
+            }
+            closedir(dp);
+            std::sort(stems->begin(), stems->end(), [](const std::string &a, const std::string &b) {
+                return atoi(a.c_str()) < atoi(b.c_str());
+            });
+            return !stems->empty();
+        }
+
+        // ACM 模式：整份代码编译一次，然后把所有用例的输入一起发给后端跑。
+        // 后端返回每组一条结果，这里逐组比答案；任意一组不过立刻返回。
+        void JudgeAcm(uint64_t user_id, const std::string &number, const Question &q,
+                      const std::string &code, std::string *out_json, long long existing_id = -1,
+                      int judge_attempt = -1, const std::string &language = "cpp")
+        {
+            std::vector<std::string> stems;
+            if (!LoadCases(number, &stems))
+            {
+                *out_json = MakeJudgeError(-2, "题目数据缺失：没有找到测试用例");
+                return;
+            }
+            const std::string base = questions_path + number + "/cases/";
+            const std::string total = std::to_string(stems.size());
+
+            // 1. 把所有用例读出来，一次性带上：编译只做一次，省掉 N-1 次 g++
+            Json::Value inputs(Json::arrayValue);
+            std::vector<std::string> expects;
+            for (size_t i = 0; i < stems.size(); i++)
+            {
+                std::string input, expected;
+                if (!FileUtil::ReadFile(base + stems[i] + ".in", &input, true) ||
+                    !FileUtil::ReadFile(base + stems[i] + ".out", &expected, true))
+                {
+                    *out_json = MakeJudgeError(-2, "题目数据缺失：第 " + std::to_string(i + 1) + " 组用例不完整");
+                    return;
+                }
+                inputs.append(input);
+                expects.push_back(expected);
+            }
+
+            Json::Value compile_value;
+            compile_value["code"] = code;
+            compile_value["language"] = language;
+            compile_value["inputs"] = inputs;
+            compile_value["cpu_limit"] = q.cpu_limit;
+            compile_value["mem_limit"] = q.mem_limit;
+
+            Json::FastWriter writer;
+            std::string body;
+            const uint64_t submission_id = existing_id >= 0 ? static_cast<uint64_t>(existing_id) : 0;
+            const int attempt = judge_attempt >= 0 ? judge_attempt : 0;
+            if (!RequestBackend(writer.write(compile_value), &body, "/compile_and_run_batch",
+                                submission_id, attempt))
+            {
+                *out_json = MakeJudgeError(-2, "判题服务暂时不可用，请稍后重试");
+                return;
+            }
+
+            Json::Value value;
+            Json::Reader reader;
+            if (!reader.parse(body, value))
+            {
+                *out_json = MakeJudgeError(-2, "判题机返回了无法解析的结果");
+                return;
+            }
+
+            // 2. 顶层的 status 是"编译"的结果：编译挂了，N 组用例都是同一份错误
+            const int build_status = value.get("status", -2).asInt();
+            const int compile_time_ms = value.get("compile_time_ms", 0).asInt();
+            if (build_status == -3)
+            {
+                *out_json = MakeResult(-3, "CE", value.get("reason", "编译错误").asString(), "", "",
+                                       0, 0, compile_time_ms);
+                RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
+                return;
+            }
+            if (build_status != 0)
+            {
+                *out_json = MakeJudgeError(build_status < 0 ? build_status : -2,
+                                           value.get("reason", "判题失败").asString());
+                return;
+            }
+
+            const Json::Value &results = value["results"];
+            if (!results.isArray() || results.size() != stems.size())
+            {
+                *out_json = MakeJudgeError(-2, "判题机返回的结果条数与用例数不一致");
+                return;
+            }
+
+            // 3. 逐组看结果、比答案。
+            // 耗时/内存取"所有用例里最大的那个"：既是这题的真实开销，也是离超限最近的一组
+            int max_time = 0;
+            int max_mem = 0;
+            int max_wall = 0;
+            for (Json::ArrayIndex i = 0; i < results.size(); i++)
+            {
+                const Json::Value &r = results[i];
+                const int status = r.get("status", -2).asInt();
+                const std::string got = r.get("stdout", "").asString();
+                const std::string err = r.get("stderr", "").asString();
+                const int case_time = r.get("time", 0).asInt();
+                const int case_mem = r.get("memory", 0).asInt();
+                const int case_wall = r.get("wall_time_ms", 0).asInt();
+                if (case_time > max_time)
+                    max_time = case_time;
+                if (case_mem > max_mem)
+                    max_mem = case_mem;
+                if (case_wall > max_wall)
+                    max_wall = case_wall;
+
+                if (status < 0)
+                {
+                    *out_json = MakeJudgeError(status, r.get("reason", "判题失败").asString());
+                    return;
+                }
+                // 1~127 是程序自己 return 的退出码。ACM 模式没有"退出码 1 = WA"的约定，一律算 RE
+                if (status >= 1 && status < 128)
+                {
+                    *out_json = MakeResult(status, "RE",
+                                           "第 " + std::to_string(i + 1) + " 组：程序异常退出（退出码 " +
+                                               std::to_string(status) + "）",
+                                           got, err, case_time, case_mem, compile_time_ms, case_wall);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
+                    return;
+                }
+                // 被信号杀死：128+n，TLE / MLE / RE 由 ToVerdict 判断
+                if (status >= 128)
+                {
+                    *out_json = MakeResult(status, ToVerdict(status),
+                                           "第 " + std::to_string(i + 1) + " 组：" +
+                                               r.get("reason", "程序异常退出").asString(),
+                                           got, err, case_time, case_mem, compile_time_ms, case_wall);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
+                    return;
+                }
+
+                // status == 0：正常跑完，比答案
+                if (NormalizeOutput(got) != NormalizeOutput(expects[i]))
+                {
+                    const std::string diff = "第 " + std::to_string(i + 1) + " 组（共 " + total + " 组）\n" +
+                                             "--- 你的输出 ---\n" + NormalizeOutput(got) + "\n" +
+                                             "--- 期望输出 ---\n" + NormalizeOutput(expects[i]) + "\n";
+                    *out_json = MakeResult(1, "WA",
+                                           "答案错误：第 " + std::to_string(i + 1) + " 组测试用例未通过",
+                                           diff, err, case_time, case_mem, compile_time_ms, case_wall);
+                    RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
+                    return;
+                }
+            }
+
+            *out_json = MakeResult(0, "AC", "答案正确：" + total + " 组测试用例全部通过", "", "",
+                                   max_time, max_mem, compile_time_ms, max_wall);
+            RecordSubmission(user_id, number, code, q, *out_json, existing_id, judge_attempt, language);
+        }
+
+        // 把一次判题结果写进 submission 表。失败只记日志，不影响本次返回给用户的结果。
+        void RecordSubmission(uint64_t user_id, const std::string &number,
+                              const std::string &code, const Question &q,
+                              const std::string &result_json, long long existing_id = -1,
+                              int judge_attempt = -1, const std::string &language = "cpp")
+        {
+            Json::Value value;
+            Json::Reader reader;
+            if (!reader.parse(result_json, value))
+            {
+                LOG(ERROR) << "提交记录落库失败：判题结果无法解析\n";
+                return;
+            }
+            ns_submission_model::Submission s;
+            s.user_id = user_id;
+            s.question_number = number;
+            s.language = language;
+            s.mode = q.mode;
+            s.verdict = value.get("verdict", "SE").asString();
+            s.status = value.get("status", -2).asInt();
+            s.cpu_limit = q.cpu_limit;
+            s.mem_limit = q.mem_limit;
+            s.code = code;
+            s.stdout_text = value.get("stdout", "").asString();
+            s.stderr_text = value.get("stderr", "").asString();
+            s.time_ms = value.get("time", 0).asInt();
+            s.memory_kb = value.get("memory", 0).asInt();
+            s.compile_time_ms = value.get("compile_time_ms", 0).asInt();
+            s.run_wall_ms = value.get("wall_time_ms", 0).asInt();
+            s.reason = value.get("reason", "").asString();
+            // 两种截断都算：判题机回传时截到 1MB（它自己打的 truncated），落库时我们再截到 16KB
+            s.truncated = value.get("truncated", false).asBool() ||
+                          s.stdout_text.size() > ns_submission_model::kMaxTextBytes ||
+                          s.stderr_text.size() > ns_submission_model::kMaxTextBytes;
+            if (existing_id >= 0) // S11b：认领来的记录，回填而不是新插
+            {
+                if (submission_model_->Finish(static_cast<uint64_t>(existing_id), s.verdict, s.status, s.reason,
+                                             s.stdout_text, s.stderr_text, s.time_ms, s.memory_kb, s.truncated,
+                                             judge_attempt, s.compile_time_ms, s.run_wall_ms, s.mode))
+                    LOG(INFO) << "提交记录已回填，id=" << existing_id << "，verdict=" << s.verdict << "\n";
+                return;
+            }
+            long long id = submission_model_->Insert(s);
+            if (id > 0)
+                LOG(INFO) << "提交记录已落库，id=" << id << "，verdict=" << s.verdict << "\n";
+        }
+
+        static const int kUserPendingLimit = 5;
+        static const int kGlobalQueueLimit = 200;
+        ns_model::Model *model_;
+        ns_judge_pool::JudgeMachinePool *machine_pool_;
+        ns_submission_model::SubmissionModel *submission_model_;
+        ns_judge_event_model::JudgeEventModel *judge_event_model_;
+        bool async_ = false;
+        std::atomic<bool> worker_running_{false};
+        std::thread worker_;
+    };
+}
