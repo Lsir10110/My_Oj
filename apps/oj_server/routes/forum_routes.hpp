@@ -9,6 +9,7 @@
 #include "admin_control.hpp"
 #include "forum_control.hpp"
 #include "route_common.hpp"
+#include "../view/common_view.hpp"
 
 namespace ns_routes
 {
@@ -24,7 +25,7 @@ void RegisterForumRoutes(httplib::Server &svr, ns_forum_control::ForumControl &f
                 forum_ctrl.Index(&html, &code);
                 res.status = code;
                 if (html.empty())
-                    html = "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+                    html = ns_view::ErrorPageHtml(500, "论坛暂时不可用", "请稍后重试。", "/forum", "返回论坛");
                 res.set_content(html, "text/html;charset=utf-8"); });
 
     svr.Get(R"(/forum/b/([A-Za-z0-9-]+))", [&forum_ctrl](const Request &req, Response &res)
@@ -32,13 +33,14 @@ void RegisterForumRoutes(httplib::Server &svr, ns_forum_control::ForumControl &f
                 std::string html;
                 int code = 500;
                 const std::string sort = req.has_param("sort") ? req.get_param_value("sort") : "";
-                const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+                const int page = ns_routes::PageParam(req);
                 forum_ctrl.BoardPage(req.matches[1], page, sort,
                                      req.get_header_value("Cookie"), &html, &code);
                 res.status = code;
                 if (html.empty())
-                    html = (code == 404) ? "<h2>404</h2><p>版块不存在。</p>"
-                                         : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+                    html = (code == 404)
+                               ? ns_view::ErrorPageHtml(404, "版块不存在", "没有找到这个版块。", "/forum", "返回论坛")
+                               : ns_view::ErrorPageHtml(500, "论坛暂时不可用", "请稍后重试。", "/forum", "返回论坛");
                 res.set_content(html, "text/html;charset=utf-8"); });
 
     svr.Get(R"(/forum/q/(\d+))", [&forum_ctrl](const Request &req, Response &res)
@@ -47,27 +49,29 @@ void RegisterForumRoutes(httplib::Server &svr, ns_forum_control::ForumControl &f
                 int code = 500;
                 const std::string sort = req.has_param("sort") ? req.get_param_value("sort") : "";
                 const std::string kind = req.has_param("kind") ? req.get_param_value("kind") : "";
-                const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+                const int page = ns_routes::PageParam(req);
                 forum_ctrl.ProblemPage(req.matches[1], page, sort, kind,
                                        req.get_header_value("Cookie"), &html, &code);
                 res.status = code;
                 if (html.empty())
-                    html = (code == 404) ? "<h2>404</h2><p>这道题不存在或已下线。</p>"
-                                         : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+                    html = (code == 404)
+                               ? ns_view::ErrorPageHtml(404, "题目不存在", "这道题不存在或已下线。", "/forum", "返回论坛")
+                               : ns_view::ErrorPageHtml(500, "论坛暂时不可用", "请稍后重试。", "/forum", "返回论坛");
                 res.set_content(html, "text/html;charset=utf-8"); });
 
     svr.Get(R"(/forum/p/(\d+))", [&forum_ctrl](const Request &req, Response &res)
             {
                 std::string html;
                 int code = 500;
-                const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+                const int page = ns_routes::PageParam(req);
                 forum_ctrl.PostPage((uint64_t)strtoull(req.matches[1].str().c_str(), nullptr, 10),
                                     page, req.get_header_value("Cookie"), &html, &code,
                                     req.has_param("reported"));
                 res.status = code;
                 if (html.empty())
-                    html = (code == 404) ? "<h2>404</h2><p>主题不存在或已隐藏。</p>"
-                                         : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+                    html = (code == 404)
+                               ? ns_view::ErrorPageHtml(404, "主题不存在", "这篇主题不存在，或者已被隐藏。", "/forum", "返回论坛")
+                               : ns_view::ErrorPageHtml(500, "论坛暂时不可用", "请稍后重试。", "/forum", "返回论坛");
                 res.set_content(html, "text/html;charset=utf-8"); });
 
     // ---------------- 论坛写作（F2） ----------------
@@ -84,7 +88,7 @@ void RegisterForumRoutes(httplib::Server &svr, ns_forum_control::ForumControl &f
         if (!html.empty())
             res.set_content(html, "text/html;charset=utf-8");
         else
-            res.set_content("<h2>论坛暂时不可用</h2><p>请稍后重试。</p>",
+            res.set_content(ns_view::ErrorPageHtml(500, "论坛暂时不可用", "请稍后重试。", "/forum", "返回论坛"),
                             "text/html;charset=utf-8");
     };
 
@@ -199,7 +203,7 @@ void RegisterForumRoutes(httplib::Server &svr, ns_forum_control::ForumControl &f
         std::string html;
         int code = 500;
         const std::string tab = req.has_param("tab") ? req.get_param_value("tab") : "posts";
-        int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+        int page = ns_routes::PageParam(req);
         forum_ctrl.MinePage(tab, page, req.get_header_value("Cookie"), &html, &code);
         if (code == 401)
         {
@@ -250,12 +254,13 @@ void RegisterForumRoutes(httplib::Server &svr, ns_forum_control::ForumControl &f
         std::string html;
         int code = 500;
         const std::string q = req.has_param("q") ? req.get_param_value("q") : "";
-        const int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+        const int page = ns_routes::PageParam(req);
         forum_ctrl.SearchPage(q, page, &html, &code);
         res.status = code;
         if (html.empty())
-            html = (code == 400) ? "<h2>400</h2><p>关键词太长，请缩短后再试。</p>"
-                                 : "<h2>论坛暂时不可用</h2><p>请稍后重试。</p>";
+            html = (code == 400)
+                       ? ns_view::ErrorPageHtml(400, "搜索条件无效", "关键词太长，请缩短后再试。", "/forum", "返回论坛")
+                       : ns_view::ErrorPageHtml(500, "论坛暂时不可用", "请稍后重试。", "/forum", "返回论坛");
         res.set_content(html, "text/html;charset=utf-8"); });
 
     // 举报（帖子/回复）

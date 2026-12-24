@@ -121,6 +121,18 @@ namespace ns_view
     };
 
 
+    // 管理后台首页的关键指标概览。任何一项查询失败时保持 -1，页面显示 "—"。
+    struct AdminHomeStats
+    {
+        int problems = -1;
+        int users = -1;
+        int pending = -1;
+        int online_machines = -1;
+        int total_machines = -1;
+        int pending_reports = -1;
+        int submissions = -1;
+    };
+
     struct MailStatus
     {
         std::string backend;
@@ -158,11 +170,48 @@ namespace ns_view
     }
 
     // M3-2a：提交语言展示名。兼容空值（旧记录默认 cpp）。
+    // 内存统一换算：整 MB 用 MB，否则保留 KB，避免出现 30000KB 这类原始值。
+    static std::string MemoryText(long long kb)
+    {
+        if (kb <= 0)
+            return "0 KB";
+        if (kb % 1024 == 0)
+            return std::to_string(kb / 1024) + " MB";
+        return std::to_string(kb) + " KB";
+    }
+
+    // 给代码块逐行套 <span class="code-line">，配合 CSS counter 显示行号。
+    // 入参必须已经 HTML 转义；空代码也保留一行，避免代码块塌陷。
+    static std::string CodeLinesHtml(const std::string &escaped)
+    {
+        std::string src = escaped;
+        if (!src.empty() && src.back() == '\n')
+            src.pop_back();
+        if (!src.empty() && src.back() == '\r')
+            src.pop_back();
+        if (src.empty())
+            return "<span class=\"code-line\"> </span>";
+        std::string out;
+        std::size_t start = 0;
+        while (true)
+        {
+            std::size_t nl = src.find('\n', start);
+            std::string line = (nl == std::string::npos) ? src.substr(start) : src.substr(start, nl - start);
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            out += "<span class=\"code-line\">" + line + "</span>";
+            if (nl == std::string::npos)
+                break;
+            start = nl + 1;
+        }
+        return out;
+    }
+
     static std::string LanguageName(const std::string &language)
     {
-        if (language == "python3")
+        if (language == "python3" || language == "python")
             return "Python 3";
-        if (language == "cpp" || language.empty())
+        if (language == "cpp" || language == "cpp11" || language == "c++11" || language.empty())
             return "C++11";
         return language;
     }
@@ -217,13 +266,32 @@ namespace ns_view
 
             if (page > 1)
             {
-                out += "<a class=\"pg-edge\" href=\"" + base + "p=1\">首页</a>";
-                out += "<a class=\"pg-step\" href=\"" + base + "p=" + std::to_string(page - 1) + "\">上一页</a>";
+                out += "<a class=\"pg-edge\" href=\"" + base + "page=1\">首页</a>";
+                out += "<a class=\"pg-step\" href=\"" + base + "page=" + std::to_string(page - 1) + "\">上一页</a>";
             }
             else
             {
                 out += "<span class=\"pg-edge disabled\" aria-disabled=\"true\">首页</span>";
                 out += "<span class=\"pg-step disabled\" aria-disabled=\"true\">上一页</span>";
+            }
+
+            // 页码按钮：首尾固定，当前页前后各两页，间隔用省略号表示。
+            const int window = 2;
+            int first = page - window;
+            int last = page + window;
+            int prev = 0;
+            for (int i = 1; i <= max_page; i++)
+            {
+                if (i > 1 && i < max_page && (i < first || i > last))
+                    continue;
+                if (prev < i - 1)
+                    out += "<span class=\"pg-ellipsis\" aria-hidden=\"true\">…</span>";
+                if (i == page)
+                    out += "<span class=\"pg-num current\" aria-current=\"page\">" + std::to_string(i) + "</span>";
+                else
+                    out += "<a class=\"pg-num\" href=\"" + base + "page=" + std::to_string(i) + "\">" +
+                           std::to_string(i) + "</a>";
+                prev = i;
             }
 
             out += "<form class=\"pg-jump\" data-base=\"" + base + "\" data-max=\"" +
@@ -238,8 +306,8 @@ namespace ns_view
 
             if (page < max_page)
             {
-                out += "<a class=\"pg-step\" href=\"" + base + "p=" + std::to_string(page + 1) + "\">下一页</a>";
-                out += "<a class=\"pg-edge\" href=\"" + base + "p=" + std::to_string(max_page) + "\">尾页</a>";
+                out += "<a class=\"pg-step\" href=\"" + base + "page=" + std::to_string(page + 1) + "\">下一页</a>";
+                out += "<a class=\"pg-edge\" href=\"" + base + "page=" + std::to_string(max_page) + "\">尾页</a>";
             }
             else
             {
@@ -372,6 +440,8 @@ namespace ns_view
             }
             if (rows.empty())
                 root.AddSectionDictionary("no_result");
+            else
+                root.AddSectionDictionary("has_result");
             // 获取渲染的html
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             // 模板里有语法错误时 GetTemplate 返回 nullptr，直接 Expand 会让整个进程段错误。
@@ -421,13 +491,21 @@ namespace ns_view
                     sub->AddSectionDictionary("no_username_link");
                 }
                 sub->SetValue("number", r.question_number);
+                if (!r.title.empty())
+                {
+                    sub->AddSectionDictionary("has_title")->SetValue("title", HtmlEscape(r.title));
+                }
+                else
+                {
+                    sub->AddSectionDictionary("no_title");
+                }
                 // S11c：异步判题刚入队时库里没有 verdict，列表里显示"判题中"而不是空白
                 sub->SetValue("verdict", r.verdict.empty() ? std::string("判题中") : r.verdict);
                 // 供 CSS 上色：v-AC / v-CE / v-TLE / v-MLE / v-RE / v-SE / v-PENDING
                 sub->SetValue("verdict_class", r.verdict.empty() ? std::string("v-PENDING") : ("v-" + r.verdict));
                 sub->SetValue("verdict_raw", r.verdict.empty() ? std::string("PENDING") : r.verdict);
                 sub->SetValue("language", LanguageName(r.language));
-                sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + std::to_string(r.mem_limit) + "KB");
+                sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + MemoryText(r.mem_limit));
                 sub->SetValue("time", r.create_time);
             }
             if (rows.empty())
@@ -435,7 +513,11 @@ namespace ns_view
                 ctemplate::TemplateDictionary *sub = root.AddSectionDictionary("empty_list");
                 sub->SetValue("empty_hint", (verdict_filter.empty() && keyword.empty())
                                                 ? std::string("还没有任何提交记录，去题库里交一题试试？")
-                                                : std::string("没有符合条件的提交记录，换个关键词或结论试试。"));
+                                                : std::string("没有符合条件的提交记录，换个关键词或结果试试。"));
+            }
+            else
+            {
+                root.AddSectionDictionary("has_result");
             }
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             // 模板语法错/文件缺失时 GetTemplate 返回 nullptr，直接 Expand 会让整个进程段错误
@@ -878,7 +960,7 @@ namespace ns_view
                 d->SetValue("number", r.p.number);
                 d->SetValue("title", HtmlEscape(r.p.title));
                 d->SetValue("star", HtmlEscape(r.p.star));
-                d->SetValue("limits", std::to_string(r.p.cpu_limit) + "s / " + std::to_string(r.p.mem_limit) + "KB");
+                d->SetValue("limits", std::to_string(r.p.cpu_limit) + "s / " + MemoryText(r.p.mem_limit));
                 d->SetValue("mode", r.p.mode);
                 d->SetValue("mode_class", r.p.mode == "acm" ? "badge-acm" : "badge-func");
                 if (r.p.mode == "acm")
@@ -922,15 +1004,22 @@ namespace ns_view
             if (offline_count > 0)
                 root.AddSectionDictionary("has_offline");
             root.SetValue("issue_count", std::to_string(issue_count));
-            if (issue_count == 0)
+            // 孤儿目录和 questions.list 残留同样属于一致性异常，不能同时显示"检查通过"。
+            const bool all_clean = (issue_count == 0 && orphan_dirs.empty() && legacy_only.empty());
+            if (all_clean)
                 root.AddSectionDictionary("all_ok");
-            else
+            if (issue_count > 0)
                 root.AddSectionDictionary("has_issue");
             if (rows.empty())
                 root.AddSectionDictionary("no_problems");
 
             if (!orphan_dirs.empty())
+            {
                 root.AddSectionDictionary("has_orphans");
+                root.SetValue("orphan_count", std::to_string(orphan_dirs.size()));
+            }
+            if (!legacy_only.empty())
+                root.AddSectionDictionary("has_legacy");
             for (const auto &n : orphan_dirs)
             {
                 ctemplate::TemplateDictionary *d = root.AddSectionDictionary("orphans");
@@ -1040,7 +1129,7 @@ namespace ns_view
                 sub->SetValue("load", std::to_string(m.load));
                 sub->SetValue("fail_streak", std::to_string(m.fail_streak));
                 sub->SetValue("state_text", m.online ? "在线" : "离线");
-                sub->SetValue("state_class", m.online ? "good" : "bad");
+                sub->SetValue("state_class", m.online ? "st-on" : "st-off");
                 const bool stats_ok = m.online && m.has_stats;
                 sub->SetValue("disk_free_text", stats_ok ? std::to_string(m.disk_free_mb) + " MB" : "—");
                 sub->SetValue("temp_text", stats_ok ? std::to_string(m.temp_bytes) + " B" : "—");
@@ -1086,7 +1175,7 @@ namespace ns_view
 
                 std::ostringstream svg;
                 svg << "<svg class=\"trend\" viewBox=\"0 0 320 92\" role=\"img\" aria-label=\"趋势图\">";
-                svg << "<line x1=\"8\" y1=\"68\" x2=\"312\" y2=\"68\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>";
+                svg << "<line class=\"trend-base\" x1=\"8\" y1=\"68\" x2=\"312\" y2=\"68\" stroke-width=\"1\"/>";
                 const int n = static_cast<int>(rows.size());
                 std::string points;
                 for (int i = 0; i < n; i++)
@@ -1101,11 +1190,11 @@ namespace ns_view
                 }
                 svg << "<polyline fill=\"none\" stroke=\"" << color
                     << "\" stroke-width=\"2\" stroke-linejoin=\"round\" points=\"" << points << "\"/>";
-                svg << "<text x=\"8\" y=\"9\" fill=\"#64748b\" font-size=\"10\">" << last
+                svg << "<text class=\"trend-value\" x=\"8\" y=\"10\">" << last
                     << "</text>";
-                svg << "<text x=\"8\" y=\"88\" fill=\"#94a3b8\" font-size=\"9\">"
+                svg << "<text class=\"trend-axis\" x=\"8\" y=\"89\">"
                     << HtmlEscape(rows.front().time) << "</text>";
-                svg << "<text x=\"312\" y=\"88\" text-anchor=\"end\" fill=\"#94a3b8\" font-size=\"9\">"
+                svg << "<text class=\"trend-axis\" x=\"312\" y=\"89\" text-anchor=\"end\">"
                     << HtmlEscape(rows.back().time) << "</text>";
                 svg << "</svg>";
                 return svg.str();
@@ -1181,7 +1270,8 @@ namespace ns_view
             return true;
         }
 
-        bool AdminExpandHtml(const std::string &title, const std::string &hint, std::string *html)
+        bool AdminExpandHtml(const std::string &title, const std::string &hint,
+                             const AdminHomeStats &stats, std::string *html)
         {
             std::string src_html = template_path + "admin.html";
             ctemplate::TemplateDictionary root("admin");
@@ -1189,6 +1279,15 @@ namespace ns_view
             root.SetValue("FOOT", ns_view::ArenaFootHtml());
             root.SetValue("title", HtmlEscape(title));
             root.SetValue("hint", HtmlEscape(hint));
+            auto num = [](int v) { return v < 0 ? std::string("—") : std::to_string(v); };
+            root.SetValue("stat_problems", num(stats.problems));
+            root.SetValue("stat_users", num(stats.users));
+            root.SetValue("stat_pending", num(stats.pending));
+            root.SetValue("stat_reports", num(stats.pending_reports));
+            root.SetValue("stat_submissions", num(stats.submissions));
+            root.SetValue("stat_machines", stats.total_machines < 0
+                                               ? std::string("—")
+                                               : (num(stats.online_machines) + " / " + std::to_string(stats.total_machines)));
             ctemplate::Template *tpl = ctemplate::Template::GetTemplate(src_html, ctemplate::DO_NOT_STRIP);
             if (tpl == nullptr)
             {
@@ -1218,7 +1317,7 @@ namespace ns_view
                 root.AddSectionDictionary("judging_banner");
             root.SetValue("status", std::to_string(s.status));
             root.SetValue("language", LanguageName(s.language));
-            root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + std::to_string(s.mem_limit) + "KB");
+            root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + MemoryText(s.mem_limit));
             // S9：编译错误/判题机不可用这类没有真正运行过的记录显示成 "—"。
             // 判据用内存而不是耗时：跑过的进程 maxrss 一定大于 0，而很快的程序 CPU 时间可能四舍五入成 0ms。
             root.SetValue("runtime", (s.time_ms > 0 || s.memory_kb > 0)
@@ -1226,6 +1325,7 @@ namespace ns_view
                                         : std::string("—"));
             root.SetValue("time", s.create_time);
             root.SetValue("code", HtmlEscape(Printable(s.code)));
+            root.SetValue("code_lines", CodeLinesHtml(HtmlEscape(Printable(s.code))));
             root.SetValue("stdout", HtmlEscape(Printable(s.stdout_text)));
             root.SetValue("stderr", HtmlEscape(Printable(s.stderr_text)));
             // 第 46 轮：结论说明与"输出被截断"都要能在详情页看到，
@@ -1278,7 +1378,7 @@ namespace ns_view
             if (q.supports_python)
                 root.AddSectionDictionary("supports_python");
             root.SetValue("cpu_limit", std::to_string(q.cpu_limit));
-            root.SetValue("mem_limit", std::to_string(q.mem_limit));
+            root.SetValue("mem_limit", MemoryText(q.mem_limit));
             root.SetValue("mode_text", q.mode == "acm" ? "ACM 模式" : "函数式");
             // N5：标签（库内是逗号分隔的规范形式），页面上渲染成一排胶囊；
             // 顺便给出标签筛选链接，点一下回题库只看这个标签的题。

@@ -6,6 +6,7 @@
     <title>提交记录 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
 <body>
@@ -16,7 +17,7 @@
     <div class="page-head">
         <div>
             <h1 class="page-title">提交记录</h1>
-            <p class="page-sub">点击提交编号查看代码与运行输出；支持按结论和关键词筛选。</p>
+            <p class="page-sub">点击提交编号查看代码与运行输出；支持按结果和关键词筛选。</p>
         </div>
         <span class="spacer"></span>
         <span class="micro">共 {{total}} 条</span>
@@ -50,13 +51,13 @@
         </form>
 
         <div class="resultbar">
-            <span>第 <b>{{page}}</b> / {{max_page}} 页</span>
+            <span>点击提交编号查看代码与运行输出</span>
             <span class="spacer"></span>
             <span>每页 20 条</span>
         </div>
 
         <div class="table-scroll" role="region" aria-label="提交记录" tabindex="0">
-            <table class="tbl tbl--fixed" style="min-width:820px">
+            <table class="tbl tbl--fixed tbl--cards">
                 <colgroup>
                     <col style="width:100px"><col style="width:150px"><col style="width:110px">
                     <col style="width:110px"><col style="width:170px"><col style="width:180px">
@@ -74,15 +75,18 @@
                 <tbody id="rows">
                     {{#submission_list}}
                     <tr>
-                        <td class="c-id"><a class="idlink" href="/submission/{{id}}">#{{id}}</a></td>
-                        <td>
+                        <td class="c-id" data-label="提交编号"><a class="idlink" href="/submission/{{id}}">#{{id}}</a></td>
+                        <td data-label="用户">
                             {{#username_link}}<a href="{{username_url}}">{{username}}</a>{{/username_link}}
                             {{#no_username_link}}{{username}}{{/no_username_link}}
                         </td>
-                        <td><a href="/question/{{number}}">#{{number}}</a></td>
-                        <td><span class="pill {{verdict_class}}">{{verdict}}</span></td>
-                        <td class="c-tight">{{language}} · {{limits}}</td>
-                        <td class="c-tight">{{time}}</td>
+                        <td data-label="题目">
+                            {{#has_title}}<a href="/question/{{number}}">{{title}}</a>{{/has_title}}
+                            {{#no_title}}<a class="mono" href="/question/{{number}}">#{{number}}</a>{{/no_title}}
+                        </td>
+                        <td data-label="结果"><span class="pill {{verdict_class}}">{{verdict}}</span></td>
+                        <td class="c-tight" data-label="语言 / 限制">{{language}} · {{limits}}</td>
+                        <td class="c-tight" data-label="提交时间">{{time}}</td>
                     </tr>
                     {{/submission_list}}
                 </tbody>
@@ -97,11 +101,13 @@
         </div>
         {{/empty_list}}
 
+        {{#has_result}}
         <div class="panel-ft" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-            <span role="status" aria-live="polite">第 {{page}} / {{max_page}} 页 · 共 {{total}} 条</span>
+            <span id="result" role="status" aria-live="polite">第 {{page}} / {{max_page}} 页 · 共 {{total}} 条</span>
             <span class="spacer" style="margin-left:auto"></span>
             {{pager_html}}
         </div>
+        {{/has_result}}
     </section>
 </main>
 

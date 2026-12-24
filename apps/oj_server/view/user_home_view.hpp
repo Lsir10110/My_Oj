@@ -83,28 +83,36 @@ namespace ns_view
                    "\" height=\"" + std::to_string(kHeight) + "\" viewBox=\"0 0 " +
                    std::to_string(kWidth) + " " + std::to_string(kHeight) + "\">";
 
-            // 月份标签：某月第一天所在列；与上一个标签至少隔 3 列，避免重叠
+            // 月份标签：某月第一天所在列；跨年时带上年份，避免首尾两个"12月"无法区分。
+            // 长标签（带年份）与上一个标签至少隔 6 列，普通月份隔 3 列。
             std::string prev_month;
+            std::string prev_label_year;
             int last_label_col = -100;
             for (int i = 0; i < 365; ++i)
             {
                 const std::string month = dates[i].substr(5, 2);
+                const std::string year = dates[i].substr(0, 4);
                 if (i == 0 || month != prev_month)
                 {
                     const int col = (lead + i) / 7;
-                    if (i == 0 || col - last_label_col >= 3)
+                    const bool need_year = (i == 0 || year != prev_label_year);
+                    const int min_gap = need_year ? 6 : 3;
+                    if (i == 0 || col - last_label_col >= min_gap)
                     {
+                        const std::string label = (need_year ? (year + "年") : std::string()) +
+                                                  std::to_string(std::atoi(month.c_str())) + "月";
                         svg += "<text class=\"hm-label\" x=\"" + std::to_string(kLeft + col * (kCell + kGap)) +
-                               "\" y=\"10\">" + std::to_string(std::atoi(month.c_str())) + "月</text>";
+                               "\" y=\"10\">" + label + "</text>";
                         last_label_col = col;
+                        prev_label_year = year;
                     }
                     prev_month = month;
                 }
             }
 
-            // 星期标签（周一/三/五；行 0 是周日）
-            static const char *kWeekText[7] = {"", "一", "", "三", "", "五", ""};
-            for (int row = 1; row < 6; ++row)
+            // 星期标签（日/一/三/五；行 0 是周日）
+            static const char *kWeekText[7] = {"日", "一", "", "三", "", "五", ""};
+            for (int row = 0; row < 6; ++row)
             {
                 if (kWeekText[row][0] == '\0')
                     continue;
@@ -206,7 +214,7 @@ namespace ns_view
                     sub->SetValue("verdict_class", judged ? ("v-" + r.verdict) : std::string("v-PENDING"));
                     sub->SetValue("runtime", (r.time_ms > 0 || r.memory_kb > 0)
                                                  ? std::to_string(r.time_ms) + " ms / " +
-                                                       std::to_string(r.memory_kb) + " KB"
+                                                       MemoryText(r.memory_kb)
                                                  : std::string("—"));
                     sub->SetValue("time", HtmlEscape(r.create_time));
                     if (!r.title.empty())

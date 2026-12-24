@@ -38,6 +38,19 @@ EOF
 die() { echo "[FAIL] $1" >&2; exit 1; }
 info() { echo "[e2e] $1"; }
 
+# 无 root 环境：如果在主目录或仓库内预装了 Chromium 运行库与中文字体，
+# 自动接入动态库搜索路径和 fontconfig，避免每个测试命令都手工 export。
+for _pw_deps in "$HOME/.local/share/oj-playwright" "$ROOT/.playwright-libs"; do
+    _pw_libs="$_pw_deps/usr/lib/x86_64-linux-gnu"
+    [ -d "$_pw_libs" ] || _pw_libs="$_pw_deps/root/usr/lib/x86_64-linux-gnu"
+    if [ -d "$_pw_libs" ]; then
+        export LD_LIBRARY_PATH="$_pw_libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        [ -f "$_pw_deps/fonts.conf" ] && export FONTCONFIG_FILE="$_pw_deps/fonts.conf"
+        break
+    fi
+done
+unset _pw_deps _pw_libs
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --logdir)

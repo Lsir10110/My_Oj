@@ -10,6 +10,7 @@
 #include "db_conf.hpp"
 #include "../../../libs/common/DbWatchdog.hpp"
 #include "routes/route_common.hpp"
+#include "view/common_view.hpp"
 #include "routes/public_routes.hpp"
 #include "routes/user_routes.hpp"
 #include "routes/forum_routes.hpp"
@@ -330,8 +331,22 @@ int main()
     // 业务层原有的 64KB 校验继续保留作为第二道闸。
     svr.set_payload_max_length(1024 * 1024);
 
-    // 静态资源（assets/static 下放 index.html / login.html / register.html）
+    // 静态资源（assets/static 下放 index.html / login.html / register.html）。
+    // 静态文件的优先级高于普通路由，所以图标预览页要在 file_request_handler 里拦截。
     svr.set_base_dir("./assets/static");
+    svr.set_file_request_handler([](const httplib::Request &req, httplib::Response &res)
+            {
+        static const bool icon_preview = []()
+        {
+            const char *v = getenv("OJ_ENABLE_ICON_PREVIEW");
+            return v != nullptr && strcmp(v, "1") == 0;
+        }();
+        if (req.path == "/icons/index.html" && !icon_preview)
+        {
+            res.status = 404;
+            res.body = ns_view::ErrorPageHtml(404, "页面不存在", "这个页面不对外公开。");
+            res.set_header("Content-Type", "text/html;charset=utf-8");
+        } });
     ns_routes::RegisterPublicRoutes(svr, ctrl, admin_ctrl, user_home_ctrl, user_ctrl, ps_ctrl);
     ns_routes::RegisterUserRoutes(svr);
     ns_routes::RegisterForumRoutes(svr, forum_ctrl);

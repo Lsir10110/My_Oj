@@ -7,6 +7,7 @@
     <title>用例管理 #{{number}} · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .case { border-bottom: 1px solid var(--oj-line); }
         .case:last-of-type { border-bottom: 0; }
@@ -64,7 +65,7 @@
                 if (!btn) return;
                 var msg = document.getElementById('rejudge-msg');
                 btn.addEventListener('click', function () {
-                    if (!confirm('把本题所有已判完的提交重新排队判一次？单次最多 500 条，原结论会写入操作日志。')) return;
+                    if (!confirm('把本题所有已判完的提交重新排队判一次？单次最多 500 条，原结果会写入操作日志。')) return;
                     btn.disabled = true;
                     msg.textContent = '提交中…';
                     fetch('/admin/rejudge/problem/{{number}}', {method: 'POST'})

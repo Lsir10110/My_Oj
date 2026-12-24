@@ -7,6 +7,7 @@
     <!-- 首屏前恢复主题，避免暗色页面闪白 -->
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 <body>
 <a class="skip" href="#main">跳到主要内容</a>
@@ -36,6 +37,7 @@
 <main id="main" class="shell page">
     <section class="hero" aria-label="站点介绍">
         <div class="panel hero-main">
+            <span class="hero-code" aria-hidden="true">&lt;/&gt;</span>
             <span class="micro hero-kicker">Online Judge</span>
             <h1 class="hero-title">写下代码，<em>让评测机说话</em>。</h1>
             <p class="hero-lede">从基础语法到算法专题，按难度循序练习；提交后即时反馈，记录每一次进步。</p>

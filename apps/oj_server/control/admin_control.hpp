@@ -804,7 +804,29 @@ namespace ns_admin_control
 
         bool AdminPage(const std::string &title, const std::string &hint, std::string *html)
         {
-            return view_.AdminExpandHtml(title, hint, html);
+            ns_view::AdminHomeStats stats;
+            std::vector<ns_admin_model::AdminProblemRow> problems;
+            std::vector<std::string> orphans, legacy;
+            if (admin_model_.ListProblems(&problems, &orphans, &legacy))
+                stats.problems = static_cast<int>(problems.size());
+            std::vector<ns_user_model::UserRow> users;
+            int user_total = 0;
+            if (user_ctrl_->ListUsers("", -1, 1, 1, &users, &user_total))
+                stats.users = user_total;
+            std::vector<ns_forum_model::ReportRow> reports;
+            int report_total = 0;
+            if (forum_model_.ListAdminReports(0, 1, 1, &reports, &report_total))
+                stats.pending_reports = report_total;
+            const std::string raw = metrics_json_ ? metrics_json_() : std::string();
+            ns_view::MetricsData d;
+            if (ParseMetricsJson(raw, &d))
+            {
+                stats.pending = d.pending;
+                stats.online_machines = d.online_machines;
+                stats.total_machines = d.total_machines;
+                stats.submissions = d.total;
+            }
+            return view_.AdminExpandHtml(title, hint, stats, html);
         }
 
         // 把任意文本编成 query 值（只保留 RFC 3986 的 unreserved，其余 %XX）。
@@ -831,29 +853,10 @@ namespace ns_admin_control
         // 401 / 403 的错误页。不套 ctemplate：这两页要在"模板文件本身坏了"时也能渲染出来。
         static std::string ErrorPage(int status)
         {
-            const bool unauth = (status == 401);
-            std::string title = unauth ? "请先登录" : "无权访问";
-            std::string hint = unauth
-                                   ? "管理后台需要登录后使用。"
-                                   : "当前账号不是管理员，无法进入管理后台。";
-            std::string action = unauth
-                                     ? "<a class=\"btn\" href=\"/login.html\">去登录</a>"
-                                     : "<a class=\"btn\" href=\"/all_questions\">返回题库</a>";
-            std::string html;
-            html.reserve(1200);
-            html += "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">";
-            html += "<title>" + title + " - 在线OJ</title><style>";
-            html += "body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;"
-                    "background:#f1f5f9;color:#1e293b;display:flex;align-items:center;"
-                    "justify-content:center;min-height:100vh}";
-            html += ".box{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:40px 48px;"
-                    "box-shadow:0 12px 32px rgba(15,23,42,.08);text-align:center;max-width:420px}";
-            html += "h1{font-size:20px;margin:0 0 12px}p{color:#64748b;font-size:14px;margin:0 0 24px}";
-            html += ".btn{display:inline-block;background:#1d4ed8;color:#fff!important;text-decoration:none;"
-                    "padding:10px 22px;border-radius:8px;font-size:14px}";
-            html += "</style></head><body><div class=\"box\"><h1>" + title + "</h1><p>" + hint + "</p>";
-            html += action + "</div></body></html>";
-            return html;
+            if (status == 401)
+                return ns_view::ErrorPageHtml(401, "请先登录", "管理后台需要登录后使用。",
+                                              "/login.html", "去登录");
+            return ns_view::ErrorPageHtml(403, "无权访问", "当前账号不是管理员，无法进入管理后台。");
         }
 
         // ==================== F4：论坛管理 ====================

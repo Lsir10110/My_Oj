@@ -11,6 +11,7 @@
     <script src="/vendor/ace/ext-language_tools.js" type="text/javascript" charset="utf-8"></script>
     <script src="/vendor/ace/ext-searchbox.js" type="text/javascript" charset="utf-8"></script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         /* 题目页局部：编辑器 / 草稿状态 / 即时结果 */
         .copy { padding: 16px 18px; }
@@ -63,7 +64,7 @@
         <span class="spacer"></span>
         <div class="prob-meta">
             <span class="kvx">时间 <b>{{cpu_limit}}s</b></span>
-            <span class="kvx">内存 <b>{{mem_limit}}KB</b></span>
+            <span class="kvx">内存 <b>{{mem_limit}}</b></span>
         </div>
     </div>
 
@@ -84,7 +85,6 @@
                     {{#supports_python}}<option value="python3">Python 3</option>{{/supports_python}}
                 </select>
                 <span class="spacer"></span>
-                <span class="hint">停止输入约 1 秒自动保存草稿</span>
             </div>
             <pre id="code"><textarea class="ace_text-input">{{pre_code}}</textarea></pre>
             <textarea id="seed_py" hidden>{{pre_code_py}}</textarea>
@@ -462,7 +462,6 @@
         draft.language = normalizeLang(currentLang());
         if (draft.language === 'python3') setCode(seedFor(draft.language));
         setLanguageUI(draft.language);
-        draftStatus('登录后自动保存草稿');
         $.get('/me').done(function (me) {
             if (!me || me.code !== 0 || !me.data) {
                 draftHint('登录后自动保存草稿（当前内容不会上传）');

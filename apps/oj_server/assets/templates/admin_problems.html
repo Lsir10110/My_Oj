@@ -7,6 +7,7 @@
     <title>题目管理 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .board table { min-width: 900px; }
         .cnum { width: 74px; } .ctitle { width: 200px; } .cstar { width: 78px; }
@@ -59,7 +60,7 @@
         {{/has_notice}}
 
         {{#has_issue}}
-        <p class="err" style="margin-bottom:14px">一致性自检发现 {{issue_count}} 处异常，具体问题见下表"一致性"列。</p>
+        <p class="err" style="margin-bottom:14px">一致性自检发现 {{issue_count}} 处异常，具体问题见下表“一致性”列。</p>
         {{/has_issue}}
         {{#all_ok}}
         <p class="notice"><span>✓ 一致性检查通过：题目目录、题面、模板与 ACM 用例都在位。</span></p>
@@ -195,11 +196,17 @@
         {{/has_offline}}
 
         {{#has_orphans}}
-        <p class="err" style="margin-top:14px">孤儿目录：{{#orphans}}questions/{{number}}/{{/orphans}} —— 磁盘上有目录，题库里没有这道题。可点右上角「清理孤儿目录」归档，或手工删掉。</p>
+        <div class="err" style="margin-top:14px">
+            <strong>孤儿目录（{{orphan_count}} 个）：</strong>磁盘上有目录，题库里没有这道题。可点右上角「清理孤儿目录」归档，或手工删掉。
+            <ul class="issue-list">{{#orphans}}<li>questions/{{number}}/</li>{{/orphans}}</ul>
+        </div>
         {{/has_orphans}}
-        {{#legacy_only}}
-        <p class="err" style="margin-top:14px">{{#legacy_only}}questions.list 里有、数据库里没有：{{number}}　{{/legacy_only}}</p>
-        {{/legacy_only}}
+        {{#has_legacy}}
+        <div class="err" style="margin-top:14px">
+            <strong>questions.list 里有、数据库里没有：</strong>
+            <ul class="issue-list">{{#legacy_only}}<li>{{number}}</li>{{/legacy_only}}</ul>
+        </div>
+        {{/has_legacy}}
     </main>
 
 {{FOOT}}
@@ -230,7 +237,7 @@
                     if (ok) shown++;
                 });
                 empty.hidden = shown > 0 || rows.length === 0;
-                result.textContent = '显示 ' + shown + ' 道 · 共 ' + rows.length + ' 道';
+                result.textContent = (kw || lv || md) ? ('显示 ' + shown + ' 道 · 共 ' + rows.length + ' 道') : ('共 ' + rows.length + ' 道');
                 reset.hidden = !kw && !lv && !md;
             }
 

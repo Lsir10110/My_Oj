@@ -7,6 +7,7 @@
     <title>操作日志 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .board table { min-width: 940px; }
         .clid { width: 64px; } .cltime { width: 160px; } .cladmin { width: 110px; }
@@ -14,6 +15,9 @@
         .filterbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; padding: 14px 18px; border-bottom: 1px solid var(--oj-line); }
         .filterbar .field-row { gap: 4px; }
         .filterbar input, .filterbar select { min-width: 130px; }
+        .filterbar-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; flex: 1 1 620px; min-width: 0; }
+        .filterbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+        @media (max-width: 760px) { .filterbar-actions { width: 100%; margin-left: 0; } .filterbar-actions .btn { flex: 1; } .filterbar .reset { padding-inline: 8px; } }
     </style>
 
 </head>
@@ -51,6 +55,7 @@
             </div>
 
             <form class="filterbar" method="GET" action="/admin/logs">
+                <div class="filterbar-fields">
                 <div class="field-row">
                     <span class="label">动作</span>
                     <select name="action">{{action_options}}</select>
@@ -65,15 +70,18 @@
                 </div>
                 <div class="field-row">
                     <span class="label">起始日期</span>
-                    <input name="from" type="date" value="{{f_from}}">
+                    <input name="from" type="text" inputmode="numeric" maxlength="10" value="{{f_from}}" placeholder="YYYY-MM-DD" aria-label="起始日期，格式 年-月-日">
                 </div>
                 <div class="field-row">
                     <span class="label">结束日期</span>
-                    <input name="to" type="date" value="{{f_to}}">
+                    <input name="to" type="text" inputmode="numeric" maxlength="10" value="{{f_to}}" placeholder="YYYY-MM-DD" aria-label="结束日期，格式 年-月-日">
                 </div>
-                <button class="btn primary" type="submit">筛选</button>
-                <a class="btn" href="{{export_url}}">导出 CSV</a>
-                <a class="reset" href="/admin/logs">重置</a>
+                </div>
+                <div class="filterbar-actions">
+                    <a class="reset" href="/admin/logs">重置</a>
+                    <a class="btn" href="{{export_url}}">导出 CSV</a>
+                    <button class="btn primary" type="submit">筛选</button>
+                </div>
             </form>
 
             {{#no_logs}}

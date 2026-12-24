@@ -1,5 +1,6 @@
 #pragma once
 #include "../../../libs/vendor/httplib.h"
+#include <cstdlib>
 #include <string>
 
 namespace ns_routes
@@ -28,6 +29,16 @@ inline std::string UrlEncode(const std::string &in)
 inline std::string LoginRedirect(const httplib::Request &req)
 {
     return "/login.html?next=" + UrlEncode(req.target);
+}
+
+// 分页页码：新链接统一用 page，旧链接的 p 仍然兼容（书签、脚本和既有测试不受影响）。
+inline int PageParam(const httplib::Request &req)
+{
+    const char *key = req.has_param("page") ? "page" : (req.has_param("p") ? "p" : nullptr);
+    if (key == nullptr)
+        return 1;
+    int page = std::atoi(req.get_param_value(key).c_str());
+    return page < 1 ? 1 : page;
 }
 
 // 导航栏提示 Cookie（非 HttpOnly，只用于首屏渲染）：

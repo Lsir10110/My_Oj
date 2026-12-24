@@ -1,4 +1,4 @@
-/* 分页页码输入：把输入值夹到 [1, max]，再跳到 data-base + "p=N"。
+/* 分页页码输入：把输入值夹到 [1, max]，再跳到 data-base + "page=N"。
    服务端 PagerHtml 已经把越界页码夹过一次，这里只是让输入框不产生无效地址。 */
 (function () {
     'use strict';
@@ -23,7 +23,7 @@
         input.addEventListener('change', clamp);
         form.addEventListener('submit', function (event) {
             event.preventDefault();
-            window.location.href = base + 'p=' + clamp();
+            window.location.href = base + 'page=' + clamp();
         });
     });
 })();

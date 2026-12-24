@@ -10,6 +10,7 @@
 #include "forum_control.hpp"
 #include "problem_set_control.hpp"
 #include "route_common.hpp"
+#include "../view/common_view.hpp"
 
 namespace ns_routes
 {
@@ -68,7 +69,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!admin_ctrl.AdminPage("管理后台", hint, &html))
         {
             res.status = 500;
-            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "页面渲染失败", "页面暂时无法显示，请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -82,7 +83,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!admin_ctrl.ProblemList(req.get_param_value("cleaned"), &html))
         {
             res.status = 500;
-            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "页面渲染失败", "页面暂时无法显示，请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -119,7 +120,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!admin_ctrl.CasesPage(req.matches[1], "", &html))
         {
             res.status = 500;
-            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "页面渲染失败", "页面暂时无法显示，请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -279,13 +280,13 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
             status_filter = 0;
         else if (st == "1")
             status_filter = 1;
-        int page = atoi(req.get_param_value("p").c_str());
+        int page = ns_routes::PageParam(req);
         if (page < 1)
             page = 1;
         if (!admin_ctrl.UsersPage(req.get_param_value("q"), status_filter, page, "", &html))
         {
             res.status = 500;
-            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "页面渲染失败", "页面暂时无法显示，请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -358,7 +359,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!admin_ctrl.MetricsPage(&html))
         {
             res.status = 500;
-            res.set_content("指标页渲染失败，请查看服务日志。", "text/plain; charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "指标页渲染失败", "请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html; charset=utf-8");
@@ -382,7 +383,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!admin_ctrl.MailPage(admin, &html))
         {
             res.status = 500;
-            res.set_content("邮件自检页渲染失败，请查看服务日志。", "text/plain; charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "邮件自检页渲染失败", "请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html; charset=utf-8");
@@ -420,14 +421,14 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         q.target = req.get_param_value("target");
         q.from_date = req.get_param_value("from");
         q.to_date = req.get_param_value("to");
-        q.page = atoi(req.get_param_value("p").c_str());
+        q.page = ns_routes::PageParam(req);
         if (q.page < 1)
             q.page = 1;
         std::string html;
         if (!admin_ctrl.LogList(q, &html))
         {
             res.status = 500;
-            res.set_content("操作日志加载失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "操作日志加载失败", "请稍后重试。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -449,7 +450,9 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!admin_ctrl.LogExportCsv(q, admin, req.remote_addr, &csv, &count))
         {
             res.status = 500;
-            res.set_content("导出失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "导出失败", "操作日志导出失败，请稍后重试。",
+                                                   "/admin/logs", "返回操作日志"),
+                            "text/html;charset=utf-8");
             return;
         }
         res.set_header("Content-Disposition", "attachment; filename=\"audit-logs.csv\"");
@@ -501,7 +504,9 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!admin_ctrl.EditProblemForm(number, std::map<std::string, std::string>(), "", &html))
         {
             res.status = 404;
-            res.set_content("<h2>404</h2><p>题目不存在或已下线。</p>", "text/html;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(404, "题目不存在", "这道题不存在，可能已下线或被移除。",
+                                                   "/admin/problems", "返回题目管理"),
+                            "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -544,7 +549,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!admin_ctrl.NewProblemForm(vals, "", &html))
         {
             res.status = 500;
-            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "页面渲染失败", "页面暂时无法显示，请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -570,7 +575,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
             if (!admin_ctrl.NewProblemForm(form, err, &html))
             {
                 res.status = 500;
-                res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+                res.set_content(ns_view::ErrorPageHtml(500, "页面渲染失败", "页面暂时无法显示，请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
                 return;
             }
             res.status = 400;
@@ -591,12 +596,12 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
             status_filter = 0;
         else if (st == "1")
             status_filter = 1;
-        int page = atoi(req.get_param_value("p").c_str());
+        int page = ns_routes::PageParam(req);
         std::string html;
         if (!admin_ctrl.AdminForumPosts(req.get_param_value("q"), status_filter, page, "", &html))
         {
             res.status = 500;
-            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "页面渲染失败", "页面暂时无法显示，请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -614,12 +619,12 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
             status_filter = 2;
         else if (st == "-1")
             status_filter = -1;
-        int page = atoi(req.get_param_value("p").c_str());
+        int page = ns_routes::PageParam(req);
         std::string html;
         if (!admin_ctrl.AdminForumReports(status_filter, page, "", &html))
         {
             res.status = 500;
-            res.set_content("页面渲染失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "页面渲染失败", "页面暂时无法显示，请稍后重试或查看服务日志。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -688,12 +693,12 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!require_admin(req, res, &admin))
             return;
         std::string keyword = req.has_param("q") ? req.get_param_value("q") : "";
-        int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+        int page = ns_routes::PageParam(req);
         std::string html;
         if (!ps_ctrl.AdminList(keyword, page, &html))
         {
             res.status = 500;
-            res.set_content("题单列表加载失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "题单列表加载失败", "请稍后重试。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -707,7 +712,7 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!ps_ctrl.AdminForm(0, "", &html))
         {
             res.status = 500;
-            res.set_content("表单加载失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "表单加载失败", "请稍后重试。", "/admin", "返回管理后台"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -748,7 +753,9 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!ps_ctrl.AdminForm(id, "", &html))
         {
             res.status = 404;
-            res.set_content("题单不存在", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(404, "题单不存在", "这个题单不存在，可能已被删除。",
+                                                   "/admin/problem_sets", "返回题单管理"),
+                            "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -784,7 +791,9 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!ps_ctrl.Delete(id))
         {
             res.status = 500;
-            res.set_content("删除失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "删除失败", "题单删除失败，请稍后重试。",
+                                                   "/admin/problem_sets", "返回题单管理"),
+                            "text/html;charset=utf-8");
             return;
         }
         admin_ctrl.Audit(admin, "problem_set_delete", std::to_string(id), "删除题单及其条目", req.remote_addr);
@@ -800,7 +809,9 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!ps_ctrl.Items(id, "", &html))
         {
             res.status = 404;
-            res.set_content("题单不存在", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(404, "题单不存在", "这个题单不存在，可能已被删除。",
+                                                   "/admin/problem_sets", "返回题单管理"),
+                            "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -818,7 +829,9 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (rc < 0)
         {
             res.status = 500;
-            res.set_content("添加失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "添加失败", "题目加入题单失败，请稍后重试。",
+                                                   "/admin/problem_sets/" + std::to_string(id) + "/items", "返回题单条目"),
+                            "text/html;charset=utf-8");
             return;
         }
         if (rc == 0)
@@ -843,7 +856,9 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!ps_ctrl.RemoveItem(id, number))
         {
             res.status = 500;
-            res.set_content("移除失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "移除失败", "题目移出题单失败，请稍后重试。",
+                                                   "/admin/problem_sets/" + std::to_string(id) + "/items", "返回题单条目"),
+                            "text/html;charset=utf-8");
             return;
         }
         admin_ctrl.Audit(admin, "problem_set_item_remove", std::to_string(id),
@@ -861,7 +876,9 @@ void RegisterAdminRoutes(httplib::Server &svr, ns_admin_control::AdminControl &a
         if (!ps_ctrl.MoveItem(id, number, dir))
         {
             res.status = 500;
-            res.set_content("移动失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "移动失败", "题单条目排序失败，请稍后重试。",
+                                                   "/admin/problem_sets/" + std::to_string(id) + "/items", "返回题单条目"),
+                            "text/html;charset=utf-8");
             return;
         }
         admin_ctrl.Audit(admin, "problem_set_item_move", std::to_string(id),

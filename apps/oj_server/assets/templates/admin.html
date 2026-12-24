@@ -7,9 +7,15 @@
     <title>{{title}} · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .hero { min-height: 176px; }
         .entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 18px; }
+        .home-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 16px; }
+        .home-stats .stat { padding: 14px 16px; }
+        .home-stats .stat-label { display: block; }
+        .home-stats .stat-num { display: block; margin-top: 6px; font-size: 24px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+        @media (max-width: 520px) { .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     </style>
 
 </head>
@@ -40,6 +46,15 @@
             </div>
         </section>
 
+        <section class="home-stats" aria-label="关键指标">
+            <div class="panel stat"><span class="micro stat-label">题目总数</span><span class="stat-num">{{stat_problems}}</span></div>
+            <div class="panel stat"><span class="micro stat-label">注册用户</span><span class="stat-num">{{stat_users}}</span></div>
+            <div class="panel stat"><span class="micro stat-label">待判题</span><span class="stat-num">{{stat_pending}}</span></div>
+            <div class="panel stat"><span class="micro stat-label">在线判题机</span><span class="stat-num">{{stat_machines}}</span></div>
+            <div class="panel stat"><span class="micro stat-label">待处理举报</span><span class="stat-num">{{stat_reports}}</span></div>
+            <div class="panel stat"><span class="micro stat-label">累计提交</span><span class="stat-num">{{stat_submissions}}</span></div>
+        </section>
+
         <div class="entries">
             <a class="card entry" href="/admin/problems">
                 <span class="tile" aria-hidden="true">▤</span>
@@ -65,11 +80,35 @@
                 </span>
                 <span class="arrow">→</span>
             </a>
+            <a class="card entry" href="/admin/problem_sets">
+                <span class="tile" aria-hidden="true">▦</span>
+                <span>
+                    <strong>题单管理</strong>
+                    <small>维护公开题单与题单条目</small>
+                </span>
+                <span class="arrow">→</span>
+            </a>
+            <a class="card entry" href="/admin/forum">
+                <span class="tile" aria-hidden="true">✎</span>
+                <span>
+                    <strong>论坛管理</strong>
+                    <small>审核主题与回复、处理举报</small>
+                </span>
+                <span class="arrow">→</span>
+            </a>
             <a class="card entry" href="/admin/logs">
                 <span class="tile" aria-hidden="true">⌘</span>
                 <span>
                     <strong>操作日志</strong>
                     <small>按动作、管理员、对象筛选管理操作</small>
+                </span>
+                <span class="arrow">→</span>
+            </a>
+            <a class="card entry" href="/admin/mail">
+                <span class="tile" aria-hidden="true">✉</span>
+                <span>
+                    <strong>邮件自检</strong>
+                    <small>查看发信配置、重试队列并发送测试邮件</small>
                 </span>
                 <span class="arrow">→</span>
             </a>

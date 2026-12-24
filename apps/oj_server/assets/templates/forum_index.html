@@ -6,6 +6,7 @@
     <title>论坛 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
 <body>
@@ -20,6 +21,7 @@
         </div>
         <span class="spacer"></span>
         <div class="page-actions">
+            <a class="btn btn-sm btn-primary" href="/forum/new">发布主题</a>
             <a class="btn btn-sm" href="/forum/mine">我的主题</a>
         </div>
     </div>
@@ -37,7 +39,6 @@
     <section class="sec" aria-label="版块列表">
         <div class="sec-hd">
             <h2>版块</h2>
-            <span class="micro">共 {{board_count}} 个版块</span>
         </div>
         <div class="grid grid-3">
             {{#boards}}

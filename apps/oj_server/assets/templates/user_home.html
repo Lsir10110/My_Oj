@@ -7,6 +7,7 @@
     <title>{{username}} 的主页 · OnlineJudge</title>
     <script>try { var t = localStorage.getItem('oj-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { }</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .profile-stats .stat { padding: 16px 18px 17px; }
         .profile-stats .num {
@@ -86,6 +87,7 @@
         </div>
         <div class="panel-body">
             <div class="heatmap-scroll">{{heatmap_svg}}</div>
+            <p class="scroll-hint">热力图可左右滑动查看完整的 53 周。</p>
             <p class="hint" style="margin-top:10px">最近 365 天每日提交数；窗口外更早的提交仍计入上方统计，但不出现在热力图里。</p>
         </div>
     </section>
@@ -104,7 +106,7 @@
                     <tr>
                         <th scope="col">提交号</th>
                         <th scope="col">题目</th>
-                        <th scope="col">结论</th>
+                        <th scope="col">结果</th>
                         <th scope="col">耗时 / 内存</th>
                         <th scope="col">时间</th>
                     </tr>

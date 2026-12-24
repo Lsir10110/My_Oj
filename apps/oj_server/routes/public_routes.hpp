@@ -11,6 +11,7 @@
 #include "user_home_control.hpp"
 #include "problem_set_control.hpp"
 #include "route_common.hpp"
+#include "../view/common_view.hpp"
 
 namespace ns_routes
 {
@@ -32,6 +33,14 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
             return 0;
         return static_cast<uint64_t>(payload["sub"].asInt64());
     };
+
+    // 图标预览页只用于开发，生产环境不对外暴露（图标 SVG 本身仍可访问）。
+    svr.Get("/icons/index.html", [](const Request &, Response &res)
+            {
+        res.status = 404;
+        res.set_content(ns_view::ErrorPageHtml(404, "页面不存在", "这个页面不对外公开。"),
+                        "text/html;charset=utf-8"); });
+
     // 获取全部题目
 
     svr.Get("/all_questions", [&ctrl, login_uid](const Request &req, Response &res)
@@ -40,14 +49,14 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         std::string keyword = req.has_param("q") ? req.get_param_value("q") : "";
         std::string star = req.has_param("star") ? req.get_param_value("star") : "";
         std::string tag = req.has_param("tag") ? req.get_param_value("tag") : "";
-        int page = req.has_param("p") ? atoi(req.get_param_value("p").c_str()) : 1;
+        int page = ns_routes::PageParam(req);
         if (page < 1) page = 1;
         std::string html;
         // M4-4b：登录用户展示三态（匿名显示"—"）
         if (!ctrl.AllQuestions(keyword, star, tag, page, login_uid(req), &html))
         {
             res.status = 500;
-            res.set_content("题库加载失败，请稍后重试。", "text/plain; charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "题库加载失败", "题库暂时无法加载，请稍后重试。", "/", "返回首页"), "text/html;charset=utf-8");
             return;
         }
         res.set_content(html, "text/html;charset=utf-8"); });
@@ -60,7 +69,8 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         if (!ctrl.OneQuestion(number, login_uid(req), &html))
         {
             res.status = 404;
-            res.set_content("<h2>404</h2><p>题目不存在或已下线。</p>", "text/html;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(404, "题目不存在", "这道题不存在，可能已下线或被移除。"),
+                            "text/html;charset=utf-8");
             return;
         }
         res.set_content(html,"text/html;charset=utf-8"); });
@@ -121,10 +131,7 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
     // 提交记录列表（公开，不要求登录）
     svr.Get("/submissions", [&ctrl](const Request &req, Response &res)
             {
-                int page = 1;
-                std::string p = req.get_param_value("p");
-                if (!p.empty())
-                    page = std::atoi(p.c_str());
+                int page = ns_routes::PageParam(req);
                 const std::string verdict = req.get_param_value("verdict");
                 const std::string keyword = req.get_param_value("q");
 
@@ -132,7 +139,7 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                 if (!ctrl.AllSubmissions(page, verdict, keyword, &html))
                 {
                     res.status = 500;
-                    res.set_content("提交记录加载失败", "text/plain;charset=utf-8");
+                    res.set_content(ns_view::ErrorPageHtml(500, "提交记录加载失败", "提交记录暂时无法加载，请稍后重试。", "/submissions", "刷新页面"), "text/html;charset=utf-8");
                     return;
                 }
                 res.set_content(html, "text/html;charset=utf-8"); });
@@ -151,7 +158,9 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                 if (!ctrl.OneSubmission(req.matches[1], is_admin, &html))
                 {
                     res.status = 404;
-                    res.set_content("<h2>404</h2><p>这条提交记录不存在。</p>",
+                    res.set_content(ns_view::ErrorPageHtml(404, "提交记录不存在",
+                                                           "没有找到这条提交记录，可能编号有误。",
+                                                           "/submissions", "返回提交记录"),
                                     "text/html;charset=utf-8");
                     return;
                 }
@@ -164,7 +173,8 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
                 if (!user_home_ctrl.OneUserHome(req.matches[1], &html))
                 {
                     res.status = 404;
-                    res.set_content("<h2>404</h2><p>用户不存在。</p>",
+                    res.set_content(ns_view::ErrorPageHtml(404, "用户不存在",
+                                                           "没有找到这位用户，可能用户名有误。"),
                                     "text/html;charset=utf-8");
                     return;
                 }
@@ -178,7 +188,7 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         if (!ps_ctrl.ProblemSets(login_uid(req), &html))
         {
             res.status = 500;
-            res.set_content("题单列表加载失败", "text/plain;charset=utf-8");
+            res.set_content(ns_view::ErrorPageHtml(500, "题单加载失败", "题单暂时无法加载，请稍后重试。", "/problem_sets", "刷新页面"), "text/html;charset=utf-8");
             return;
         }
         res.set_header("Cache-Control", "no-store");
@@ -192,9 +202,16 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
         if (!ps_ctrl.OneSet(id, login_uid(req), &html, &not_found))
         {
             res.status = not_found ? 404 : 500;
-            res.set_content(not_found ? "<h2>404</h2><p>题单不存在或未公开。</p>"
-                                      : "题单加载失败",
-                            "text/html;charset=utf-8");
+            if (not_found)
+                res.set_content(ns_view::ErrorPageHtml(404, "题单不存在",
+                                                       "题单不存在，或者作者还没有公开它。",
+                                                       "/problem_sets", "返回题单"),
+                                "text/html;charset=utf-8");
+            else
+                res.set_content(ns_view::ErrorPageHtml(500, "题单加载失败",
+                                                       "服务器暂时无法加载这个题单，请稍后再试。",
+                                                       "/problem_sets", "返回题单"),
+                                "text/html;charset=utf-8");
             return;
         }
         res.set_header("Cache-Control", "no-store");

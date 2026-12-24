@@ -6,6 +6,7 @@
     <title>题库 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
 <body>
@@ -54,13 +55,11 @@
         </form>
 
         <div class="resultbar">
-            <span>第 <b>{{page}}</b> / {{max_page}} 页</span>
-            <span class="spacer"></span>
-            <span>按题号升序</span>
+            <span class="sortnote">按题号升序排列</span>
         </div>
 
         <div class="table-scroll" role="region" aria-label="题目列表" tabindex="0">
-            <table class="tbl tbl--fixed">
+            <table class="tbl tbl--fixed tbl--cards">
                 <colgroup>
                     <col style="width:90px"><col><col style="width:110px"><col style="width:96px"><col style="width:250px">
                 </colgroup>
@@ -76,15 +75,15 @@
                 <tbody id="rows">
                     {{#question_list}}
                     <tr data-id="{{number}}">
-                        <td class="c-num"><a href="/question/{{number}}">{{number}}</a></td>
-                        <td class="c-title"><a class="qlink" href="/question/{{number}}">{{title}}</a></td>
-                        <td><span class="pill level" data-level="{{star}}">{{star}}</span></td>
-                        <td>
+                        <td class="c-num" data-label="题号"><a href="/question/{{number}}">#{{number}}</a></td>
+                        <td class="c-title" data-label="题名"><a class="qlink" href="/question/{{number}}">{{title}}</a></td>
+                        <td data-label="难度"><span class="pill level" data-level="{{star}}">{{star}}</span></td>
+                        <td data-label="状态">
                             {{#status_known}}<span class="pill {{status_class}}">{{status_text}}</span>{{/status_known}}
-                            {{#status_none}}<span class="pill plain">—</span>{{/status_none}}
-                            {{#status_anon}}<span class="pill plain" title="登录后查看做题状态">—</span>{{/status_anon}}
+                            {{#status_none}}<span class="pill plain dash">—</span>{{/status_none}}
+                            {{#status_anon}}<span class="pill plain dash" title="登录后查看做题状态">—</span>{{/status_anon}}
                         </td>
-                        <td class="c-tags">
+                        <td class="c-tags" data-label="标签">
                             <div class="tags">{{#tags}}<span class="tag">{{name}}</span>{{/tags}}</div>
                         </td>
                     </tr>
@@ -101,11 +100,13 @@
         </div>
         {{/no_result}}
 
+        {{#has_result}}
         <div class="panel-ft" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <span id="result" role="status" aria-live="polite">第 {{page}} / {{max_page}} 页</span>
             <span class="spacer" style="margin-left:auto"></span>
             {{pager_html}}
         </div>
+        {{/has_result}}
     </section>
 </main>
 
@@ -113,7 +114,7 @@
 
 <script>
     (function () {
-        // 难度胶囊上色；筛选与分页都在服务端完成（URL 带 q/star/tag/p）。
+        // 难度胶囊上色；筛选与分页都在服务端完成（URL 带 q/star/tag/page，旧 p 兼容）。
         var levelClass = { '简单': 'easy', '中等': 'medium', '困难': 'hard' };
         Array.prototype.forEach.call(document.querySelectorAll('.pill.level'), function (el) {
             el.className = 'pill ' + (levelClass[el.dataset.level] || 'plain');

@@ -50,6 +50,7 @@ namespace ns_submission_model
         uint64_t id = 0;
         std::string username; // LEFT JOIN user 得到，用户被删时为"已注销用户"
         std::string question_number;
+        std::string title; // 题目标题；题目被下线/不存在时为空
         std::string language = "cpp"; // cpp / python3
         std::string verdict;
         int cpu_limit = 0;
@@ -521,8 +522,9 @@ namespace ns_submission_model
 
             std::lock_guard<std::mutex> lock(mtx_);
             std::string sql =
-                "SELECT s.id, u.username, s.question_number, s.language, s.verdict, s.cpu_limit, s.mem_limit, s.create_time "
+                "SELECT s.id, u.username, s.question_number, s.language, s.verdict, s.cpu_limit, s.mem_limit, s.create_time, p.title "
                 "FROM submission s LEFT JOIN user u ON u.id = s.user_id "
+                "LEFT JOIN problem p ON p.number = CAST(s.question_number AS UNSIGNED) "
                 "ORDER BY s.id DESC LIMIT " +
                 std::to_string(limit);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -549,6 +551,7 @@ namespace ns_submission_model
                 r.cpu_limit = row[5] ? std::atoi(row[5]) : 0;
                 r.mem_limit = row[6] ? std::atoi(row[6]) : 0;
                 r.create_time = row[7] ? row[7] : "";
+                r.title = row[8] ? row[8] : "";
                 out->push_back(r);
             }
             mysql_free_result(res);
@@ -615,7 +618,7 @@ namespace ns_submission_model
             const long offset = static_cast<long>(page - 1) * page_size;
 
             std::string sql =
-                "SELECT s.id, u.username, s.question_number, s.language, s.verdict, s.cpu_limit, s.mem_limit, s.create_time" +
+                "SELECT s.id, u.username, s.question_number, s.language, s.verdict, s.cpu_limit, s.mem_limit, s.create_time, p.title" +
                 joins + where + " ORDER BY s.id DESC LIMIT " + std::to_string(page_size) +
                 " OFFSET " + std::to_string(offset);
             if (mysql_query(&mysql_, sql.c_str()) != 0)
@@ -642,6 +645,7 @@ namespace ns_submission_model
                 r.cpu_limit = row[5] ? std::atoi(row[5]) : 0;
                 r.mem_limit = row[6] ? std::atoi(row[6]) : 0;
                 r.create_time = row[7] ? row[7] : "";
+                r.title = row[8] ? row[8] : "";
                 out->push_back(r);
             }
             mysql_free_result(res);

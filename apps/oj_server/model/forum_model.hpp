@@ -280,7 +280,7 @@ namespace ns_forum_model
 
         bool ListRecent(int limit, std::vector<PostRow> *out)
         {
-            return ListTop(limit, "p.last_active_time DESC, p.id DESC", out);
+            return ListTop(limit, "p.is_pinned DESC, p.last_active_time DESC, p.id DESC", out);
         }
 
         bool ListHot(int limit, std::vector<PostRow> *out)
