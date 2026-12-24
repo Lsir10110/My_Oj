@@ -170,20 +170,25 @@ namespace ns_view
     }
 
     // M3-2a：提交语言展示名。兼容空值（旧记录默认 cpp）。
-    // 内存统一换算：整 MB 用 MB，否则保留 KB，避免出现 30000KB 这类原始值。
+    // 实际峰值内存（rusage 的 memory_kb）统一显示成 MB。
     static std::string MemoryText(long long kb)
     {
         if (kb <= 0)
-            return "0 KB";
-        if (kb >= 1024)
-        {
-            // 按 0.1 MB 四舍五入，整 MB 时不带小数；避免 30000 KB 这类原始值。
-            const long long tenths = (kb * 10 + 512) / 1024;
-            if (tenths % 10 == 0)
-                return std::to_string(tenths / 10) + " MB";
-            return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " MB";
-        }
-        return std::to_string(kb) + " KB";
+            return "0 MB";
+        const long long tenths = (kb * 10 + 512) / 1024;
+        if (tenths <= 0)
+            return "0 MB";
+        if (tenths % 10 == 0)
+            return std::to_string(tenths / 10) + " MB";
+        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " MB";
+    }
+
+    // 题目/提交记录里的内存限制已经统一按 MB 存储（迁移 027），直接原样显示。
+    static std::string MemoryLimitText(long long mb)
+    {
+        if (mb <= 0)
+            return "0 MB";
+        return std::to_string(mb) + " MB";
     }
 
     // 给代码块逐行套 <span class="code-line">，配合 CSS counter 显示行号。
@@ -602,7 +607,7 @@ namespace ns_view
                 sub->SetValue("verdict_class", r.verdict.empty() ? std::string("v-PENDING") : ("v-" + r.verdict));
                 sub->SetValue("verdict_raw", r.verdict.empty() ? std::string("PENDING") : r.verdict);
                 sub->SetValue("language", LanguageName(r.language));
-                sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + MemoryText(r.mem_limit));
+                sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + MemoryLimitText(r.mem_limit));
                 sub->SetValue("time", r.create_time);
             }
             if (rows.empty())
@@ -672,7 +677,7 @@ namespace ns_view
                     root.AddSectionDictionary("star_easy");
             }
             root.SetValue("f_cpu", HtmlEscape(get("cpu_limit", "1")));
-            root.SetValue("f_mem", HtmlEscape(get("mem_limit", "30000")));
+            root.SetValue("f_mem", HtmlEscape(get("mem_limit", "30")));
             root.SetValue("f_desc", HtmlEscape(get("desc", "")));
             root.SetValue("f_header", HtmlEscape(get("header", "#include <iostream>\nusing namespace std;\n\nclass Solution {\npublic:\n    // 在这里写你的代码\n};\n")));
             root.SetValue("f_tail", HtmlEscape(get("tail", "")));
@@ -1059,7 +1064,7 @@ namespace ns_view
                 d->SetValue("number", r.p.number);
                 d->SetValue("title", HtmlEscape(r.p.title));
                 d->SetValue("star", HtmlEscape(r.p.star));
-                d->SetValue("limits", std::to_string(r.p.cpu_limit) + "s / " + MemoryText(r.p.mem_limit));
+                d->SetValue("limits", std::to_string(r.p.cpu_limit) + "s / " + MemoryLimitText(r.p.mem_limit));
                 d->SetValue("mode", r.p.mode);
                 d->SetValue("mode_class", r.p.mode == "acm" ? "badge-acm" : "badge-func");
                 if (r.p.mode == "acm")
@@ -1419,7 +1424,7 @@ namespace ns_view
                 root.AddSectionDictionary("judging_banner");
             root.SetValue("status", std::to_string(s.status));
             root.SetValue("language", LanguageName(s.language));
-            root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + MemoryText(s.mem_limit));
+            root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + MemoryLimitText(s.mem_limit));
             // S9：编译错误/判题机不可用这类没有真正运行过的记录显示成 "—"。
             // 判据用内存而不是耗时：跑过的进程 maxrss 一定大于 0，而很快的程序 CPU 时间可能四舍五入成 0ms。
             root.SetValue("runtime", (s.time_ms > 0 || s.memory_kb > 0)
@@ -1480,7 +1485,7 @@ namespace ns_view
             if (q.supports_python)
                 root.AddSectionDictionary("supports_python");
             root.SetValue("cpu_limit", std::to_string(q.cpu_limit));
-            root.SetValue("mem_limit", MemoryText(q.mem_limit));
+            root.SetValue("mem_limit", MemoryLimitText(q.mem_limit));
             root.SetValue("mode_text", q.mode == "acm" ? "ACM 模式" : "函数式");
             // N5：标签（库内是逗号分隔的规范形式），页面上渲染成一排胶囊；
             // 顺便给出标签筛选链接，点一下回题库只看这个标签的题。

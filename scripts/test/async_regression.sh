@@ -319,7 +319,7 @@ BULK_TITLE="批量重判用例_$$"
 BULK_TAIL="int main(){return 0;}"
 code=$(curl -s -o /dev/null -w '%{http_code}' -b "$COOKIE" -X POST "$OJ/admin/problems/create" \
     --data-urlencode "title=$BULK_TITLE" --data-urlencode "star=简单" \
-    --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30000" \
+    --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30" \
     --data-urlencode "mode=func" --data-urlencode "desc=批量重判临时题目" \
     --data-urlencode "header=// 批量重判临时题编辑模板" \
     --data-urlencode "tail=$BULK_TAIL")

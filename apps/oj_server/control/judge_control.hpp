@@ -152,7 +152,7 @@ namespace ns_control
             compile_value["language"] = language;
             compile_value["input"] = input;
             compile_value["cpu_limit"] = q.cpu_limit;
-            compile_value["mem_limit"] = q.mem_limit;
+            compile_value["mem_limit"] = q.mem_limit * 1024; // DB 单位为 MB，判题协议沿用 KB
 
             Json::FastWriter writer;
             std::string body;
@@ -503,7 +503,7 @@ namespace ns_control
             compile_value["language"] = language;
             compile_value["inputs"] = inputs;
             compile_value["cpu_limit"] = q.cpu_limit;
-            compile_value["mem_limit"] = q.mem_limit;
+            compile_value["mem_limit"] = q.mem_limit * 1024; // DB 单位为 MB，判题协议沿用 KB
 
             Json::FastWriter writer;
             std::string body;

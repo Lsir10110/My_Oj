@@ -261,7 +261,7 @@ int main() {
 code=$(curl -s -o /tmp/oj_admin_bad.html -w '%{http_code}' -b "$ADMIN_COOKIE" \
     -X POST "$OJ/admin/problems/create" \
     --data-urlencode "title=坏题目不该落库" \
-    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30000" \
+    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30" \
     --data-urlencode "mode=func" --data-urlencode "desc=测试语法检查" \
     --data-urlencode "header=#include <iostream>
 int main(){ return 0; }
@@ -274,7 +274,7 @@ case "$(cat /tmp/oj_admin_bad.html)" in *"代码检查失败"*) ok "错误页带
 code=$(curl -s -o /tmp/oj_admin_bad_py.html -w '%{http_code}' -b "$ADMIN_COOKIE" \
     -X POST "$OJ/admin/problems/create" \
     --data-urlencode "title=坏题目缺 Python 模板" \
-    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30000" \
+    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30" \
     --data-urlencode "mode=func" --data-urlencode "desc=测试 Python 模板成对校验" \
     --data-urlencode "header=#include <iostream>
 int main(){ return 0; }
@@ -287,7 +287,7 @@ case "$(cat /tmp/oj_admin_bad_py.html)" in *"必须同时填写"*) ok "错误页
 code=$(curl -s -o /tmp/oj_admin_new.html -w '%{http_code}' -b "$ADMIN_COOKIE" \
     -X POST "$OJ/admin/problems/create" \
     --data-urlencode "title=$NEW_TITLE" \
-    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30000" \
+    --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" --data-urlencode "mem_limit=30" \
     --data-urlencode "mode=func" \
     --data-urlencode "desc=输入两个整数，输出它们的和。" \
     --data-urlencode "header=$NEW_HDR" \
@@ -428,7 +428,7 @@ int main() { cout << Solution().add(1, 2) << endl; return 0; }
 '
 curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/create" \
     --data-urlencode "title=$ED_TITLE" --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" \
-    --data-urlencode "mem_limit=30000" --data-urlencode "mode=func" \
+    --data-urlencode "mem_limit=30" --data-urlencode "mode=func" \
     --data-urlencode "desc=模式切换测试" --data-urlencode "header=$EH" --data-urlencode "tail=$ET" \
     --data-urlencode $'header_py=class Solution:\n    def add(self, a, b):\n        return a + b' \
     --data-urlencode "tail_py=print(Solution().add(1, 2))" >/dev/null
@@ -439,7 +439,7 @@ if [ -n "$ED_NUM" ]; then
         && ok "创建函数题时 Python 模板落盘" || bad "创建函数题后 Python 模板缺失"
     code=$(curl -s -o /dev/null -w '%{http_code}' -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/$ED_NUM/update" \
         --data-urlencode "title=$ED_TITLE" --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" \
-        --data-urlencode "mem_limit=30000" --data-urlencode "mode=acm" \
+        --data-urlencode "mem_limit=30" --data-urlencode "mode=acm" \
         --data-urlencode "desc=模式切换测试" --data-urlencode "header=#include <iostream>
 using namespace std;
 int main(){ long long a,b; cin>>a>>b; cout<<a+b<<endl; return 0; }
@@ -485,7 +485,7 @@ int main() { cout << Solution().add(1, 2) << endl; return 0; }
 '
 curl -s -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/create" \
     --data-urlencode "title=$OFF_TITLE" --data-urlencode "star=简单" --data-urlencode "cpu_limit=1" \
-    --data-urlencode "mem_limit=30000" --data-urlencode "mode=func" \
+    --data-urlencode "mem_limit=30" --data-urlencode "mode=func" \
     --data-urlencode "desc=下线测试" --data-urlencode "header=$OH" --data-urlencode "tail=$OT" >/dev/null
 OFF_NUM=$(sql "SELECT number FROM problem WHERE title='$OFF_TITLE'")
 
@@ -762,7 +762,7 @@ fi
 TMP_TITLE="N2回归临时题_$$"
 curl -s -m 10 -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/create" \
     --data-urlencode "title=$TMP_TITLE" --data-urlencode 'star=简单' \
-    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' \
+    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30' \
     --data-urlencode 'mode=acm' --data-urlencode 'desc=临时题，用于验证写失败回滚' \
     --data-urlencode 'header=int main(){return 0;}' \
     --data-urlencode 'cases=1 2
@@ -782,7 +782,7 @@ sum_before=$(md5sum "$TARGET/desc.txt" 2>/dev/null | md5sum)
 [ -n "$TMP_NUM" ] && mv "$TARGET/header.cpp" "$TARGET/header.cpp.orig" && mkdir "$TARGET/header.cpp"
 [ -n "$TMP_NUM" ] && curl -s -m 20 -o /dev/null -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/$TMP_NUM/update" \
     --data-urlencode 'title=A+B问题' --data-urlencode 'star=简单' \
-    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' \
+    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30' \
     --data-urlencode 'mode=acm' --data-urlencode 'desc=回归脚本不该写进去的题面' \
     --data-urlencode "header@$TARGET/header.cpp.orig" \
     --data-urlencode 'cases=1 2
@@ -900,7 +900,7 @@ esac
 # 提交带空格、空项、重复的标签：服务端要归一化成"逗号分隔、无空格、去重"
 code=$(curl -s -m 20 -o /dev/null -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/12/update" \
     --data-urlencode 'title=LRU缓存' --data-urlencode 'star=困难' \
-    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' --data-urlencode 'mode=func' \
+    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30' --data-urlencode 'mode=func' \
     --data-urlencode 'tags= 哈希表 , 链表 ,, 设计 ,哈希表 ' \
     --data-urlencode "desc@$QDIR/12/desc.txt" \
     --data-urlencode "header@$QDIR/12/header.cpp" \
@@ -916,7 +916,7 @@ esac
 # 单个标签超过 16 字节要拒绝，并且不能把库里的旧值冲掉
 code=$(curl -s -m 20 -o /tmp/oj_tag_err.html -w "%{http_code}" -b "$ADMIN_COOKIE" -X POST "$OJ/admin/problems/12/update" \
     --data-urlencode 'title=LRU缓存' --data-urlencode 'star=困难' \
-    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30000' --data-urlencode 'mode=func' \
+    --data-urlencode 'cpu_limit=1' --data-urlencode 'mem_limit=30' --data-urlencode 'mode=func' \
     --data-urlencode 'tags=这个标签明显超过十六个字节了' \
     --data-urlencode "desc@$QDIR/12/desc.txt" \
     --data-urlencode "header@$QDIR/12/header.cpp" \

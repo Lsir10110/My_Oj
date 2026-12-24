@@ -543,7 +543,7 @@ if [ -z "$f2_id" ] || [ "$f2_id" = "0" ]; then
     bad "F2 提交没有入队: $resp"
 else
     if wait_state "$f2_id" judging 15; then
-        f2_extra="$(sql "INSERT INTO submission (user_id,question_number,language,verdict,status,reason,cpu_limit,mem_limit,state,judge_attempt,code,judge_time) VALUES ($Q1_UID,'1','cpp','',0,'',10,30000,'judging',1,'$(cat "$WORK/payload/ac_code.txt")',NOW()); SELECT LAST_INSERT_ID();")"
+        f2_extra="$(sql "INSERT INTO submission (user_id,question_number,language,verdict,status,reason,cpu_limit,mem_limit,state,judge_attempt,code,judge_time) VALUES ($Q1_UID,'1','cpp','',0,'',10,30,'judging',1,'$(cat "$WORK/payload/ac_code.txt")',NOW()); SELECT LAST_INSERT_ID();")"
         f2_extra="$(printf '%s' "$f2_extra" | tail -n 1)"
         f2_pid="$(cat "$ENV_WORKDIR/run/oj.pid")"
         kill -TERM "$f2_pid" 2>/dev/null || true
@@ -848,7 +848,7 @@ if start_oj "$OJ2_PORT" "$ENV_WORKDIR/logs/oj_server_2.log" "$EXTRA_OJ_PIDFILE" 
     f6_ids=""
     f6_code="$(cat "$WORK/payload/ac_code.txt")"
     for _ in $(seq 1 10); do
-        nid="$(sql "INSERT INTO submission (user_id,question_number,language,verdict,status,reason,cpu_limit,mem_limit,state,judge_attempt,code) VALUES ($Q1_UID,'1','cpp','',0,'',10,30000,'pending',0,'$f6_code'); SELECT LAST_INSERT_ID();" | tail -n 1)"
+        nid="$(sql "INSERT INTO submission (user_id,question_number,language,verdict,status,reason,cpu_limit,mem_limit,state,judge_attempt,code) VALUES ($Q1_UID,'1','cpp','',0,'',10,30,'pending',0,'$f6_code'); SELECT LAST_INSERT_ID();" | tail -n 1)"
         f6_ids="$f6_ids $nid"
     done
     f6_bad=0

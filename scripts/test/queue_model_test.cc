@@ -51,7 +51,7 @@ int main()
     s.verdict = "";
     s.status = 0;
     s.cpu_limit = 1;
-    s.mem_limit = 30000;
+    s.mem_limit = 30;
     s.code = "int main(){return 0;}";
     s.state = "pending";
     long long id = model.Insert(s);

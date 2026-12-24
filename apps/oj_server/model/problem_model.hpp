@@ -29,7 +29,7 @@ namespace ns_problem_model
         std::string title;
         std::string star;
         int cpu_limit = 1;
-        int mem_limit = 30000;
+        int mem_limit = 30;
         std::string mode = "func";
         int status = 0; // 0 正常 / 1 已下线（软删）
         std::string tags;
@@ -296,7 +296,7 @@ namespace ns_problem_model
                 p.title = row[2] ? row[2] : "";
                 p.star = row[3] ? row[3] : "";
                 p.cpu_limit = row[4] ? std::atoi(row[4]) : 1;
-                p.mem_limit = row[5] ? std::atoi(row[5]) : 30000;
+                p.mem_limit = row[5] ? std::atoi(row[5]) : 30;
                 p.mode = (row[6] && row[6][0]) ? row[6] : "func";
                 p.status = row[7] ? std::atoi(row[7]) : 0;
                 p.tags = row[8] ? row[8] : "";

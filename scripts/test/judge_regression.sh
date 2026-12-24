@@ -817,7 +817,7 @@ else
 fi
 
 page=$(curl -s "$OJ/submission/$lastid")
-if echo "$page" | grep -q "峰值内存" && echo "$page" | grep -qE "[0-9]+ ms / [0-9]+ KB"; then
+if echo "$page" | grep -q "峰值内存" && echo "$page" | grep -qE "[0-9]+ ms / [0-9]+(\.[0-9]+)? MB"; then
     ok "详情页显示了运行耗时与峰值内存"
 else
     bad "详情页没有显示耗时/内存"

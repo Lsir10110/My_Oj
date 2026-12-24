@@ -60,13 +60,13 @@ mysql_oj -N -B -e "INSERT INTO user_identity (user_id,type,value,verified,is_pri
 # 固定造数：口径见 docs/M4-1-user-home-design.md §11.1
 mysql_oj -N -B <<SQL 2>/dev/null || { echo "[STOP] 造提交失败"; exit 1; }
 INSERT INTO submission (user_id,question_number,verdict,status,reason,cpu_limit,mem_limit,time_ms,memory_kb,state,code,stdout,stderr,truncated,create_time) VALUES
-  ($UID1,'13','AC',0,'',1,30000,12,3400,'done','','','',0,'$TODAY 09:00:00'),
-  ($UID1,'13','WA',0,'',1,30000, 8,3400,'done','','','',0,'$YESTERDAY 10:00:00'),
-  ($UID1,'14','AC',0,'',1,30000,10,3400,'done','','','',0,'$D3 11:00:00'),
-  ($UID1,'15','CE',0,'',1,30000, 0,   0,'done','','','',0,'$D10 12:00:00'),
-  ($UID1,'17','AC',0,'',1,30000, 9,3400,'done','','','',0,'$D400 09:00:00'),
-  ($UID1,'16','',0,'',1,30000, 0,   0,'pending','','','',0,'$TODAY 10:00:00'),
-  ($UID1,'TESTQ','AC',0,'',1,30000, 1, 100,'done','','','',0,'$TODAY 11:00:00');
+  ($UID1,'13','AC',0,'',1,30,12,3400,'done','','','',0,'$TODAY 09:00:00'),
+  ($UID1,'13','WA',0,'',1,30, 8,3400,'done','','','',0,'$YESTERDAY 10:00:00'),
+  ($UID1,'14','AC',0,'',1,30,10,3400,'done','','','',0,'$D3 11:00:00'),
+  ($UID1,'15','CE',0,'',1,30, 0,   0,'done','','','',0,'$D10 12:00:00'),
+  ($UID1,'17','AC',0,'',1,30, 9,3400,'done','','','',0,'$D400 09:00:00'),
+  ($UID1,'16','',0,'',1,30, 0,   0,'pending','','','',0,'$TODAY 10:00:00'),
+  ($UID1,'TESTQ','AC',0,'',1,30, 1, 100,'done','','','',0,'$TODAY 11:00:00');
 SQL
 PENDING_ID=$(mysql_oj -N -B -e "SELECT id FROM submission WHERE user_id=$UID1 AND question_number='16' ORDER BY id DESC LIMIT 1")
 
@@ -178,7 +178,7 @@ finish
 echo "== 14) 题目标题 XSS 转义"
 item "题目标题已转义"
 mysql_oj -N -B -e "INSERT INTO problem (number,title,star,mode) VALUES (9901,'<b>x</b>','简单','func')" 2>/dev/null
-mysql_oj -N -B -e "INSERT INTO submission (user_id,question_number,verdict,status,reason,cpu_limit,mem_limit,time_ms,memory_kb,state,code,stdout,stderr,truncated,create_time) VALUES ($UID1,'9901','AC',0,'',1,30000,5,3400,'done','','','',0,'$TODAY 12:00:00')" 2>/dev/null
+mysql_oj -N -B -e "INSERT INTO submission (user_id,question_number,verdict,status,reason,cpu_limit,mem_limit,time_ms,memory_kb,state,code,stdout,stderr,truncated,create_time) VALUES ($UID1,'9901','AC',0,'',1,30,5,3400,'done','','','',0,'$TODAY 12:00:00')" 2>/dev/null
 curl -s -m 5 -o "$PAGE" "$BASE/user/$U1"
 grep -q '&lt;b&gt;x&lt;/b&gt;' "$PAGE"
 subq "标题未转义（期望 &lt;b&gt;x&lt;/b&gt;）" "$?"

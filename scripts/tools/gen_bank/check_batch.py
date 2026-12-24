@@ -80,8 +80,8 @@ def check_one(i, prob):
                 errs.append("未知标签：%s" % t)
     if prob["time_limit"] not in (1, 2):
         errs.append("time_limit 只能是 1 或 2")
-    if prob["mem_limit"] != 30000:
-        errs.append("mem_limit 固定 30000")
+    if prob["mem_limit"] != 30:
+        errs.append("mem_limit 固定 30（MB）")
     desc = prob["desc"]
     for section in ("## 输入格式", "## 输出格式"):
         if section not in desc:

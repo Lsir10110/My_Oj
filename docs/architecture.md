@@ -183,7 +183,7 @@ apps/oj_server/questions/
 | `user` | `username`(唯一)、`password_hash`、`role`(0/1)、`status`(0/1)、`token_version` | 用户与权限；`token_version` 递增即让该用户所有 JWT 失效 |
 | `user_identity` | `user_id`、`type`、`value`、`verified`、`is_primary`、`UNIQUE(type,value)` | 邮箱等身份；一个用户可挂多个身份 |
 | `submission` | `user_id`、`question_number`、`language`、`mode`、`verdict`、`status`、`reason`、`time_ms`、`memory_kb`、`state`、`code`、`stdout`、`stderr`、`truncated`、`finish_time`、`enqueued_at`、`queue_wait_ms`、`compile_time_ms`、`run_wall_ms`、`requeue_count` | 提交与判题结果；`state` 驱动异步队列；`finish_time` 用于指标窗口；D3 起记录等待/编译/墙钟计时、模式快照与重排次数 |
-| `problem` | `number`(唯一)、`title`、`star`(难度)、`time_limit`、`mem_limit`、`mode`(func/acm)、`status`、`tags` | 题目元数据 |
+| `problem` | `number`(唯一)、`title`、`star`(难度)、`time_limit`、`mem_limit`（MB）、`mode`(func/acm)、`status`、`tags` | 题目元数据；内存限制应用内统一按 MB 存储，判题协议仍按 KB 发送 |
 | `admin_log` | `admin_id`、`admin_name`、`action`、`target`、`detail`、`ip`、`create_time` | 管理操作审计 |
 | `email_token` | `email`、`token_hash`、`purpose`、`used`、`expires_at`、`attempts`、`ip` | 只存哈希；注册/重置/补验证三种用途 |
 | `forum_board` | `slug`(唯一)、`name`、`min_role`、`sort_order`、`status` | 论坛版块；种子为公告/求助/闲聊 |

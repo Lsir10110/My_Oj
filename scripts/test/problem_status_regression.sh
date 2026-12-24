@@ -96,7 +96,7 @@ has() { grep -q -- "$1" "$2" 2>/dev/null; }
 # 插入一条已判完提交
 add_sub() { # user_id number state verdict status [code]
     local state=${3:-done} verdict=${4:-AC} status=${5:-0} code=${6:-"int main(){}"}
-    mysql_oj -N -B -e "INSERT INTO submission (user_id,question_number,verdict,status,reason,cpu_limit,mem_limit,time_ms,memory_kb,state,code,create_time,judge_time,finish_time) VALUES ($1,'$2','$verdict',$status,'测试',1,32768,5,3400,'$state','$code',NOW(),NOW(),NOW())" 2>/dev/null
+    mysql_oj -N -B -e "INSERT INTO submission (user_id,question_number,verdict,status,reason,cpu_limit,mem_limit,time_ms,memory_kb,state,code,create_time,judge_time,finish_time) VALUES ($1,'$2','$verdict',$status,'测试',1,32,5,3400,'$state','$code',NOW(),NOW(),NOW())" 2>/dev/null
 }
 # 插入待判提交
 add_pending() { add_sub "$1" "$2" pending PENDING 0; }
@@ -228,7 +228,7 @@ done
 finish
 
 # ---------- 11) TESTQ 不计入状态 ----------
-mysql_oj -N -B -e "INSERT INTO submission (user_id,question_number,verdict,status,reason,cpu_limit,mem_limit,time_ms,memory_kb,state,code,create_time,judge_time,finish_time) VALUES ($U1_ID,'TESTQ','AC',0,'测试',1,32768,5,3400,'done','x',NOW(),NOW(),NOW())" 2>/dev/null
+mysql_oj -N -B -e "INSERT INTO submission (user_id,question_number,verdict,status,reason,cpu_limit,mem_limit,time_ms,memory_kb,state,code,create_time,judge_time,finish_time) VALUES ($U1_ID,'TESTQ','AC',0,'测试',1,32,5,3400,'done','x',NOW(),NOW(),NOW())" 2>/dev/null
 item "TESTQ 批量重判临时题不计入三态"
 code=$(page "/all_questions" "$J1" "$PAGE")
 sub "P1 仍通过" "$(row_status "$P1" "$PAGE")" "通过"

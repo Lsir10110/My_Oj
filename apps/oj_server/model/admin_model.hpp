@@ -443,7 +443,7 @@ namespace ns_admin_model
         std::string cases; // ACM 用例原文，格式见 ParseCases()
         std::string tags;  // 标签，已归一化成"逗号分隔、无空格"
         int cpu_limit = 1;
-        int mem_limit = 30000;
+        int mem_limit = 30;
     };
 
     class AdminModel

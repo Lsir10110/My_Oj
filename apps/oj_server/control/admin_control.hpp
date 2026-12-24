@@ -226,7 +226,7 @@ namespace ns_admin_control
             if (!ParseInt(Field(form, "cpu_limit"), 1, 60, &np->cpu_limit))
                 return Fail(err, "时间限制必须是 1~60 之间的整数（秒）");
             if (!ParseInt(Field(form, "mem_limit"), 1, 1048576, &np->mem_limit))
-                return Fail(err, "内存限制必须是 1~1048576 之间的整数（KB）");
+                return Fail(err, "内存限制必须是 1~1048576 之间的整数（MB）");
             if (np->desc.empty())
                 return Fail(err, "题面（desc.txt）不能为空");
             if (np->desc.size() > 60000)

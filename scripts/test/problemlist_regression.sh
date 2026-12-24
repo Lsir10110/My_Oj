@@ -58,7 +58,7 @@ SYNTH_AC=0
 if [ -z "$AC_NUM" ] || ! mysql_oj -N -B -e "SELECT 1 FROM problem WHERE number=$AC_NUM LIMIT 1" | grep -q 1; then
     AC_NUM=13; SYNTH_AC=1
     mysql_oj -N -B -e "INSERT INTO submission (user_id,question_number,verdict,status,reason,cpu_limit,mem_limit,time_ms,memory_kb,state,code,stdout,stderr,truncated)
-        VALUES ($USER_ID,'$AC_NUM','AC',0,'',1,30000,10,3400,'done','','','',0)" 2>/dev/null
+        VALUES ($USER_ID,'$AC_NUM','AC',0,'',1,30,10,3400,'done','','','',0)" 2>/dev/null
 fi
 OTHER_NUM=$(mysql_oj -N -B -e "SELECT number FROM problem WHERE status=0 AND number<>$AC_NUM ORDER BY number DESC LIMIT 1")
 [ -n "$OTHER_NUM" ] || { echo "[STOP] 题库里找不到第二道在架题"; exit 1; }

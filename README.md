@@ -128,7 +128,7 @@ my-oj/
 │   │   │       ├── ui/          arena.css、nav-arena.js
 │   │   │       └── icons/       操作图标 SVG（24×24，currentColor）
 │   │   └── conf/                判题机列表、口令、发信配置
-├── db/migrations/               数据库脚本（建库与增量升级 001–026）
+├── db/migrations/               数据库脚本（建库与增量升级 001–027）
 ├── deploy/                      systemd 单元、备份/恢复与发布脚本
 ├── scripts/
 │   ├── test/                    回归、CI 与浏览器 E2E 脚本、数据层单测
@@ -169,7 +169,7 @@ cd /path/to/my-oj
 # 建库、建账号（需要 root；库名 l_oj，账号 oj/oj123456）
 sudo mysql < db/migrations/001_create_l_oj.sql
 
-# 其余升级脚本按编号顺序执行（002–026），全新库可整目录顺序执行
+# 其余升级脚本按编号顺序执行（002–027），全新库可整目录顺序执行
 for f in db/migrations/00[2-9]_*.sql db/migrations/01[0-9]_*.sql db/migrations/02[0-9]_*.sql; do
     mysql -uoj -poj123456 -D l_oj < "$f"
 done
@@ -590,7 +590,7 @@ systemctl list-timers my-oj-backup.timer
 | job | 做什么 |
 | --- | --- |
 | `static` | 检查所有 shell 脚本的语法（`bash -n`）、Python 脚本语法、E2E JS 语法与关键文件是否存在 |
-| `build-unit` | 在全新 MySQL 8.0 service container 中构建两个服务，执行 001–026 全量迁移、导入 140 题，并跑 `run_regression.sh --unit-only` |
+| `build-unit` | 在全新 MySQL 8.0 service container 中构建两个服务，执行 001–027 全量迁移、导入 140 题，并跑 `run_regression.sh --unit-only` |
 | `integration-rootless` | 在另一台全新 MySQL 8.0 中执行同样的初始化，然后无 root 运行 `ci_rootless.sh`：sync judge → async/管理端/草稿/题目状态 → 故障注入（共享 CI 库模式） |
 | `e2e-browser` | 在全新 MySQL 8.0 中构建服务、初始化题库，安装 Playwright Chromium，运行 `browser_e2e.sh`：登录/密码显示隐藏、多语言草稿、提交与做题状态、管理端 Python 模板编辑 |
 
@@ -687,7 +687,7 @@ sudo ./scripts/test/run_regression.sh --cleanup       # 跑完清理回归临时
 
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
-| `ci_db_init.sh` | - | CI/全新空库初始化：需要 root，建 `l_oj` 与遗留空表 `oj.user`，执行 001–026 迁移并导入 140 题；拒绝非空库与误连生产 |
+| `ci_db_init.sh` | - | CI/全新空库初始化：需要 root，建 `l_oj` 与遗留空表 `oj.user`，执行 001–027 迁移并导入 140 题；拒绝非空库与误连生产 |
 | `ci_rootless.sh` | 3 阶段 | CI/无 root 集成入口：sync judge → async（async/admin/draft/problem_status）→ 故障注入共享库模式；日志可上传 |
 | `browser_e2e.sh` | 4 | 浏览器关键路径 E2E（Playwright Chromium）：启动临时 `test_env`、准备 e2e 专用账号、跑页面用例并归档日志；需要 `e2e/node_modules` 与浏览器 |
 | `e2e_seed.sh` | - | 浏览器 E2E 账号准备：创建/复用 `e2euser01`/`e2eadmin01`，清理两者草稿与提交；只能由 `browser_e2e.sh` 在临时环境调用 |

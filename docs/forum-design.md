@@ -155,7 +155,7 @@ oj_server (8080)
 
 ## 7. 数据模型
 
-迁移文件：`db/migrations/013_create_forum.sql`，可重复执行；旧的一体化 `init.sql` 已删除，全新安装按 README 执行 001–026。
+迁移文件：`db/migrations/013_create_forum.sql`，可重复执行；旧的一体化 `init.sql` 已删除，全新安装按 README 执行 001–027。
 全部 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`，不使用外键（与现有表一致），由应用保证一致性。
 
 ### 7.1 `forum_board`
