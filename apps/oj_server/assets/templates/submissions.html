@@ -6,6 +6,7 @@
     <title>提交记录 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -26,12 +27,12 @@
     <section class="panel" aria-label="提交记录">
         <form class="filterbar" method="GET" action="/submissions" role="search">
             <div class="field field--grow">
-                <label class="label" for="q">搜索</label>
+                <label class="label" for="q"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-search"/></svg>搜索</label>
                 <input class="input" id="q" name="q" type="search" autocomplete="off"
                        value="{{keyword}}" placeholder="提交编号、题号、用户或题名">
             </div>
             <div class="field">
-                <label class="label" for="verdict">评测结果</label>
+                <label class="label" for="verdict"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-list-checks"/></svg>评测结果</label>
                 <select class="select" id="verdict" name="verdict">
                     <option value="">全部结果</option>
                     <option value="AC">AC · 答案正确</option>
@@ -45,8 +46,8 @@
                 </select>
             </div>
             <div class="actions">
-                <button class="btn btn-primary" type="submit">筛选</button>
-                <a class="btn" href="/submissions">重置</a>
+                <button class="btn btn-primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-filter"/></svg>筛选</button>
+                <a class="btn" href="/submissions"><svg class="ico ico--16" aria-hidden="true"><use href="#i-refresh"/></svg>重置</a>
             </div>
         </form>
 
@@ -85,7 +86,7 @@
                             {{#no_title}}<a class="mono" href="/question/{{number}}">#{{number}}</a>{{/no_title}}
                         </td>
                         <td data-label="结果"><span class="pill {{verdict_class}}">{{verdict}}</span></td>
-                        <td class="c-tight" data-label="语言 / 限制">{{language}}<span class="limits"> · {{limits}}</span></td>
+                        <td class="c-tight" data-label="语言 / 限制">{{language}}<span class="limits"> · <span class="limit"><svg class="ico ico--14" aria-hidden="true"><use href="#i-clock"/></svg>{{time_limit_text}}</span><span class="limit"><svg class="ico ico--14" aria-hidden="true"><use href="#i-memory"/></svg>{{memory_limit_text}}</span></span></td>
                         <td class="c-tight" data-label="提交时间">{{time}}</td>
                     </tr>
                     {{/submission_list}}
@@ -97,7 +98,7 @@
         <div class="empty">
             <strong>没有匹配的提交记录</strong>
             <p>{{empty_hint}}</p>
-            <a class="btn btn-sm" href="/submissions">清除条件</a>
+            <a class="btn btn-sm" href="/submissions"><svg class="ico ico--16" aria-hidden="true"><use href="#i-x"/></svg>清除条件</a>
         </div>
         {{/empty_list}}
 

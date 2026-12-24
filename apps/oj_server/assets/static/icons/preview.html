@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图标库 · OnlineJudge</title>
+<script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
+<link rel="stylesheet" href="../ui/arena.css">
+<link rel="stylesheet" href="icons.css">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<style>
+/* —— 仅预览页使用的辅助样式（不进入 icons.css） —— */
+.ico-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(214px, 1fr)); gap: 10px; }
+.ico-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
+.ico-card-top { display: flex; align-items: center; gap: 10px; }
+.ico-card-ico { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.ico-card-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ico-name { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+.ico-label { font-size: 13px; font-weight: 600; }
+.ico-use { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+.ico-ramp { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 20px; }
+.ico-ramp span { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+.ico-ramp .ico { color: var(--text); }
+.ico-colors { display: flex; flex-wrap: wrap; gap: 16px; }
+.ico-colors span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+
+.navdemo { display: flex; flex-wrap: wrap; gap: 4px; }
+.navdemo a { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: var(--radius); color: var(--muted); font-size: 13px; font-weight: 600; }
+.navdemo a.is-current { color: var(--text); background: var(--hover-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+
+.entries-demo { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.usermenu-demo { position: static; display: inline-block; }
+.snippet { margin: 0; padding: 12px 14px; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); color: var(--code-ink); font-family: var(--mono); font-size: 12px; line-height: 1.75; white-space: pre; }
+.gtable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gtable th, .gtable td { padding: 7px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line-soft); }
+.gtable thead th { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); background: var(--sunk); white-space: nowrap; }
+.gtable tbody tr:last-child td { border-bottom: 0; }
+.gtable code { font-family: var(--mono); color: var(--accent); }
+.gtable .old { font-size: 17px; color: var(--muted); }
+.mainnav a .ico { margin-right: 6px; }
+.pg-step .ico { margin-inline: 3px; }
+.board-card h3 { display: flex; align-items: center; gap: 6px; }
+.demo-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+
+<!-- 内联 sprite：本页所有 <use href="#i-xxx"> 都引用这里；接入时把这段放进公共模板即可 -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+<symbol id="i-logo-mark" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4.5"/><path d="M10 9.5 7.5 12l2.5 2.5"/><path d="M14 9.5l2.5 2.5L14 14.5"/><path d="M13.2 8.2 10.8 15.8"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M5.5 10v8.5A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5V10"/><path d="M10 20v-5.5h4V20"/></symbol>
+  <symbol id="i-list-checks" viewBox="0 0 24 24"><path d="M3.5 6.5 5 8l2.5-2.5"/><path d="M11 6.5h9.5"/><path d="M3.5 12.5 5 14l2.5-2.5"/><path d="M11 12.5h9.5"/><path d="M3.5 18.5 5 20l2.5-2.5"/><path d="M11 18.5h9.5"/></symbol>
+  <symbol id="i-forum" viewBox="0 0 24 24"><path d="M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3.5V16.5H6a2 2 0 0 1-2-2z"/><path d="M8.5 9.5h7"/><path d="M8.5 12.5h4.5"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 8.5-8.5 9.2 9.2 0 0 0-6.4 2.2L3.5 8"/><path d="M3.5 4v4h4"/><path d="M12 7.5V12l3 1.8"/></symbol>
+  <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M12 3.5l7 2.8v5.4c0 4-3 7.4-7 9-4-1.6-7-5-7-9V6.3z"/><path d="M9 12l2.2 2.2L15.2 10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-chevrons-left" viewBox="0 0 24 24"><path d="M11 6l-6 6 6 6"/><path d="M18 6l-6 6 6 6"/></symbol>
+  <symbol id="i-chevrons-right" viewBox="0 0 24 24"><path d="M13 6l6 6-6 6"/><path d="M6 6l6 6-6 6"/></symbol>
+  <symbol id="i-profile" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><path d="M16 4.9a3.5 3.5 0 0 1 0 6.2"/><path d="M17.5 14.6a6.5 6.5 0 0 1 4 5.9"/></symbol>
+  <symbol id="i-user-check" viewBox="0 0 24 24"><circle cx="9.5" cy="8" r="3.5"/><path d="M3 20.5a6.5 6.5 0 0 1 13 0"/><path d="M15.5 12.5l2 2 4-4"/></symbol>
+  <symbol id="i-user-x" viewBox="0 0 24 24"><circle cx="9.5" cy="8" r="3.5"/><path d="M3 20.5a6.5 6.5 0 0 1 13 0"/><path d="M16 11.5l5 5"/><path d="M21 11.5l-5 5"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="16" r="4.5"/><path d="M11.2 12.8 19 5"/><path d="M15.5 8.5 18 11"/><path d="M18 6l2.5 2.5"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M3 7.5l9 6 9-6"/></symbol>
+  <symbol id="i-change-password" viewBox="0 0 24 24"><path d="M5.5 10.5V7a3 3 0 0 1 6 0v3.5"/><path d="M14 14.34V12.5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2V17a2 2 0 0 0 2 2h4.34"/><circle cx="8.5" cy="14.75" r="1.25"/><path d="M14 20l1.06-3.18 4.6-4.6 2.12 2.12-4.6 4.6z"/></symbol>
+  <symbol id="i-change-email" viewBox="0 0 24 24"><path d="M17 11.5V5a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h7.5"/><path d="M2 5l6.4 4.4a1.9 1.9 0 0 0 2.2 0L17 5"/><path d="M12 16h8.5"/><path d="M18.6 14.1l1.9 1.9-1.9 1.9"/><path d="M20.5 20H12"/><path d="M13.9 18.1L12 20l1.9 1.9"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1c.5-.1.9-.1 1.4-.1 6 0 9.5 6 9.5 6a16 16 0 0 1-2.3 3"/><path d="M6.6 7.4A16 16 0 0 0 2.5 12s3.5 6 9.5 6c1.5 0 2.8-.4 4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8"/><path d="M6.5 6.8a7.5 7.5 0 1 0 11 0"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.2 12.3l2.6 2.6 5-5.4"/></symbol>
+  <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.2 9.2l5.6 5.6"/><path d="M14.8 9.2l-5.6 5.6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><path d="M7 9.5l2.5 2.5L7 14.5"/><path d="M12 14.5h5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/></symbol>
+  <symbol id="i-memory" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="2"/><path d="M9 3v2.5"/><path d="M15 3v2.5"/><path d="M9 18.5V21"/><path d="M15 18.5V21"/></symbol>
+  <symbol id="i-bug" viewBox="0 0 24 24"><ellipse cx="12" cy="13.5" rx="3.5" ry="4.5"/><path d="M9.8 8.6a2.2 2.2 0 0 1 4.4 0"/><path d="M10.6 6.4 9.2 4.8"/><path d="M13.4 6.4l1.4-1.6"/><path d="M4.5 12h3.6"/><path d="M15.9 12h3.6"/></symbol>
+  <symbol id="i-alert-triangle" viewBox="0 0 24 24"><path d="M10.3 4.9 3.6 17.1A2 2 0 0 0 5.3 20h13.4a2 2 0 0 0 1.7-2.9L13.7 4.9a2 2 0 0 0-3.4 0Z"/><path d="M12 10v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 1-8.5 8.5"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6.5 3.5h11"/><path d="M6.5 20.5h11"/><path d="M7.5 3.5v4c0 2 4.5 2.5 4.5 4.5s-4.5 2.5-4.5 4.5v4"/><path d="M16.5 3.5v4c0 2-4.5 2.5-4.5 4.5s4.5 2.5 4.5 4.5v4"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 8 5 12l3.5 4"/><path d="M15.5 8 19 12l-3.5 4"/><path d="M13.5 6.5 10.5 17.5"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5"/><path d="M9 13h6"/><path d="M9 16.5h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h3.6l2 2.5H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5 3.5 8l8.5 4.5L20.5 8z"/><path d="M3.5 12l8.5 4.5 8.5-4.5"/><path d="M3.5 16l8.5 4.5 8.5-4.5"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 11.2V5.5A2 2 0 0 1 5.5 3.5h5.7a2 2 0 0 1 1.4.6l7.8 7.8a2 2 0 0 1 0 2.8l-5.7 5.7a2 2 0 0 1-2.8 0l-7.8-7.8a2 2 0 0 1-.6-1.4Z"/><path d="M7.5 7.5h.01"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.8l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 10l5.9-.9z"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><path d="M12 3.5c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3Z"/><path d="M4 6.5v11c0 1.7 3.6 3 8 3s8-1.3 8-3v-11"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+  <symbol id="i-clipboard-check" viewBox="0 0 24 24"><path d="M9 4.5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="3.5" rx="1"/><path d="M9 13.5l2 2 4-4"/></symbol>
+  <symbol id="i-lightbulb" viewBox="0 0 24 24"><path d="M12 3.5c-3.3 0-6 2.7-6 6 0 2.1 1.1 4 2.7 5.1.5.4.8 1 .8 1.7v.7h5v-.7c0-.7.3-1.3.8-1.7C16.9 13.5 18 11.6 18 9.5c0-3.3-2.7-6-6-6Z"/><path d="M9.5 20h5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3.5 13.5 6 5.5h12l2.5 8v5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 13.5H8l1 2.5h6l1-2.5h4.5"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5.5h16l-6.5 7.5v5.5l-3 1.5V13z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14.4 6.1l3 3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15"/><path d="M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7"/><path d="M6.5 7l1 11.5a2 2 0 0 0 2 1.8h5a2 2 0 0 0 2-1.8l1-11.5"/><path d="M10 11v5"/><path d="M14 11v5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-8-8c2.2 0 4.4.9 6 2.4L20 8"/><path d="M20 3v5h-5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 9.5h10.5a5 5 0 0 1 0 10H9"/><path d="M7.5 6 4 9.5 7.5 13"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 19.5h15"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4.5"/><path d="M7.5 9 12 4.5 16.5 9"/><path d="M4.5 19.5h15"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.5 3.5 10.5 13.5"/><path d="M20.5 3.5l-6.5 17-3.5-7-7-3.5z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M8.5 15.5H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M8 4.5h8"/><path d="M9.5 4.5v5L7 13.5h10l-2.5-4v-5"/><path d="M12 13.5v6.5"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11 3.5 12.6 7.9 17 9.5 12.6 11.1 11 15.5 9.4 11.1 5 9.5 9.4 7.9Z"/><path d="M18 14.7 18.8 16.7 20.8 17.5 18.8 18.3 18 20.3 17.2 18.3 15.2 17.5 17.2 16.7Z"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4"/><path d="M5.5 5h12l-2 3.5 2 3.5h-12"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.3-8.2C.9 9.7 2.7 6 6.2 6c2 0 3.2 1.1 3.8 2 .6-.9 1.8-2 3.8-2 3.5 0 5.3 3.7 3.5 6.8C19 16.4 12 21 12 21z"/></symbol>
+  <symbol id="i-heart-filled" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><path d="M12 21s-7-4.6-9.3-8.2C.9 9.7 2.7 6 6.2 6c2 0 3.2 1.1 3.8 2 .6-.9 1.8-2 3.8-2 3.5 0 5.3 3.7 3.5 6.8C19 16.4 12 21 12 21z"/></g></symbol>
+  <symbol id="i-reply" viewBox="0 0 24 24"><path d="M20 5.5v5a3 3 0 0 1-3 3H6"/><path d="M10 9.5 6 13.5l4 4"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19.5V5"/><path d="M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 4.5v14.5"/><path d="M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19.5 12H5"/><path d="M11 6 5 12l6 6"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4.5 12H19"/><path d="M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 3.5 5.5 13.5h5l-1 7 7.5-10h-5z"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4.5v15"/><path d="M4 8l3-3.5L10 8"/><path d="M17 19.5v-15"/><path d="M14 16l3 3.5 3-3.5"/></symbol>
+  <symbol id="i-message" viewBox="0 0 24 24"><path d="M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3.5V16.5H6a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M4 9.5v4a1.5 1.5 0 0 0 1.5 1.5H7l5.5 4v-15L7 8H5.5A1.5 1.5 0 0 0 4 9.5Z"/><path d="M16.5 9.5a4 4 0 0 1 0 4"/><path d="M19 7a7.5 7.5 0 0 1 0 9"/></symbol>
+  <symbol id="i-help-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.8a2.3 2.3 0 1 1 3.5 2c-.7.5-1.3 1-1.3 1.9"/><path d="M12 16.8h.01"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 0 0-7.4 12.7L3.5 20.5l4.4-1.1A8.5 8.5 0 1 0 12 3.5Z"/><path d="M8.5 12h.01"/><path d="M12 12h.01"/><path d="M15.5 12h.01"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5H20"/><path d="M8.5 12H20"/><path d="M8.5 17.5H20"/><path d="M4.5 6.5h.01"/><path d="M4.5 12h.01"/><path d="M4.5 17.5h.01"/></symbol>
+  <symbol id="i-chart-bar" viewBox="0 0 24 24"><path d="M3 19.5h18"/><path d="M5.5 19.5v-8"/><path d="M9.5 19.5v-12"/><path d="M13.5 19.5v-6"/><path d="M17.5 19.5v-10"/></symbol>
+  <symbol id="i-chart-line" viewBox="0 0 24 24"><path d="M3.5 19.5h17"/><path d="M4.5 15.5l4-5 3.5 3 6-7.5"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.5 12.5h4l2-5.5 4 11 2.5-5.5h4.5"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="6.5" rx="1.5"/><rect x="3" y="13" width="18" height="6.5" rx="1.5"/><path d="M6.5 7.8h.01"/><path d="M6.5 16.3h.01"/></symbol>
+  <symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M4 13.5l2-7.4a1.5 1.5 0 0 1 1.4-1.1h9.2a1.5 1.5 0 0 1 1.4 1.1l2 7.4"/><rect x="3" y="13.5" width="18" height="6" rx="1.5"/><path d="M6.5 16.5h.01"/><path d="M9.5 16.5h.01"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17"/><path d="M8 3.5v3"/><path d="M16 3.5v3"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7.5 4.5h9v4.5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6.5H5v.5a3 3 0 0 0 2.5 3"/><path d="M16.5 6.5H19v.5a3 3 0 0 1-2.5 3"/><path d="M12 13.5v3"/><path d="M8.5 19.5h7"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 8h.01"/></symbol>
+</svg>
+
+<header class="topbar">
+    <div class="shell topbar-inner">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>OnlineJudge</a>
+        <nav class="mainnav" id="mainnav" aria-label="主导航">
+            <a href="/" data-nav="home"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>首页</a>
+            <a href="/all_questions" data-nav="problems"><svg class="ico" aria-hidden="true"><use href="#i-list-checks"/></svg>题库</a>
+            <a href="/forum" data-nav="forum"><svg class="ico" aria-hidden="true"><use href="#i-forum"/></svg>论坛</a>
+            <a href="/submissions" data-nav="submissions"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>提交记录</a>
+        </nav>
+        <div class="topbar-right">
+            <button type="button" class="theme-toggle" id="theme-toggle" aria-label="切换到亮色主题" title="切换到亮色主题">
+                <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z"></path></svg>
+                <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"></path></svg>
+            </button>
+            <div class="nav-auth" id="nav-auth">
+                <a class="btn btn-sm btn-ghost" href="/login.html">登录</a>
+                <a class="btn btn-sm btn-primary" href="/register.html">注册</a>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="shell page">
+
+<div class="page-head">
+    <div>
+        <p class="micro" style="margin:0 0 6px">ICON LIBRARY</p>
+        <h1 class="page-title">图标库</h1>
+    </div>
+    <p class="page-sub">共 90 个线性图标（83 个新增、7 个沿用仓库现有文件）。24×24 网格、1.5 描边、圆角端点、<code>currentColor</code> 取色，与站点现有图标同一套规范，自动适配明暗主题。</p>
+</div>
+
+<!-- ============ 1. 规范 ============ -->
+<section class="panel">
+    <div class="panel-hd"><span class="panel-title">绘制规范</span><span class="count">全部图标共用</span></div>
+    <div class="panel-body">
+        <div class="grid grid-4">
+            <div class="stat"><span class="micro stat-label">网格</span><span class="stat-num">24<small>×24</small></span><span class="stat-foot">四周留 2px 安全边，主体落在 3–21</span></div>
+            <div class="stat"><span class="micro stat-label">描边</span><span class="stat-num">1.5<small>px</small></span><span class="stat-foot">圆角端点与连接，无填充</span></div>
+            <div class="stat"><span class="micro stat-label">取色</span><span class="stat-num">1em<small>随字号</small></span><span class="stat-foot">stroke 用 currentColor，跟随文字颜色</span></div>
+            <div class="stat"><span class="micro stat-label">数量</span><span class="stat-num">90<small>个</small></span><span class="stat-foot">7 个沿用现有文件，其余为新增</span></div>
+        </div>
+        <div class="grid grid-2" style="margin-top:14px">
+            <div class="panel panel--sunk">
+                <div class="panel-hd"><span class="panel-title">尺寸梯度</span><span class="count">14 / 16 / 20 / 24 / 32 / 48</span></div>
+                <div class="panel-body">
+                    <div class="ico-ramp">
+                        <span><svg class="ico ico--14" aria-hidden="true"><use href="#i-search"/></svg>14</span>
+                        <span><svg class="ico ico--16" aria-hidden="true"><use href="#i-search"/></svg>16</span>
+                        <span><svg class="ico ico--20" aria-hidden="true"><use href="#i-search"/></svg>20</span>
+                        <span><svg class="ico ico--24" aria-hidden="true"><use href="#i-search"/></svg>24</span>
+                        <span><svg class="ico ico--32" aria-hidden="true"><use href="#i-search"/></svg>32</span>
+                        <span><svg class="ico ico--48" aria-hidden="true"><use href="#i-search"/></svg>48</span>
+                    </div>
+                    <p class="demo-note">菜单内 15px（现有 <code>.mi</code>）、按钮内 14px（<code>.btn svg</code> 已约定）、正文 1em。低于 14px 时细节会糊，图标均按 15px 可读设计。</p>
+                </div>
+            </div>
+            <div class="panel panel--sunk">
+                <div class="panel-hd"><span class="panel-title">语义色</span><span class="count">复用站点主题变量</span></div>
+                <div class="panel-body">
+                    <div class="ico-colors">
+                        <span><svg class="ico ico--20 ico--accent" aria-hidden="true"><use href="#i-star"/></svg>accent</span>
+                        <span><svg class="ico ico--20 ico--ok" aria-hidden="true"><use href="#i-check-circle"/></svg>AC</span>
+                        <span><svg class="ico ico--20 ico--bad" aria-hidden="true"><use href="#i-x-circle"/></svg>WA</span>
+                        <span><svg class="ico ico--20 ico--warn" aria-hidden="true"><use href="#i-clock"/></svg>TLE</span>
+                        <span><svg class="ico ico--20 ico--pend" aria-hidden="true"><use href="#i-loader"/></svg>PENDING</span>
+                        <span><svg class="ico ico--20 ico--muted" aria-hidden="true"><use href="#i-info"/></svg>muted</span>
+                    </div>
+                    <p class="demo-note">判题结果色直接用 <code>--v-ac / --v-wa / --v-warn / --v-pend</code>，与现有 <code>.pill.v-*</code> 完全一致，图标与胶囊同色。</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ============ 2. 场景示例 ============ -->
+<section class="panel" style="margin-top:16px">
+    <div class="panel-hd"><span class="panel-title">场景示例</span><span class="count">用站点真实组件类名搭建</span></div>
+    <div class="panel-body">
+        <div class="stack">
+
+            <div>
+                <p class="micro" style="margin:0 0 8px">主导航</p>
+                <div class="navdemo">
+                    <a class="is-current"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>首页</a>
+                    <a><svg class="ico" aria-hidden="true"><use href="#i-list-checks"/></svg>题库</a>
+                    <a><svg class="ico" aria-hidden="true"><use href="#i-forum"/></svg>论坛</a>
+                    <a><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>提交记录</a>
+                    <a><svg class="ico" aria-hidden="true"><use href="#i-shield-check"/></svg>管理</a>
+                </div>
+                <p class="demo-note">顶栏已按此方案挂上图标（见本页顶部）。品牌标记建议从 CSS 方块换成 <code>logo-mark</code>，与 favicon 的 <code>&lt;/&gt;</code> 呼应。</p>
+            </div>
+
+            <div>
+                <p class="micro" style="margin:0 0 8px">按钮</p>
+                <div class="ops" style="display:flex;flex-wrap:wrap;gap:8px">
+                    <a class="btn btn-primary"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg>提交代码</a>
+                    <a class="btn"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>重判这条提交</a>
+                    <a class="btn"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>预览题面</a>
+                    <a class="btn btn-ghost"><svg class="ico" aria-hidden="true"><use href="#i-filter"/></svg>筛选</a>
+                    <a class="btn btn-sm"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>新建题目</a>
+                    <a class="btn btn-sm"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>导出 CSV</a>
+                    <a class="btn btn-sm"><svg class="ico" aria-hidden="true"><use href="#i-arrow-left"/></svg>返回记录</a>
+                    <a class="btn btn-sm"><svg class="ico" aria-hidden="true"><use href="#i-undo"/></svg>恢复初始代码</a>
+                    <span class="admin-page" style="display:inline-flex;gap:8px">
+                        <a class="btn danger"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg>删除</a>
+                        <a class="btn danger"><svg class="ico" aria-hidden="true"><use href="#i-power"/></svg>下线</a>
+                    </span>
+                </div>
+                <p class="demo-note"><code>.btn svg</code> 已约定 14px，图标放进按钮即自动对齐；<code>.btn svg</code> 的 <code>fill:currentColor</code> 会把线性图标填实，<code>icons.css</code> 已针对性覆盖。</p>
+            </div>
+
+            <div>
+                <p class="micro" style="margin:0 0 8px">判题结果</p>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                    <span class="pill v-AC"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-check-circle"/></svg>AC</span>
+                    <span class="pill v-WA"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-x-circle"/></svg>WA</span>
+                    <span class="pill v-CE"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-terminal"/></svg>CE</span>
+                    <span class="pill v-TLE"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-clock"/></svg>TLE</span>
+                    <span class="pill v-MLE"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-memory"/></svg>MLE</span>
+                    <span class="pill v-RE"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-bug"/></svg>RE</span>
+                    <span class="pill v-SE"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-alert-triangle"/></svg>SE</span>
+                    <span class="pill v-PENDING"><svg class="ico ico--gap ico--spin" aria-hidden="true"><use href="#i-loader"/></svg>判题中</span>
+                    <span class="pill pill--lg v-AC"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-check-circle"/></svg>答案正确</span>
+                </div>
+                <p class="demo-note">8 种结果各有一个专属轮廓（对勾 / 叉 / 终端 / 时钟 / 芯片 / 虫 / 三角 / 旋转环），不依赖颜色也能区分；<code>判题中</code> 用 <code>.ico--spin</code> 旋转。</p>
+            </div>
+
+            <div>
+                <p class="micro" style="margin:0 0 8px">难度 · 状态 · 徽章 · 标签</p>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                    <span class="pill level easy">简单</span>
+                    <span class="pill level medium">中等</span>
+                    <span class="pill level hard">困难</span>
+                    <span class="pill st-pass"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-check"/></svg>通过</span>
+                    <span class="pill st-attempted">尝试过</span>
+                    <span class="pill plain dash">—</span>
+                    <span class="badge pin"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-pin"/></svg>置顶</span>
+                    <span class="badge feat"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-sparkles"/></svg>精华</span>
+                    <span class="badge sol"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-lightbulb"/></svg>题解</span>
+                    <span class="badge"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-check-circle"/></svg>已解决</span>
+                    <span class="tag"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-tag"/></svg>数组</span>
+                    <span class="tag"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-tag"/></svg>双指针</span>
+                </div>
+                <p class="demo-note">难度与「尝试过」已有颜色 + 文字，不再加图标：星标容易被读成收藏，<code>star</code> 留给每日一题与题单收藏位。状态类图标只给有明确含义的「通过 / 已解决 / 置顶 / 精华 / 题解」。</p>
+            </div>
+
+            <div>
+                <p class="micro" style="margin:0 0 8px">指标卡</p>
+                <div class="grid grid-4">
+                    <div class="panel stat"><span class="micro stat-label"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-hourglass"/></svg>待判题</span><span class="stat-num">12</span><span class="stat-foot">队列积压</span></div>
+                    <div class="panel stat stat--info"><span class="micro stat-label"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-loader"/></svg>判题中</span><span class="stat-num">3</span><span class="stat-foot">3 台判题机在线</span></div>
+                    <div class="panel stat stat--ok"><span class="micro stat-label"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-check-circle"/></svg>近 1 小时判完</span><span class="stat-num">128</span><span class="stat-foot">成功率 97%</span></div>
+                    <div class="panel stat stat--warn"><span class="micro stat-label"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-alert-triangle"/></svg>判题失败</span><span class="stat-num">4</span><span class="stat-foot">含 2 次后端失败</span></div>
+                </div>
+            </div>
+
+            <div class="admin-page">
+                <p class="micro" style="margin:0 0 8px">管理端标签栏与入口卡</p>
+                <div class="admin-tabs" style="position:static">
+                    <div class="admin-tabs-inner" style="padding-inline:0">
+                        <a class="current"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-list-checks"/></svg>题目管理</a>
+                        <a><svg class="ico ico--gap" aria-hidden="true"><use href="#i-layers"/></svg>题单管理</a>
+                        <a><svg class="ico ico--gap" aria-hidden="true"><use href="#i-users"/></svg>用户管理</a>
+                        <a><svg class="ico ico--gap" aria-hidden="true"><use href="#i-forum"/></svg>论坛管理</a>
+                        <a><svg class="ico ico--gap" aria-hidden="true"><use href="#i-list"/></svg>操作日志</a>
+                        <a><svg class="ico ico--gap" aria-hidden="true"><use href="#i-chart-bar"/></svg>运行指标</a>
+                        <a><svg class="ico ico--gap" aria-hidden="true"><use href="#i-mail"/></svg>邮件自检</a>
+                    </div>
+                </div>
+                <div class="entries-demo" style="margin-top:14px">
+                    <a class="entry"><span class="tile"><svg class="ico ico--20" aria-hidden="true"><use href="#i-list-checks"/></svg></span><span><strong>题目管理</strong><small>查看题库、编辑题目、维护 ACM 用例</small></span><span class="arrow"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+                    <a class="entry"><span class="tile"><svg class="ico ico--20" aria-hidden="true"><use href="#i-layers"/></svg></span><span><strong>题单管理</strong><small>维护公开题单与题单条目</small></span><span class="arrow"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+                    <a class="entry"><span class="tile"><svg class="ico ico--20" aria-hidden="true"><use href="#i-users"/></svg></span><span><strong>用户管理</strong><small>查看账号、调整角色、封禁或解封</small></span><span class="arrow"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+                    <a class="entry"><span class="tile"><svg class="ico ico--20" aria-hidden="true"><use href="#i-forum"/></svg></span><span><strong>论坛管理</strong><small>审核主题与回复、处理举报</small></span><span class="arrow"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+                    <a class="entry"><span class="tile"><svg class="ico ico--20" aria-hidden="true"><use href="#i-list"/></svg></span><span><strong>操作日志</strong><small>按动作、管理员、对象筛选管理操作</small></span><span class="arrow"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+                    <a class="entry"><span class="tile"><svg class="ico ico--20" aria-hidden="true"><use href="#i-chart-bar"/></svg></span><span><strong>运行指标</strong><small>队列积压、判题耗时、判题机在线状态</small></span><span class="arrow"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+                    <a class="entry"><span class="tile"><svg class="ico ico--20" aria-hidden="true"><use href="#i-mail"/></svg></span><span><strong>邮件自检</strong><small>查看发信配置、重试队列并发送测试邮件</small></span><span class="arrow"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+                    <a class="entry"><span class="tile"><svg class="ico ico--20" aria-hidden="true"><use href="#i-server"/></svg></span><span><strong>判题机</strong><small>在线状态、磁盘与后端失败记录</small></span><span class="arrow"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chevron-right"/></svg></span></a>
+                </div>
+                <p class="demo-note">入口卡现在用 <code>▤ ◍ ◷ ▦ ✎ ⌘ ✉</code> 七个字体符号当图标，跨系统渲染不一致、语义也不对（<code>⌘</code> 是 Mac 命令键），建议整体换成这一组。</p>
+            </div>
+
+            <div class="grid grid-2">
+                <div>
+                    <p class="micro" style="margin:0 0 8px">表单字段</p>
+                    <div class="grid grid-2">
+                        <div class="field">
+                            <label class="label"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-profile"/></svg>账号</label>
+                            <input class="input" placeholder="用户名或邮箱">
+                        </div>
+                        <div class="field">
+                            <label class="label"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-lock"/></svg>密码</label>
+                            <input class="input" type="password" placeholder="输入密码">
+                        </div>
+                        <div class="field">
+                            <label class="label"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-mail"/></svg>邮箱</label>
+                            <input class="input" placeholder="you@example.com">
+                        </div>
+                        <div class="field">
+                            <label class="label"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-key"/></svg>验证码</label>
+                            <input class="input" placeholder="6 位数字">
+                        </div>
+                    </div>
+                    <div class="admin-page" style="margin-top:12px">
+                        <div class="search"><svg class="ico ico--16" aria-hidden="true"><use href="#i-search"/></svg><input placeholder="题号或标题，例如 13 或 A+B"></div>
+                        <p class="demo-note">管理端三个搜索框现在用 <code>⌕</code>（U+2315），这个字符在多数系统里没有字形，会渲染成方框或错位符号。</p>
+                    </div>
+                </div>
+                <div>
+                    <p class="micro" style="margin:0 0 8px">用户菜单</p>
+                    <div class="usermenu usermenu-demo">
+                        <div class="usermenu-head">当前用户 · zhangsan</div>
+                        <a><svg class="ico" aria-hidden="true"><use href="#i-profile"/></svg><span>我的主页</span></a>
+                        <a><svg class="ico" aria-hidden="true"><use href="#i-change-password"/></svg><span>修改密码</span></a>
+                        <a><svg class="ico" aria-hidden="true"><use href="#i-change-email"/></svg><span>换绑邮箱</span></a>
+                        <a><svg class="ico" aria-hidden="true"><use href="#i-shield-check"/></svg><span>管理后台</span></a>
+                        <a class="usermenu-quit"><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg><span>退出登录</span></a>
+                    </div>
+                    <p class="demo-note">这五枚图标已存在于 <code>nav-arena.js</code>（内联），与本库 <code>profile / change-password / change-email / shield-check / logout</code> 一一对应，可直接换成 <code>&lt;use&gt;</code> 引用。</p>
+                </div>
+            </div>
+
+            <div class="grid grid-2">
+                <div>
+                    <p class="micro" style="margin:0 0 8px">空状态</p>
+                    <div class="panel"><div class="panel-body">
+                        <div class="empty">
+                            <svg class="ico ico--48" aria-hidden="true" style="color:var(--muted);margin-bottom:10px"><use href="#i-inbox"/></svg>
+                            <strong>没有匹配的题目</strong>
+                            换个关键词，或清除筛选条件再试一次。
+                        </div>
+                    </div></div>
+                </div>
+                <div>
+                    <p class="micro" style="margin:0 0 8px">错误页</p>
+                    <div class="panel error-panel" style="margin:0"><div class="panel-body">
+                        <svg class="ico ico--48 ico--accent" aria-hidden="true"><use href="#i-compass"/></svg>
+                        <div class="error-code">404</div>
+                        <p class="error-title">题目不存在</p>
+                        <p class="error-msg">这道题可能已下线，或链接里的题号有误。</p>
+                        <div class="error-actions">
+                            <a class="btn btn-primary"><svg class="ico" aria-hidden="true"><use href="#i-list-checks"/></svg>返回题库</a>
+                            <a class="btn"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>回到首页</a>
+                        </div>
+                    </div></div>
+                </div>
+            </div>
+
+            <div>
+                <p class="micro" style="margin:0 0 8px">论坛版块</p>
+                <div class="grid grid-3">
+                    <a class="panel board-card"><h3><svg class="ico ico--accent" aria-hidden="true"><use href="#i-megaphone"/></svg>站务公告</h3><p>站点公告、规则与维护通知</p><span class="micro">1 个主题</span></a>
+                    <a class="panel board-card"><h3><svg class="ico ico--accent" aria-hidden="true"><use href="#i-help-circle"/></svg>提问求助</h3><p>环境、使用与题目之外的疑问</p><span class="micro">2 个主题</span></a>
+                    <a class="panel board-card"><h3><svg class="ico ico--accent" aria-hidden="true"><use href="#i-chat"/></svg>闲聊灌水</h3><p>学习之外的闲聊</p><span class="micro">1 个主题</span></a>
+                </div>
+            </div>
+
+            <div>
+                <p class="micro" style="margin:0 0 8px">题库表格</p>
+                <div class="panel"><div class="table-wrap">
+                    <table class="tbl">
+                        <thead><tr><th>题号</th><th>标题</th><th>难度</th><th>限制</th><th>状态</th><th>标签</th></tr></thead>
+                        <tbody>
+                            <tr class="easy">
+                                <td class="c-num"><a>#1</a></td>
+                                <td class="c-title"><a>判断回文数</a></td>
+                                <td><span class="pill level easy">简单</span></td>
+                                <td class="c-tight"><svg class="ico ico--14 ico--muted" aria-hidden="true"><use href="#i-clock"/></svg> 1s &nbsp; <svg class="ico ico--14 ico--muted" aria-hidden="true"><use href="#i-memory"/></svg> 30MB</td>
+                                <td><span class="pill st-pass"><svg class="ico ico--gap" aria-hidden="true"><use href="#i-check"/></svg>通过</span></td>
+                                <td class="c-tags"><span class="tags"><span class="tag">字符串</span></span></td>
+                            </tr>
+                            <tr class="medium">
+                                <td class="c-num"><a>#6</a></td>
+                                <td class="c-title"><a>反转字符串</a></td>
+                                <td><span class="pill level medium">中等</span></td>
+                                <td class="c-tight"><svg class="ico ico--14 ico--muted" aria-hidden="true"><use href="#i-clock"/></svg> 1s &nbsp; <svg class="ico ico--14 ico--muted" aria-hidden="true"><use href="#i-memory"/></svg> 30MB</td>
+                                <td><span class="pill st-attempted">尝试过</span></td>
+                                <td class="c-tags"><span class="tags"><span class="tag">双指针</span></span></td>
+                            </tr>
+                            <tr class="hard">
+                                <td class="c-num"><a>#12</a></td>
+                                <td class="c-title"><a>LRU 缓存实现</a></td>
+                                <td><span class="pill level hard">困难</span></td>
+                                <td class="c-tight"><svg class="ico ico--14 ico--muted" aria-hidden="true"><use href="#i-clock"/></svg> 2s &nbsp; <svg class="ico ico--14 ico--muted" aria-hidden="true"><use href="#i-memory"/></svg> 64MB</td>
+                                <td><span class="pill plain dash">—</span></td>
+                                <td class="c-tags"><span class="tags"><span class="tag">哈希</span><span class="tag">链表</span></span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div></div>
+                <p class="demo-note">「限制」列原来只有 <code>1s / 30000 KB</code> 纯文本，加时钟与芯片图标后一眼能分清两个维度。</p>
+            </div>
+
+            <div>
+                <p class="micro" style="margin:0 0 8px">分页</p>
+                <div class="panel"><div class="pager" style="border-top:0">
+                    <a class="pg-edge"><svg class="ico ico--14" aria-hidden="true"><use href="#i-chevrons-left"/></svg></a>
+                    <a class="pg-step"><svg class="ico ico--14" aria-hidden="true"><use href="#i-chevron-left"/></svg>上一页</a>
+                    <a class="pg-num current">1</a>
+                    <a class="pg-num">2</a>
+                    <a class="pg-num">3</a>
+                    <span class="pg-ellipsis">…</span>
+                    <a class="pg-num">7</a>
+                    <a class="pg-step">下一页<svg class="ico ico--14" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>
+                    <a class="pg-edge"><svg class="ico ico--14" aria-hidden="true"><use href="#i-chevrons-right"/></svg></a>
+                </div></div>
+            </div>
+
+        </div>
+    </div>
+</section>
+
+<!-- ============ 3. 现状：字符图标替换清单 ============ -->
+<section class="panel" style="margin-top:16px">
+    <div class="panel-hd"><span class="panel-title">现状盘点：现在用字符当图标的地方</span><span class="count">共 26 处</span></div>
+    <div class="panel-body">
+        <table class="gtable">
+            <thead><tr><th>位置</th><th>现状</th><th>建议图标</th><th>说明</th></tr></thead>
+            <tbody>
+                <tr><td>管理后台入口卡 ×7<br><span class="micro">admin.html</span></td><td class="old">▤ ◍ ◷ ▦ ✎ ⌘ ✉</td><td><code>list-checks / layers / users / forum / list / chart-bar / mail</code></td><td>字体符号跨系统渲染不一致，<code>⌘</code> 语义还是 Mac 命令键</td></tr>
+                <tr><td>入口卡右侧箭头 ×7</td><td class="old">→</td><td><code>chevron-right</code></td><td>字符箭头基线与文字不齐</td></tr>
+                <tr><td>管理端搜索框 ×3<br><span class="micro">题目 / 题单 / 用户</span></td><td class="old">⌕</td><td><code>search</code></td><td>U+2315 在多数系统缺字形，会渲染成方框</td></tr>
+                <tr><td>新建按钮 ×2</td><td class="old">＋</td><td><code>plus</code></td><td>全角加号字宽过大，与文字间距不均</td></tr>
+                <tr><td>返回链接 ×3</td><td class="old">←</td><td><code>arrow-left</code></td><td>同上</td></tr>
+                <tr><td>提示条对勾 ×2</td><td class="old">✓</td><td><code>check</code></td><td>与胶囊、徽章里的图标风格统一</td></tr>
+                <tr><td>首页「去做题 →」</td><td class="old">→</td><td><code>arrow-right</code></td><td>同上</td></tr>
+            </tbody>
+        </table>
+        <p class="demo-note">另有 3 处已经是内联 SVG（主题切换、密码眼睛、帖子点赞），风格与本库一致，可直接换成 <code>&lt;use&gt;</code> 引用以便统一维护。</p>
+    </div>
+</section>
+
+<!-- ============ 4. 图标清单 ============ -->
+
+    <section class="panel">
+      <div class="panel-hd">
+        <span class="panel-title">品牌与导航</span>
+        <span class="count">15 个</span>
+      </div>
+      <div class="panel-body">
+        <div class="ico-grid">
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-logo-mark"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">logo-mark</code>
+              <span class="ico-label">站点标志</span>
+            </span>
+          </div>
+          <p class="ico-use">导航品牌标记，与 favicon 呼应</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-home"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">home</code>
+              <span class="ico-label">首页</span>
+            </span>
+          </div>
+          <p class="ico-use">主导航「首页」</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-list-checks"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">list-checks</code>
+              <span class="ico-label">题库</span>
+            </span>
+          </div>
+          <p class="ico-use">主导航「题库」、题目管理</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-forum"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">forum</code>
+              <span class="ico-label">论坛</span>
+            </span>
+          </div>
+          <p class="ico-use">主导航「论坛」、论坛管理</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-history"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">history</code>
+              <span class="ico-label">提交记录</span>
+            </span>
+          </div>
+          <p class="ico-use">主导航「提交记录」、最近提交</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-shield-check"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">shield-check</code>
+              <span class="ico-label">管理后台</span>
+            </span>
+          </div>
+          <p class="ico-use">导航「管理」、设为管理员</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-moon"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">moon</code>
+              <span class="ico-label">暗色主题</span>
+            </span>
+          </div>
+          <p class="ico-use">主题切换（暗色态）</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-sun"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">sun</code>
+              <span class="ico-label">亮色主题</span>
+            </span>
+          </div>
+          <p class="ico-use">主题切换（亮色态）</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-menu"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">menu</code>
+              <span class="ico-label">菜单</span>
+            </span>
+          </div>
+          <p class="ico-use">移动端导航折叠</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chevron-down</code>
+              <span class="ico-label">展开</span>
+            </span>
+          </div>
+          <p class="ico-use">下拉菜单、用户菜单箭头</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chevron-up"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chevron-up</code>
+              <span class="ico-label">收起</span>
+            </span>
+          </div>
+          <p class="ico-use">折叠区域</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chevron-left"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chevron-left</code>
+              <span class="ico-label">上一页</span>
+            </span>
+          </div>
+          <p class="ico-use">分页上一页</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chevron-right"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chevron-right</code>
+              <span class="ico-label">下一页</span>
+            </span>
+          </div>
+          <p class="ico-use">分页下一页、查看全部</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chevrons-left"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chevrons-left</code>
+              <span class="ico-label">首页</span>
+            </span>
+          </div>
+          <p class="ico-use">分页首页</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chevrons-right"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chevrons-right</code>
+              <span class="ico-label">尾页</span>
+            </span>
+          </div>
+          <p class="ico-use">分页尾页</p>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-hd">
+        <span class="panel-title">账号与权限</span>
+        <span class="count">15 个</span>
+      </div>
+      <div class="panel-body">
+        <div class="ico-grid">
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-profile"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">profile</code>
+              <span class="ico-label">个人中心</span>
+            </span>
+          </div>
+          <p class="ico-use">用户菜单「我的主页」、头像占位</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-users"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">users</code>
+              <span class="ico-label">用户管理</span>
+            </span>
+          </div>
+          <p class="ico-use">管理端「用户管理」、账号列表</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-user-check"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">user-check</code>
+              <span class="ico-label">设为管理员</span>
+            </span>
+          </div>
+          <p class="ico-use">用户管理「设为管理员」</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-user-x"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">user-x</code>
+              <span class="ico-label">封禁用户</span>
+            </span>
+          </div>
+          <p class="ico-use">用户管理「封禁」</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-login"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">login</code>
+              <span class="ico-label">登录</span>
+            </span>
+          </div>
+          <p class="ico-use">登录按钮</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-logout"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">logout</code>
+              <span class="ico-label">退出登录</span>
+            </span>
+          </div>
+          <p class="ico-use">用户菜单「退出登录」</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-lock"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">lock</code>
+              <span class="ico-label">密码</span>
+            </span>
+          </div>
+          <p class="ico-use">密码字段、修改密码</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-key"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">key</code>
+              <span class="ico-label">找回密码</span>
+            </span>
+          </div>
+          <p class="ico-use">忘记密码、重置密码</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-mail"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">mail</code>
+              <span class="ico-label">邮箱</span>
+            </span>
+          </div>
+          <p class="ico-use">邮箱字段、邮件自检</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-change-password"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">change-password</code>
+              <span class="ico-label">修改密码</span>
+            </span>
+          </div>
+          <p class="ico-use">用户菜单「修改密码」</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-change-email"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">change-email</code>
+              <span class="ico-label">换绑邮箱</span>
+            </span>
+          </div>
+          <p class="ico-use">用户菜单「换绑邮箱」</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-eye"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">eye</code>
+              <span class="ico-label">显示</span>
+            </span>
+          </div>
+          <p class="ico-use">密码可见性、恢复帖子</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-eye-off"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">eye-off</code>
+              <span class="ico-label">隐藏</span>
+            </span>
+          </div>
+          <p class="ico-use">密码可见性、隐藏帖子</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-power"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">power</code>
+              <span class="ico-label">下线</span>
+            </span>
+          </div>
+          <p class="ico-use">题目「下线」、用户「强制下线」</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-ban"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">ban</code>
+              <span class="ico-label">封禁</span>
+            </span>
+          </div>
+          <p class="ico-use">账号封禁、已封禁状态</p>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-hd">
+        <span class="panel-title">判题结果</span>
+        <span class="count">9 个</span>
+      </div>
+      <div class="panel-body">
+        <div class="ico-grid">
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-check-circle"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">check-circle</code>
+              <span class="ico-label">答案正确</span>
+            </span>
+          </div>
+          <p class="ico-use">AC 结果、已通过、已发送</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-x-circle"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">x-circle</code>
+              <span class="ico-label">答案错误</span>
+            </span>
+          </div>
+          <p class="ico-use">WA 结果、最终失败、已驳回</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-terminal"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">terminal</code>
+              <span class="ico-label">编译错误</span>
+            </span>
+          </div>
+          <p class="ico-use">CE 结果、运行输出、错误输出</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-clock"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">clock</code>
+              <span class="ico-label">时间</span>
+            </span>
+          </div>
+          <p class="ico-use">TLE 结果、时间限制、平均耗时</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-memory"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">memory</code>
+              <span class="ico-label">内存</span>
+            </span>
+          </div>
+          <p class="ico-use">MLE 结果、内存限制、平均内存</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-bug"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">bug</code>
+              <span class="ico-label">运行错误</span>
+            </span>
+          </div>
+          <p class="ico-use">RE 结果</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-alert-triangle"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">alert-triangle</code>
+              <span class="ico-label">系统错误</span>
+            </span>
+          </div>
+          <p class="ico-use">SE 结果、活动告警、终止原因</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-loader"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">loader</code>
+              <span class="ico-label">判题中</span>
+            </span>
+          </div>
+          <p class="ico-use">判题中、加载中（配 .ico--spin）</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-hourglass"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">hourglass</code>
+              <span class="ico-label">待判题</span>
+            </span>
+          </div>
+          <p class="ico-use">待判题、排队等待、待发送</p>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-hd">
+        <span class="panel-title">题目与内容</span>
+        <span class="count">11 个</span>
+      </div>
+      <div class="panel-body">
+        <div class="ico-grid">
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-code"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">code</code>
+              <span class="ico-label">代码 / 语言</span>
+            </span>
+          </div>
+          <p class="ico-use">代码编辑器、语言分布</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-file-text"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">file-text</code>
+              <span class="ico-label">题目描述</span>
+            </span>
+          </div>
+          <p class="ico-use">题目描述、题面预览、文档</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-folder"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">folder</code>
+              <span class="ico-label">目录</span>
+            </span>
+          </div>
+          <p class="ico-use">题目目录、孤儿目录</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-layers"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">layers</code>
+              <span class="ico-label">题单 / 模式</span>
+            </span>
+          </div>
+          <p class="ico-use">题单列表、题单管理、模式分布</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-tag"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">tag</code>
+              <span class="ico-label">标签</span>
+            </span>
+          </div>
+          <p class="ico-use">题目标签、标签筛选</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-star"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">star</code>
+              <span class="ico-label">收藏 / 推荐</span>
+            </span>
+          </div>
+          <p class="ico-use">每日一题、题单收藏、精选位</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-database"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">database</code>
+              <span class="ico-label">数据 / 用例</span>
+            </span>
+          </div>
+          <p class="ico-use">用例管理、数据统计</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-clipboard-check"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">clipboard-check</code>
+              <span class="ico-label">用例</span>
+            </span>
+          </div>
+          <p class="ico-use">用例管理、提交摘要</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-lightbulb"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">lightbulb</code>
+              <span class="ico-label">题解</span>
+            </span>
+          </div>
+          <p class="ico-use">题解标识、写题解</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-inbox"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">inbox</code>
+              <span class="ico-label">空状态</span>
+            </span>
+          </div>
+          <p class="ico-use">空搜索结果、暂无提交、暂无主题</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-compass"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">compass</code>
+              <span class="ico-label">找不到页面</span>
+            </span>
+          </div>
+          <p class="ico-use">404 错误页、空结果提示</p>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-hd">
+        <span class="panel-title">操作</span>
+        <span class="count">26 个</span>
+      </div>
+      <div class="panel-body">
+        <div class="ico-grid">
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-search"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">search</code>
+              <span class="ico-label">搜索</span>
+            </span>
+          </div>
+          <p class="ico-use">搜索框、搜索按钮</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-filter"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">filter</code>
+              <span class="ico-label">筛选</span>
+            </span>
+          </div>
+          <p class="ico-use">筛选按钮、筛选栏</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-plus"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">plus</code>
+              <span class="ico-label">新建 / 添加</span>
+            </span>
+          </div>
+          <p class="ico-use">新建题目、添加用例、发布主题</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-pencil"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">pencil</code>
+              <span class="ico-label">编辑</span>
+            </span>
+          </div>
+          <p class="ico-use">编辑按钮、编辑题单</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-trash"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">trash</code>
+              <span class="ico-label">删除</span>
+            </span>
+          </div>
+          <p class="ico-use">删除按钮、清理孤儿目录</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-check"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">check</code>
+              <span class="ico-label">确认</span>
+            </span>
+          </div>
+          <p class="ico-use">保存、采纳、处理、已发送</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-x"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">x</code>
+              <span class="ico-label">取消 / 移除</span>
+            </span>
+          </div>
+          <p class="ico-use">取消、移除、驳回、关闭</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-refresh"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">refresh</code>
+              <span class="ico-label">重判 / 重试</span>
+            </span>
+          </div>
+          <p class="ico-use">重判提交、重试发送、重新加载</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-undo"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">undo</code>
+              <span class="ico-label">恢复 / 还原</span>
+            </span>
+          </div>
+          <p class="ico-use">恢复本地内容、恢复初始代码、恢复题目</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-download"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">download</code>
+              <span class="ico-label">导出 / 下载</span>
+            </span>
+          </div>
+          <p class="ico-use">导出 CSV、下载数据</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-upload"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">upload</code>
+              <span class="ico-label">提交代码</span>
+            </span>
+          </div>
+          <p class="ico-use">提交代码、上传文件</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-send"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">send</code>
+              <span class="ico-label">发送</span>
+            </span>
+          </div>
+          <p class="ico-use">发送邮件、发送测试邮件</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-play"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">play</code>
+              <span class="ico-label">运行</span>
+            </span>
+          </div>
+          <p class="ico-use">运行代码、平均墙钟运行</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-copy"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">copy</code>
+              <span class="ico-label">复制</span>
+            </span>
+          </div>
+          <p class="ico-use">复制代码、复制提交编号</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-pin"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">pin</code>
+              <span class="ico-label">置顶</span>
+            </span>
+          </div>
+          <p class="ico-use">置顶帖子、取消置顶</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-sparkles"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">sparkles</code>
+              <span class="ico-label">精华</span>
+            </span>
+          </div>
+          <p class="ico-use">精华帖子、精华标识</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-flag"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">flag</code>
+              <span class="ico-label">举报</span>
+            </span>
+          </div>
+          <p class="ico-use">举报帖子、举报队列</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-heart"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">heart</code>
+              <span class="ico-label">点赞</span>
+            </span>
+          </div>
+          <p class="ico-use">点赞按钮（未点赞）</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-heart-filled"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">heart-filled</code>
+              <span class="ico-label">已点赞</span>
+            </span>
+          </div>
+          <p class="ico-use">点赞按钮（已点赞）</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-reply"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">reply</code>
+              <span class="ico-label">回复</span>
+            </span>
+          </div>
+          <p class="ico-use">回复帖子、发表回复</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-arrow-up"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">arrow-up</code>
+              <span class="ico-label">上移</span>
+            </span>
+          </div>
+          <p class="ico-use">题单题目上移</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-arrow-down"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">arrow-down</code>
+              <span class="ico-label">下移</span>
+            </span>
+          </div>
+          <p class="ico-use">题单题目下移</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-arrow-left"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">arrow-left</code>
+              <span class="ico-label">返回</span>
+            </span>
+          </div>
+          <p class="ico-use">返回列表、返回记录</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-arrow-right"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">arrow-right</code>
+              <span class="ico-label">查看全部</span>
+            </span>
+          </div>
+          <p class="ico-use">查看全部、前进</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-zap"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">zap</code>
+              <span class="ico-label">即时反馈</span>
+            </span>
+          </div>
+          <p class="ico-use">判题说明「反馈」、快速响应</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-sort"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">sort</code>
+              <span class="ico-label">排序</span>
+            </span>
+          </div>
+          <p class="ico-use">排序说明、列表排序</p>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-hd">
+        <span class="panel-title">论坛</span>
+        <span class="count">4 个</span>
+      </div>
+      <div class="panel-body">
+        <div class="ico-grid">
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-message"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">message</code>
+              <span class="ico-label">主题</span>
+            </span>
+          </div>
+          <p class="ico-use">主题列表、我的主题、帖子</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-megaphone"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">megaphone</code>
+              <span class="ico-label">站务公告</span>
+            </span>
+          </div>
+          <p class="ico-use">版块「站务公告」</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-help-circle"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">help-circle</code>
+              <span class="ico-label">提问求助</span>
+            </span>
+          </div>
+          <p class="ico-use">版块「提问求助」、提问入口</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chat"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chat</code>
+              <span class="ico-label">闲聊灌水</span>
+            </span>
+          </div>
+          <p class="ico-use">版块「闲聊灌水」、讨论区</p>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-hd">
+        <span class="panel-title">管理端与指标</span>
+        <span class="count">10 个</span>
+      </div>
+      <div class="panel-body">
+        <div class="ico-grid">
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-list"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">list</code>
+              <span class="ico-label">操作日志</span>
+            </span>
+          </div>
+          <p class="ico-use">操作日志、日志列表</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chart-bar"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chart-bar</code>
+              <span class="ico-label">统计</span>
+            </span>
+          </div>
+          <p class="ico-use">运行指标、解题统计、结果分布</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-chart-line"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">chart-line</code>
+              <span class="ico-label">趋势</span>
+            </span>
+          </div>
+          <p class="ico-use">采样趋势、趋势图</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-activity"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">activity</code>
+              <span class="ico-label">活动</span>
+            </span>
+          </div>
+          <p class="ico-use">活动告警、实时活动</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-server"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">server</code>
+              <span class="ico-label">判题机</span>
+            </span>
+          </div>
+          <p class="ico-use">在线判题机、判题机列表</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-hard-drive"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">hard-drive</code>
+              <span class="ico-label">磁盘</span>
+            </span>
+          </div>
+          <p class="ico-use">磁盘空闲、存储状态</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-calendar"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">calendar</code>
+              <span class="ico-label">日期</span>
+            </span>
+          </div>
+          <p class="ico-use">日期筛选、热力图</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-grid"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">grid</code>
+              <span class="ico-label">热力图</span>
+            </span>
+          </div>
+          <p class="ico-use">提交热力图、网格视图</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-trophy"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">trophy</code>
+              <span class="ico-label">成就</span>
+            </span>
+          </div>
+          <p class="ico-use">解题统计、成就徽章</p>
+        </div>
+        <div class="ico-card">
+          <div class="ico-card-top">
+            <span class="ico-card-ico"><svg class="ico ico--24" aria-hidden="true"><use href="#i-info"/></svg></span>
+            <span class="ico-card-id">
+              <code class="ico-name">info</code>
+              <span class="ico-label">说明</span>
+            </span>
+          </div>
+          <p class="ico-use">说明文字、提示信息</p>
+        </div>
+        </div>
+      </div>
+    </section>
+
+<!-- ============ 5. 接入方式 ============ -->
+<section class="panel" style="margin-top:16px">
+    <div class="panel-hd"><span class="panel-title">接入方式</span><span class="count">三种，推荐第一种</span></div>
+    <div class="panel-body">
+        <div class="stack">
+            <div>
+                <p class="micro" style="margin:0 0 8px">① 页面内联 sprite（推荐）</p>
+<pre class="snippet">&lt;!-- 公共模板里放一次（nav_arena.html 顶部即可） --&gt;
+&lt;svg style="display:none" aria-hidden="true"&gt;
+  &lt;symbol id="i-search" viewBox="0 0 24 24"&gt;&lt;circle cx="11" cy="11" r="6.5"/&gt;&lt;path d="M16 16l4.5 4.5"/&gt;&lt;/symbol&gt;
+  …
+&lt;/svg&gt;
+
+&lt;!-- 任意位置使用：颜色跟随 currentColor，尺寸跟随字号 --&gt;
+&lt;svg class="ico"&gt;&lt;use href="#i-search"/&gt;&lt;/svg&gt;
+&lt;svg class="ico ico--20 ico--accent"&gt;&lt;use href="#i-star"/&gt;&lt;/svg&gt;
+&lt;span class="pill v-AC"&gt;&lt;svg class="ico ico--gap"&gt;&lt;use href="#i-check-circle"/&gt;&lt;/svg&gt;AC&lt;/span&gt;</pre>
+            </div>
+            <div>
+                <p class="micro" style="margin:0 0 8px">② 外部 sprite（需同源 http，<code>file://</code> 下不可用）</p>
+<pre class="snippet">&lt;svg class="ico"&gt;&lt;use href="/icons/sprite.svg#i-search"/&gt;&lt;/svg&gt;</pre>
+            </div>
+            <div>
+                <p class="micro" style="margin:0 0 8px">③ 单文件（不推荐：<code>&lt;img&gt;</code> 无法跟随 currentColor，暗色主题下会是黑图标）</p>
+<pre class="snippet">&lt;img src="/icons/search.svg" width="16" height="16" alt=""&gt;</pre>
+                <p class="demo-note">单文件仍随库提供，便于在 PPT、文档、邮件等场景直接引用；若必须用 <code>&lt;img&gt;</code>，请改用 CSS <code>mask-image</code> 以跟随主题色。</p>
+            </div>
+            <div>
+                <p class="micro" style="margin:0 0 8px">配套样式</p>
+<pre class="snippet">&lt;link rel="stylesheet" href="/ui/arena.css"&gt;
+&lt;link rel="stylesheet" href="/icons/icons.css"&gt;   &lt;!-- 需在 arena.css 之后引入 --&gt;</pre>
+                <p class="demo-note"><code>icons.css</code> 提供 <code>.ico</code> 基础类、<code>.ico--14…48</code> 尺寸、<code>.ico--accent/ok/bad/warn/pend/muted</code> 语义色、<code>.ico--spin</code> 旋转，并覆盖了站点里 <code>.btn svg</code>、<code>.avatar svg</code> 等对 <code>svg</code> 的 <code>fill:currentColor</code> 约定，避免线性图标被填实。</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+</main>
+
+<footer class="foot">
+    <div class="shell foot-inner">
+        <span>OnlineJudge · 在线评测</span>
+        <nav aria-label="页脚导航">
+            <a href="/all_questions">题库</a>
+            <a href="/problem_sets">题单</a>
+            <a href="/forum">论坛</a>
+            <a href="/submissions">提交记录</a>
+        </nav>
+        <span class="spacer"></span>
+        <span>图标库 · 90 个</span>
+    </div>
+</footer>
+<script src="../ui/nav-arena.js"></script>
+</body>
+</html>

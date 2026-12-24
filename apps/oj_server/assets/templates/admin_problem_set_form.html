@@ -7,6 +7,7 @@
     <title>{{head_title}} · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -16,14 +17,14 @@
 
     <div class="admin-tabs">
         <nav class="admin-tabs-inner" aria-label="管理导航">
-            <a href="/admin">管理后台</a>
-            <a href="/admin/problems">题目管理</a>
-            <a class="current" href="/admin/problem_sets">题单管理</a>
-            <a href="/admin/users">用户管理</a>
-            <a href="/admin/forum">论坛管理</a>
-            <a href="/admin/logs">操作日志</a>
-            <a href="/admin/metrics">运行指标</a>
-            <a href="/admin/mail">邮件自检</a>
+            <a href="/admin"><svg class="ico ico--16" aria-hidden="true"><use href="#i-grid"/></svg>管理后台</a>
+            <a href="/admin/problems"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list-checks"/></svg>题目管理</a>
+            <a class="current" href="/admin/problem_sets"><svg class="ico ico--16" aria-hidden="true"><use href="#i-layers"/></svg>题单管理</a>
+            <a href="/admin/users"><svg class="ico ico--16" aria-hidden="true"><use href="#i-users"/></svg>用户管理</a>
+            <a href="/admin/forum"><svg class="ico ico--16" aria-hidden="true"><use href="#i-forum"/></svg>论坛管理</a>
+            <a href="/admin/logs"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list"/></svg>操作日志</a>
+            <a href="/admin/metrics"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chart-bar"/></svg>运行指标</a>
+            <a href="/admin/mail"><svg class="ico ico--16" aria-hidden="true"><use href="#i-mail"/></svg>邮件自检</a>
         </nav>
     </div>
 
@@ -35,7 +36,7 @@
                 <p class="sub">标题与简介会展示在公开题单页；选择「私有」时只有管理员能看到。</p>
             </div>
             <div class="head-ops">
-                <a class="btn" href="/admin/problem_sets">返回列表</a>
+                <a class="btn" href="/admin/problem_sets"><svg class="ico ico--16" aria-hidden="true"><use href="#i-arrow-left"/></svg>返回列表</a>
             </div>
         </div>
 
@@ -59,7 +60,7 @@
                         <option value="0"{{#private_checked}} selected{{/private_checked}}>私有（仅管理员）</option>
                     </select>
                 </label>
-                <button class="btn primary" type="submit">保存</button>
+                <button class="btn primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-check"/></svg>保存</button>
                 {{#is_edit}}<a class="link" href="{{items_url}}" style="margin-left:14px;">去管理条目</a>{{/is_edit}}
             </form>
         </section>

@@ -6,6 +6,7 @@
     <title>{{heading}} · 论坛 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -21,7 +22,7 @@
             <p class="page-sub">
                 {{#board_ctx}}发布到版块 <a href="/forum/b/{{slug}}">{{name}}</a>{{/board_ctx}}
                 {{#question_ctx}}发布到题目 <a href="/forum/q/{{number}}">#{{number}} {{question_title}}</a> 的讨论区{{/question_ctx}}
-                {{#locked}}<span class="badge badge--accent">题解</span>{{/locked}}
+                {{#locked}}<span class="badge badge--mode">题解</span>{{/locked}}
             </p>
         </div>
     </div>
@@ -35,21 +36,21 @@
             <input type="hidden" name="kind" value="{{kind_value}}">
 
             <div class="field">
-                <label class="label" for="title">标题</label>
+                <label class="label" for="title"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-file-text"/></svg>标题</label>
                 <input class="input" id="title" name="title" type="text" maxlength="120" required
                        value="{{title_value}}" placeholder="一句话说清问题或主题（最多 120 字）">
             </div>
 
             <div class="field">
-                <label class="label" for="body">正文</label>
+                <label class="label" for="body"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-file-text"/></svg>正文</label>
                 <textarea class="textarea" id="body" name="body" rows="14" maxlength="20000" required
                           placeholder="支持 Markdown，最多 20000 字">{{body_value}}</textarea>
             </div>
 
             <div class="reply-actions">
-                <button class="btn btn-primary" type="submit">{{submit_text}}</button>
-                <button class="btn" type="button" id="preview-btn">预览</button>
-                <a class="btn btn-ghost" href="{{cancel_url}}">取消</a>
+                <button class="btn btn-primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-check"/></svg>{{submit_text}}</button>
+                <button class="btn" type="button" id="preview-btn"><svg class="ico ico--16" aria-hidden="true"><use href="#i-eye"/></svg>预览</button>
+                <a class="btn btn-ghost" href="{{cancel_url}}"><svg class="ico ico--16" aria-hidden="true"><use href="#i-x"/></svg>取消</a>
             </div>
             {{#edit}}<span class="micro">编辑后标题与正文会立即更新。</span>{{/edit}}
         </div>
@@ -65,7 +66,7 @@
         <input type="hidden" name="confirm" value="1">
         <span>删除后主题不可恢复。</span>
         <span class="spacer"></span>
-        <button class="btn btn-sm btn-danger" type="submit">删除这篇主题</button>
+        <button class="btn btn-sm btn-danger" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-trash"/></svg>删除这篇主题</button>
     </form>
     {{/edit}}
 </main>

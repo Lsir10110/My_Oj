@@ -66,12 +66,15 @@ namespace ns_view
         out += "<title>" + ErrorEscape(title) + " · OnlineJudge</title>\n";
         out += "<script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>\n";
         out += "<link rel=\"stylesheet\" href=\"/ui/arena.css\">\n";
+        out += "<link rel=\"stylesheet\" href=\"/icons/icons.css\">\n";
         out += "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n";
         out += "</head>\n<body>\n";
         out += "<a class=\"skip\" href=\"#main\">跳到主要内容</a>\n";
         out += ArenaNavHtml();
         out += "\n<main id=\"main\" class=\"shell page error-page\">\n";
         out += "<section class=\"panel error-panel\">\n<div class=\"panel-body\">\n";
+        const char *icon = (status >= 500) ? "alert-triangle" : "compass";
+        out += std::string("<svg class=\"ico ico--48 error-icon\" aria-hidden=\"true\"><use href=\"#i-") + icon + "\"/></svg>\n";
         out += "<p class=\"error-code\" aria-hidden=\"true\">" + code + "</p>\n";
         out += "<h1 class=\"error-title\">" + ErrorEscape(title) + "</h1>\n";
         out += "<p class=\"error-msg\">" + ErrorEscape(message) + "</p>\n";

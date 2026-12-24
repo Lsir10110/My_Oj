@@ -6,6 +6,7 @@
     <title>{{name}} · 论坛 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -22,7 +23,7 @@
         </div>
         <span class="spacer"></span>
         <div class="page-actions">
-            {{#can_post}}<a class="btn btn-primary btn-sm" href="{{new_url}}">发新帖</a>{{/can_post}}
+            {{#can_post}}<a class="btn btn-primary btn-sm" href="{{new_url}}"><svg class="ico ico--16" aria-hidden="true"><use href="#i-plus"/></svg>发新帖</a>{{/can_post}}
         </div>
     </div>
 

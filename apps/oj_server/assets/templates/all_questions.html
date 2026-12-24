@@ -6,6 +6,7 @@
     <title>题库 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -26,12 +27,12 @@
     <section class="panel" aria-label="题目列表">
         <form class="filterbar" method="GET" action="/all_questions" role="search">
             <div class="field field--grow">
-                <label class="label" for="search">搜索</label>
+                <label class="label" for="search"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-search"/></svg>搜索</label>
                 <input class="input" id="search" name="q" type="search" autocomplete="off"
                        value="{{keyword}}" placeholder="题号或题名（Ctrl / ⌘ K）">
             </div>
             <div class="field">
-                <label class="label" for="star">难度</label>
+                <label class="label" for="star"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-star"/></svg>难度</label>
                 <select class="select" id="star" name="star">
                     <option value=""{{#sel_all}} selected{{/sel_all}}>全部难度</option>
                     <option value="简单"{{#sel_easy}} selected{{/sel_easy}}>简单</option>
@@ -40,7 +41,7 @@
                 </select>
             </div>
             <div class="field">
-                <label class="label" for="tag">标签</label>
+                <label class="label" for="tag"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-tag"/></svg>标签</label>
                 <select class="select" id="tag" name="tag">
                     <option value=""{{#tag_all_sel}} selected{{/tag_all_sel}}>全部标签</option>
                     {{#tag_list}}
@@ -49,8 +50,8 @@
                 </select>
             </div>
             <div class="actions">
-                <button class="btn btn-primary" type="submit">筛选</button>
-                <a class="btn" href="/all_questions">重置</a>
+                <button class="btn btn-primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-filter"/></svg>筛选</button>
+                <a class="btn" href="/all_questions"><svg class="ico ico--16" aria-hidden="true"><use href="#i-refresh"/></svg>重置</a>
             </div>
         </form>
 
@@ -98,7 +99,7 @@
         <div class="empty">
             <strong>没有找到匹配的题目</strong>
             <p>试试其他关键词，或清除筛选条件。</p>
-            <a class="btn btn-sm" href="/all_questions">清除条件</a>
+            <a class="btn btn-sm" href="/all_questions"><svg class="ico ico--16" aria-hidden="true"><use href="#i-x"/></svg>清除条件</a>
         </div>
         {{/no_result}}
 

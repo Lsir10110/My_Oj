@@ -341,7 +341,7 @@ int main()
             const char *v = getenv("OJ_ENABLE_ICON_PREVIEW");
             return v != nullptr && strcmp(v, "1") == 0;
         }();
-        if (req.path == "/icons/index.html" && !icon_preview)
+        if ((req.path == "/icons/index.html" || req.path == "/icons/preview.html") && !icon_preview)
         {
             res.status = 404;
             res.body = ns_view::ErrorPageHtml(404, "页面不存在", "这个页面不对外公开。");

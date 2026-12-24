@@ -166,7 +166,7 @@ grep -Eq 'href="/forum"[^>]*>论坛' /tmp/forum_body.html && ok "题库页有论
 get "/question/13" >/dev/null
 grep -q 'href="/forum/q/13">讨论区' /tmp/forum_body.html && ok "题目页有讨论区入口" || bad "题目页缺讨论区入口"
 get "/login.html" >/dev/null
-grep -q 'href="/forum">论坛' /tmp/forum_body.html && ok "登录页有论坛入口" || bad "登录页缺论坛入口"
+grep -Eq 'href="/forum"[^>]*>.*论坛' /tmp/forum_body.html && ok "登录页有论坛入口" || bad "登录页缺论坛入口"
 
 
 echo "== 6. F2 写入门槛 =="

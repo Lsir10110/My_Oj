@@ -1,0 +1,237 @@
+/* ==========================================================================
+   OnlineJudge 图标库配套样式
+   用法：<svg class="ico"><use href="#i-search"/></svg>
+   - 颜色跟随 currentColor（自动适配明暗主题）
+   - 默认尺寸 1em（跟随字号），可用 .ico--14 … .ico--48 固定
+   - 语义色用 .ico--accent / --ok / --bad / --warn / --pend / --muted
+   - 需在 arena.css 之后引入
+   ========================================================================== */
+svg.ico {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  vertical-align: -0.14em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+/* 站点里 .btn svg / .avatar svg 等规则把 svg 填成实心，这里针对性覆盖，
+   保证线性图标不被填实（选择器权重高于 .btn svg） */
+.btn svg.ico,
+.avatar svg.ico,
+.usermenu svg.ico,
+.mainnav svg.ico,
+.admin-tabs-inner svg.ico,
+.pill svg.ico,
+.tag svg.ico,
+.badge svg.ico,
+.tbl svg.ico,
+.stat svg.ico {
+  fill: none;
+  stroke: currentColor;
+}
+
+svg.ico--14 { width: 14px; height: 14px; }
+svg.ico--16 { width: 16px; height: 16px; }
+svg.ico--18 { width: 18px; height: 18px; }
+svg.ico--20 { width: 20px; height: 20px; }
+svg.ico--24 { width: 24px; height: 24px; }
+svg.ico--32 { width: 32px; height: 32px; }
+svg.ico--48 { width: 48px; height: 48px; }
+
+/* 图标与文字之间的间距（.btn 自带 gap 6px，不需要加） */
+svg.ico--gap { margin-inline-end: 0.4em; }
+
+svg.ico--muted  { color: var(--muted); }
+svg.ico--accent { color: var(--accent); }
+svg.ico--ok     { color: var(--v-ac); }
+svg.ico--bad    { color: var(--v-wa); }
+svg.ico--warn   { color: var(--v-warn); }
+svg.ico--pend   { color: var(--v-pend); }
+
+svg.ico--spin { animation: ico-spin 0.9s linear infinite; }
+@keyframes ico-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { svg.ico--spin { animation: none; } }
+
+/* ==========================================================================
+   OnlineJudge 站点接入：状态胶囊 / 徽章 / 状态列（当前颜色 + 图标 mask）
+   ========================================================================== */
+.pill[class*="v-"],
+.pill.st-pass,
+.pill.st-on,
+.badge--accent, .badge--info, .badge--mode, .badge--ok, .badge--lang,
+.badge.pin, .badge.feat, .badge.sol, .badge.ok, .badge.warn,
+.badge.flag, .badge.deny, .badge.hidden,
+.badge-acm, .badge-func,
+.badge.role-admin, .badge.role-user,
+.status-ok, .status-banned {
+  position: relative;
+  padding-left: 22px;
+}
+.pill[class*="v-"]::before,
+.pill.st-pass::before,
+.pill.st-on::before,
+.badge--accent::before, .badge--info::before, .badge--mode::before, .badge--ok::before, .badge--lang::before,
+.badge.pin::before, .badge.feat::before, .badge.sol::before, .badge.ok::before, .badge.warn::before,
+.badge.flag::before, .badge.deny::before, .badge.hidden::before,
+.badge-acm::before, .badge-func::before,
+.badge.role-admin::before, .badge.role-user::before,
+.status-ok::before, .status-banned::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translateY(-50%);
+  background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat;
+  mask: var(--ico) center / contain no-repeat;
+}
+.pill.v-AC, .badge--ok, .badge.ok, .status-ok { --ico: url("/icons/check-circle.svg"); }
+.pill.v-WA { --ico: url("/icons/x-circle.svg"); }
+.pill.v-CE { --ico: url("/icons/terminal.svg"); }
+.pill.v-TLE { --ico: url("/icons/clock.svg"); }
+.pill.v-MLE { --ico: url("/icons/memory.svg"); }
+.pill.v-RE { --ico: url("/icons/bug.svg"); }
+.pill.v-SE { --ico: url("/icons/alert-triangle.svg"); }
+.pill.v-PENDING { --ico: url("/icons/loader.svg"); }
+.pill.v-PENDING::before { animation: ico-spin 0.9s linear infinite; }
+.pill.st-pass, .pill.st-on { --ico: url("/icons/check-circle.svg"); }
+.pill.st-off, .st-on { --ico: url("/icons/check-circle.svg"); }
+.st-off { --ico: url("/icons/power.svg"); }
+.pill.st-off { position: relative; padding-left: 22px; }
+.pill.st-off::before { content: ""; position: absolute; left: 7px; top: 50%; width: 12px; height: 12px; transform: translateY(-50%); background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
+.st-on, .st-off {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  padding-left: 22px;
+}
+.st-on::before, .st-off::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat;
+  mask: var(--ico) center / contain no-repeat;
+}
+.pill.st-on { padding-left: 22px; }
+.pill.st-on::before { left: 7px; width: 12px; height: 12px; }
+.st-on { --ico: url("/icons/check-circle.svg"); }
+.st-off { --ico: url("/icons/power.svg"); }
+.badge--accent, .badge.pin { --ico: url("/icons/pin.svg"); }
+.badge--info, .badge.feat { --ico: url("/icons/sparkles.svg"); }
+.badge--mode, .badge.sol { --ico: url("/icons/lightbulb.svg"); }
+.badge--lang { --ico: url("/icons/code.svg"); }
+.badge.warn { --ico: url("/icons/alert-triangle.svg"); }
+.badge.flag { --ico: url("/icons/flag.svg"); }
+.badge.deny { --ico: url("/icons/x.svg"); }
+.badge.hidden { --ico: url("/icons/eye-off.svg"); }
+.badge-acm { --ico: url("/icons/code.svg"); }
+.badge-func { --ico: url("/icons/layers.svg"); }
+.badge.role-admin { --ico: url("/icons/shield-check.svg"); }
+.badge.role-user { --ico: url("/icons/profile.svg"); }
+.status-banned { --ico: url("/icons/ban.svg"); }
+
+/* 表格中的健康状态文字 */
+.admin-page .health.ok, .admin-page .health.bad {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.admin-page .health.ok::before, .admin-page .health.bad::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  flex: none;
+  background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat;
+  mask: var(--ico) center / contain no-repeat;
+}
+.admin-page .health.ok { --ico: url("/icons/check-circle.svg"); }
+.admin-page .health.bad { --ico: url("/icons/alert-triangle.svg"); }
+
+/* 面包屑/返回、错误页图标 */
+.admin-page .back svg.ico { vertical-align: -0.18em; }
+.error-icon {
+  display: block;
+  margin: 0 auto 14px;
+  color: var(--accent);
+}
+
+/* 导航 / 管理 tab / 品牌 */
+.brand .brand-mark {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: var(--accent);
+  background: none;
+  border-radius: 0;
+}
+.brand .brand-mark::after { display: none; }
+.mainnav a { gap: 6px; }
+.admin-tabs-inner a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-page .forum-admin-tabs a { gap: 5px; }
+.admin-page .entry .tile svg.ico { color: var(--accent); }
+.admin-page .entry .arrow { margin-left: auto; align-self: center; color: var(--muted); }
+
+/* 时间 / 内存限制 */
+.limit { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.limit svg.ico { color: var(--muted); }
+.limit + .limit { margin-left: 8px; }
+.kvx svg.ico { margin-right: 4px; color: var(--muted); }
+
+/* 空状态图标 */
+.empty strong::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  background: currentColor;
+  -webkit-mask: url("/icons/inbox.svg") center / contain no-repeat;
+  mask: url("/icons/inbox.svg") center / contain no-repeat;
+}
+/* 分页箭头图标间距 */
+.pg-edge, .pg-step { gap: 4px; }
+
+/* 认证页 JS 会改按钮文字，图标用伪元素保持 */
+#login-form #btn::before, #register-form #btn::before, #reset-form #btn::before,
+#email-form #btn::before, #password-form #btn::before,
+.auth-form #send::before, .auth-form #send_code::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex: none;
+  background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat;
+  mask: var(--ico) center / contain no-repeat;
+}
+#login-form #btn { --ico: url("/icons/login.svg"); }
+#register-form #btn { --ico: url("/icons/user-check.svg"); }
+#reset-form #btn { --ico: url("/icons/change-password.svg"); }
+#email-form #btn, #password-form #btn { --ico: url("/icons/check.svg"); }
+.auth-form #send::before, .auth-form #send_code::before { --ico: url("/icons/send.svg"); }
+
+/* 点赞心形：未赞 / 已赞切换 */
+.like-btn .heart-in { display: none; }
+.like-btn[aria-pressed="true"] .heart-out { display: none; }
+.like-btn[aria-pressed="true"] .heart-in { display: inline-block; }
+
+/* 页脚链接与图标间距 */
+.foot-inner a { display: inline-flex; align-items: center; gap: 6px; }

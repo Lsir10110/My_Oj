@@ -6,6 +6,7 @@
     <title>搜索主题 · 论坛 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -27,10 +28,10 @@
 
     <form class="filterbar" action="/forum/search" method="get" role="search">
         <div class="field field--grow">
-            <label class="label" for="q">搜索主题</label>
+            <label class="label" for="q"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-search"/></svg>搜索主题</label>
             <input class="input" id="q" type="search" name="q" value="{{keyword}}" placeholder="搜索主题标题或正文">
         </div>
-        <div class="actions"><button class="btn btn-primary" type="submit">搜索</button></div>
+        <div class="actions"><button class="btn btn-primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-search"/></svg>搜索</button></div>
     </form>
 
     <section class="panel" aria-label="搜索结果">

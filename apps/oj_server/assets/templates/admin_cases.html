@@ -7,6 +7,7 @@
     <title>用例管理 #{{number}} · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .case { border-bottom: 1px solid var(--oj-line); }
@@ -34,19 +35,19 @@
 
     <div class="admin-tabs">
         <nav class="admin-tabs-inner" aria-label="管理导航">
-            <a href="/admin">管理后台</a>
-            <a class="current" href="/admin/problems">题目管理</a>
-            <a href="/admin/problem_sets">题单管理</a>
-            <a href="/admin/users">用户管理</a>
-            <a href="/admin/forum">论坛管理</a>
-            <a href="/admin/logs">操作日志</a>
-            <a href="/admin/metrics">运行指标</a>
-            <a href="/admin/mail">邮件自检</a>
+            <a href="/admin"><svg class="ico ico--16" aria-hidden="true"><use href="#i-grid"/></svg>管理后台</a>
+            <a class="current" href="/admin/problems"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list-checks"/></svg>题目管理</a>
+            <a href="/admin/problem_sets"><svg class="ico ico--16" aria-hidden="true"><use href="#i-layers"/></svg>题单管理</a>
+            <a href="/admin/users"><svg class="ico ico--16" aria-hidden="true"><use href="#i-users"/></svg>用户管理</a>
+            <a href="/admin/forum"><svg class="ico ico--16" aria-hidden="true"><use href="#i-forum"/></svg>论坛管理</a>
+            <a href="/admin/logs"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list"/></svg>操作日志</a>
+            <a href="/admin/metrics"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chart-bar"/></svg>运行指标</a>
+            <a href="/admin/mail"><svg class="ico ico--16" aria-hidden="true"><use href="#i-mail"/></svg>邮件自检</a>
         </nav>
     </div>
 
     <main id="main" class="shell page admin-page">
-        <a class="back" href="/admin/problems">← 返回题目管理</a>
+        <a class="back" href="/admin/problems"><svg class="ico ico--16 ico--gap" aria-hidden="true"><use href="#i-arrow-left"/></svg>返回题目管理</a>
 
         <div class="page-head">
             <div>
@@ -55,7 +56,7 @@
                 <p class="sub">判题时按编号从小到大逐组运行，任何一组输出不符即判为答案错误。共 {{total}} 组。</p>
             </div>
             <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
-                <button class="btn" type="button" id="rejudge-problem">重判本题全部提交</button>
+                <button class="btn" type="button" id="rejudge-problem"><svg class="ico ico--16" aria-hidden="true"><use href="#i-refresh"/></svg>重判本题全部提交</button>
                 <span id="rejudge-msg" class="hint"></span>
             </div>
         </div>
@@ -107,20 +108,20 @@
                 </summary>
                 <form class="case-body" method="POST" action="/admin/problems/{{number}}/cases/{{idx}}/update">
                     <div class="field-row">
-                        <label>输入</label>
+                        <label><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-code"/></svg>输入</label>
                         <textarea name="input" spellcheck="false">{{input}}</textarea>
                     </div>
                     <div class="field-row">
-                        <label>期望输出</label>
+                        <label><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-clipboard-check"/></svg>期望输出</label>
                         <textarea name="output" spellcheck="false">{{output}}</textarea>
                     </div>
                     <div class="case-actions">
-                        <button class="btn primary" type="submit">保存第 {{idx}} 组</button>
+                        <button class="btn primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-check"/></svg>保存第 {{idx}} 组</button>
                     </div>
                 </form>
                 <form method="POST" action="/admin/problems/{{number}}/cases/{{idx}}/delete"
                       style="padding:0 18px 16px" onsubmit="return confirm('删除第 {{idx}} 组？后面的用例会依次前移补位。');">
-                    <button class="link-danger" type="submit">删除第 {{idx}} 组</button>
+                    <button class="link-danger" type="submit"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-trash"/></svg>删除第 {{idx}} 组</button>
                 </form>
             </details>
             {{/cases}}
@@ -138,7 +139,7 @@
                     <textarea id="new_output" name="output" spellcheck="false" placeholder="7"></textarea>
                 </div>
                 <div class="actions">
-                    <button class="btn primary" type="submit">添加用例</button>
+                    <button class="btn primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-plus"/></svg>添加用例</button>
                     <span class="hint" style="align-self:center">单组上限 64KB，最多 200 组。</span>
                 </div>
             </form>

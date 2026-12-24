@@ -30,6 +30,10 @@
         return '<svg class="' + (cls || 'mi') + '" viewBox="0 0 24 24" aria-hidden="true">' + paths + '</svg>';
     }
 
+    function useIcon(name, cls) {
+        return '<svg class="ico ' + (cls || 'ico--18') + '" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
+    }
+
     /* ---------- 1) 当前导航项 + 管理员入口 ---------- */
     var path = location.pathname;
     var nav = document.getElementById('mainnav');
@@ -47,7 +51,7 @@
         if (cookie('oj_nav_admin') === '1') {
             var admin = document.createElement('a');
             admin.href = '/admin';
-            admin.textContent = '管理';
+            admin.innerHTML = useIcon('shield-check', 'ico--16 ico--gap') + '管理';
             if (path.indexOf('/admin') === 0) admin.setAttribute('aria-current', 'page');
             nav.appendChild(admin);
         }
@@ -70,7 +74,7 @@
         chip.innerHTML = '<span class="avatar" aria-hidden="true">' +
             '<svg viewBox="0 0 16 16"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 1.5c-2.7 0-5 1.5-5 3.2V15h10v-2.3c0-1.7-2.3-3.2-5-3.2Z"/></svg></span>' +
             '<span class="userchip-name"></span>' +
-            '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+            useIcon('chevron-down', 'ico--14 chev');
         chip.querySelector('.userchip-name').textContent = name;
 
         var menu = document.createElement('div');
@@ -86,24 +90,20 @@
         function addLink(href, text, icon) {
             var a = document.createElement('a');
             a.href = href;
-            a.innerHTML = svg(icon) + '<span></span>';
+            a.innerHTML = useIcon(icon) + '<span></span>';
             a.querySelector('span').textContent = text;
             menu.appendChild(a);
         }
-        addLink('/user/' + encodeURIComponent(name), '我的主页',
-            '<circle cx="12" cy="7.5" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/>');
-        addLink('/account_password.html', '修改密码',
-            '<rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>');
-        addLink('/account_email.html', '换绑邮箱',
-            '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>');
+        addLink('/user/' + encodeURIComponent(name), '我的主页', 'profile');
+        addLink('/account_password.html', '修改密码', 'change-password');
+        addLink('/account_email.html', '换绑邮箱', 'change-email');
         if (cookie('oj_nav_admin') === '1') {
-            addLink('/admin', '管理后台',
-                '<path d="M12 3l7 3v5.5c0 4-3 7.7-7 9.5-4-1.8-7-5.5-7-9.5V6l7-3Z"/><path d="m9 12 2 2 4-4"/>');
+            addLink('/admin', '管理后台', 'shield-check');
         }
         var quit = document.createElement('a');
         quit.href = '/logout';
         quit.className = 'usermenu-quit';
-        quit.innerHTML = svg('<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/>') + '<span></span>';
+        quit.innerHTML = useIcon('logout') + '<span></span>';
         quit.querySelector('span').textContent = '退出登录';
         menu.appendChild(quit);
 

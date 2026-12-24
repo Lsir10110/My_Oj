@@ -272,18 +272,27 @@ namespace ns_view
             if (max_page <= 1)
                 return "";
             const std::string base = HtmlEscape(path + "?" + params);
+            const auto pagerIcon = [](const char *name)
+            {
+                return std::string("<svg class=\"ico ico--14\" aria-hidden=\"true\"><use href=\"#i-") + name +
+                       "\"/></svg>";
+            };
+            const std::string iFirst = pagerIcon("chevrons-left") + "首页";
+            const std::string iPrev = pagerIcon("chevron-left") + "上一页";
+            const std::string iNext = pagerIcon("chevron-right") + "下一页";
+            const std::string iLast = pagerIcon("chevrons-right") + "尾页";
             std::string out;
             out += "<nav class=\"pager\" aria-label=\"分页\">";
 
             if (page > 1)
             {
-                out += "<a class=\"pg-edge\" href=\"" + base + "page=1\">首页</a>";
-                out += "<a class=\"pg-step\" href=\"" + base + "page=" + std::to_string(page - 1) + "\">上一页</a>";
+                out += "<a class=\"pg-edge\" href=\"" + base + "page=1\">" + iFirst + "</a>";
+                out += "<a class=\"pg-step\" href=\"" + base + "page=" + std::to_string(page - 1) + "\">" + iPrev + "</a>";
             }
             else
             {
-                out += "<span class=\"pg-edge disabled\" aria-disabled=\"true\">首页</span>";
-                out += "<span class=\"pg-step disabled\" aria-disabled=\"true\">上一页</span>";
+                out += "<span class=\"pg-edge disabled\" aria-disabled=\"true\">" + iFirst + "</span>";
+                out += "<span class=\"pg-step disabled\" aria-disabled=\"true\">" + iPrev + "</span>";
             }
 
             // 页码按钮：首尾固定，当前页前后各两页，间隔用省略号表示。
@@ -317,13 +326,13 @@ namespace ns_view
 
             if (page < max_page)
             {
-                out += "<a class=\"pg-step\" href=\"" + base + "page=" + std::to_string(page + 1) + "\">下一页</a>";
-                out += "<a class=\"pg-edge\" href=\"" + base + "page=" + std::to_string(max_page) + "\">尾页</a>";
+                out += "<a class=\"pg-step\" href=\"" + base + "page=" + std::to_string(page + 1) + "\">" + iNext + "</a>";
+                out += "<a class=\"pg-edge\" href=\"" + base + "page=" + std::to_string(max_page) + "\">" + iLast + "</a>";
             }
             else
             {
-                out += "<span class=\"pg-step disabled\" aria-disabled=\"true\">下一页</span>";
-                out += "<span class=\"pg-edge disabled\" aria-disabled=\"true\">尾页</span>";
+                out += "<span class=\"pg-step disabled\" aria-disabled=\"true\">" + iNext + "</span>";
+                out += "<span class=\"pg-edge disabled\" aria-disabled=\"true\">" + iLast + "</span>";
             }
             out += "</nav>";
             return out;
@@ -608,6 +617,8 @@ namespace ns_view
                 sub->SetValue("verdict_raw", r.verdict.empty() ? std::string("PENDING") : r.verdict);
                 sub->SetValue("language", LanguageName(r.language));
                 sub->SetValue("limits", std::to_string(r.cpu_limit) + "s / " + MemoryLimitText(r.mem_limit));
+                sub->SetValue("time_limit_text", std::to_string(r.cpu_limit) + "s");
+                sub->SetValue("memory_limit_text", MemoryLimitText(r.mem_limit));
                 sub->SetValue("time", r.create_time);
             }
             if (rows.empty())
@@ -746,7 +757,7 @@ namespace ns_view
                 d->SetValue("email", HtmlEscape(u.email));
                 d->SetValue("create_time", HtmlEscape(u.create_time));
                 d->SetValue("role_text", u.role == 1 ? "管理员" : "普通用户");
-                d->SetValue("role_class", u.role == 1 ? "badge-acm" : "badge-func");
+                d->SetValue("role_class", u.role == 1 ? "badge role-admin" : "badge role-user");
                 d->SetValue("status_text", u.status == 0 ? "正常" : "已封禁");
                 d->SetValue("status_class", u.status == 0 ? "ok" : "banned");
                 // 角色/封禁按钮的文案跟着当前状态走（点一下就是"切成另一种"）
@@ -1065,6 +1076,8 @@ namespace ns_view
                 d->SetValue("title", HtmlEscape(r.p.title));
                 d->SetValue("star", HtmlEscape(r.p.star));
                 d->SetValue("limits", std::to_string(r.p.cpu_limit) + "s / " + MemoryLimitText(r.p.mem_limit));
+                d->SetValue("time_limit_text", std::to_string(r.p.cpu_limit) + "s");
+                d->SetValue("memory_limit_text", MemoryLimitText(r.p.mem_limit));
                 d->SetValue("mode", r.p.mode);
                 d->SetValue("mode_class", r.p.mode == "acm" ? "badge-acm" : "badge-func");
                 if (r.p.mode == "acm")
@@ -1425,6 +1438,8 @@ namespace ns_view
             root.SetValue("status", std::to_string(s.status));
             root.SetValue("language", LanguageName(s.language));
             root.SetValue("limits", std::to_string(s.cpu_limit) + "s / " + MemoryLimitText(s.mem_limit));
+            root.SetValue("time_limit_text", std::to_string(s.cpu_limit) + "s");
+            root.SetValue("memory_limit_text", MemoryLimitText(s.mem_limit));
             // S9：编译错误/判题机不可用这类没有真正运行过的记录显示成 "—"。
             // 判据用内存而不是耗时：跑过的进程 maxrss 一定大于 0，而很快的程序 CPU 时间可能四舍五入成 0ms。
             root.SetValue("runtime", (s.time_ms > 0 || s.memory_kb > 0)

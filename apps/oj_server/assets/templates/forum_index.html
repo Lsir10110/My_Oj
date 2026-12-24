@@ -6,6 +6,7 @@
     <title>论坛 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -21,18 +22,18 @@
         </div>
         <span class="spacer"></span>
         <div class="page-actions">
-            <a class="btn btn-sm btn-primary" href="/forum/new">发布主题</a>
-            <a class="btn btn-sm" href="/forum/mine">我的主题</a>
+            <a class="btn btn-sm btn-primary" href="/forum/new"><svg class="ico ico--16" aria-hidden="true"><use href="#i-plus"/></svg>发布主题</a>
+            <a class="btn btn-sm" href="/forum/mine"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list"/></svg>我的主题</a>
         </div>
     </div>
 
     <form class="filterbar" action="/forum/search" method="get" role="search">
         <div class="field field--grow">
-            <label class="label" for="q">搜索主题</label>
+            <label class="label" for="q"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-search"/></svg>搜索主题</label>
             <input class="input" id="q" type="search" name="q" placeholder="搜索主题标题或正文">
         </div>
         <div class="actions">
-            <button class="btn btn-primary" type="submit">搜索</button>
+            <button class="btn btn-primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-search"/></svg>搜索</button>
         </div>
     </form>
 
@@ -43,7 +44,7 @@
         <div class="grid grid-3">
             {{#boards}}
             <a class="panel board-card" href="/forum/b/{{slug}}">
-                <h3>{{name}}</h3>
+                <h3><svg class="ico ico--20 ico--gap" aria-hidden="true"><use href="#i-{{board_icon}}"/></svg>{{name}}</h3>
                 <p>{{description}}</p>
                 <div class="board-card-foot"><span><b>{{post_count}}</b> 个主题</span></div>
             </a>
@@ -57,7 +58,7 @@
             <div class="panel-hd">
                 <h2 class="panel-title">最新讨论</h2>
                 <span class="spacer"></span>
-                <a class="btn btn-sm btn-ghost" href="/forum/b/help">去提问</a>
+                <a class="btn btn-sm btn-ghost" href="/forum/b/help"><svg class="ico ico--16" aria-hidden="true"><use href="#i-help-circle"/></svg>去提问</a>
             </div>
             <div class="post-list">
                 {{#latest}}

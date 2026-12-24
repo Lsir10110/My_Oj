@@ -7,6 +7,7 @@
     <title>题单管理 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .board table { min-width: 860px; }
@@ -23,14 +24,14 @@
 
     <div class="admin-tabs">
         <nav class="admin-tabs-inner" aria-label="管理导航">
-            <a href="/admin">管理后台</a>
-            <a href="/admin/problems">题目管理</a>
-            <a class="current" href="/admin/problem_sets">题单管理</a>
-            <a href="/admin/users">用户管理</a>
-            <a href="/admin/forum">论坛管理</a>
-            <a href="/admin/logs">操作日志</a>
-            <a href="/admin/metrics">运行指标</a>
-            <a href="/admin/mail">邮件自检</a>
+            <a href="/admin"><svg class="ico ico--16" aria-hidden="true"><use href="#i-grid"/></svg>管理后台</a>
+            <a href="/admin/problems"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list-checks"/></svg>题目管理</a>
+            <a class="current" href="/admin/problem_sets"><svg class="ico ico--16" aria-hidden="true"><use href="#i-layers"/></svg>题单管理</a>
+            <a href="/admin/users"><svg class="ico ico--16" aria-hidden="true"><use href="#i-users"/></svg>用户管理</a>
+            <a href="/admin/forum"><svg class="ico ico--16" aria-hidden="true"><use href="#i-forum"/></svg>论坛管理</a>
+            <a href="/admin/logs"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list"/></svg>操作日志</a>
+            <a href="/admin/metrics"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chart-bar"/></svg>运行指标</a>
+            <a href="/admin/mail"><svg class="ico ico--16" aria-hidden="true"><use href="#i-mail"/></svg>邮件自检</a>
         </nav>
     </div>
 
@@ -42,7 +43,7 @@
                 <p class="sub">维护公开/私有题单：新建题单后进入「条目」页添加题目、调整顺序、发布或下线。</p>
             </div>
             <div class="head-ops">
-                <a class="btn primary" href="/admin/problem_sets/new">＋ 新建题单</a>
+                <a class="btn primary" href="/admin/problem_sets/new"><svg class="ico ico--16" aria-hidden="true"><use href="#i-plus"/></svg>新建题单</a>
             </div>
         </div>
 
@@ -53,11 +54,11 @@
             </div>
             <form class="toolbar" method="GET" action="/admin/problem_sets">
                 <label class="search">
-                    <span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                    <span class="search-icon" aria-hidden="true"><svg class="ico ico--16" aria-hidden="true"><use href="#i-search"/></svg></span>
                     <span class="sr">搜索题单标题</span>
                     <input name="q" type="search" autocomplete="off" value="{{keyword}}" placeholder="搜索题单标题">
                 </label>
-                <button class="btn" type="submit">搜索</button>
+                <button class="btn" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-search"/></svg>搜索</button>
                 <a class="reset" href="/admin/problem_sets">清除</a>
             </form>
 
@@ -85,7 +86,7 @@
                             <td class="mono">{{id}}</td>
                             <td><strong>{{title}}</strong></td>
                             <td>{{description}}</td>
-                            <td>{{#is_public}}<span class="pill v-AC">公开</span>{{/is_public}}{{#is_private}}<span class="pill">私有</span>{{/is_private}}</td>
+                            <td>{{#is_public}}<span class="pill st-on">公开</span>{{/is_public}}{{#is_private}}<span class="pill">私有</span>{{/is_private}}</td>
                             <td class="mono">{{count}}</td>
                             <td class="mono">{{updated}}</td>
                             <td>
@@ -94,7 +95,7 @@
                                     <a class="link" href="/admin/problem_sets/{{id}}/edit">编辑</a>
                                     <form method="POST" action="/admin/problem_sets/{{id}}/delete" style="display:inline"
                                           onsubmit="return confirm('确认删除题单「{{title}}」及其全部条目？此操作不可恢复。');">
-                                        <button class="link-danger" type="submit">删除</button>
+                                        <button class="link-danger" type="submit"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-trash"/></svg>删除</button>
                                     </form>
                                 </div>
                             </td>

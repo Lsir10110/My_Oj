@@ -6,6 +6,7 @@
     <title>提交 #{{id}} · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .review { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 16px; align-items: start; }
@@ -33,7 +34,7 @@
         <span class="spacer"></span>
         <div style="display:flex;align-items:center;gap:10px">
             <span class="pill {{verdict_class}}">{{verdict}}</span>
-            <a class="btn btn-sm" href="/submissions">← 返回记录</a>
+            <a class="btn btn-sm" href="/submissions"><svg class="ico ico--16" aria-hidden="true"><use href="#i-arrow-left"/></svg>返回记录</a>
         </div>
     </div>
 
@@ -51,7 +52,7 @@
                 <div><dt class="label">用户</dt><dd>{{username}}</dd></div>
                 <div><dt class="label">题目</dt><dd><a href="/question/{{number}}">#{{number}}</a></dd></div>
                 <div><dt class="label">语言</dt><dd>{{language}}</dd></div>
-                <div><dt class="label">时间 / 内存限制</dt><dd>{{limits}}</dd></div>
+                <div><dt class="label">时间 / 内存限制</dt><dd><span class="limit"><svg class="ico ico--14" aria-hidden="true"><use href="#i-clock"/></svg>{{time_limit_text}}</span><span class="limit"><svg class="ico ico--14" aria-hidden="true"><use href="#i-memory"/></svg>{{memory_limit_text}}</span></dd></div>
                 <div><dt class="label">运行耗时 / 峰值内存</dt><dd>{{runtime}}</dd></div>
                 <div><dt class="label">提交时间</dt><dd>{{time}}</dd></div>
             </dl>
@@ -64,7 +65,7 @@
         <div class="panel-body">
             <p class="hint">题目用例更新或判题机修复后，可把这条提交重新排队判一次；原结果会写入操作日志。</p>
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-                <button class="btn btn-primary" type="button" id="rejudge-one">重判这条提交</button>
+                <button class="btn btn-primary" type="button" id="rejudge-one"><svg class="ico ico--16" aria-hidden="true"><use href="#i-refresh"/></svg>重判这条提交</button>
                 <span id="rejudge-msg" class="hint" role="status" aria-live="polite"></span>
             </div>
         </div>
@@ -82,7 +83,7 @@
             <div class="panel-hd">
                 <h2 class="panel-title" id="src-title">提交的代码</h2>
                 <span class="spacer"></span>
-                <span class="badge badge--mode">C++</span>
+                <span class="badge badge--lang">C++</span>
             </div>
             <div class="codeblock codeblock--numbered"><pre class="code"><code>{{code_lines}}</code></pre></div>
             <p class="scroll-hint scroll-hint--code">代码较长时可左右滑动查看，行号固定在左侧。</p>

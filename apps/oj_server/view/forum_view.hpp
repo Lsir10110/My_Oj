@@ -82,6 +82,7 @@ namespace ns_forum_view
                 d->SetValue("name", ns_view::HtmlEscape(b.name));
                 d->SetValue("description", ns_view::HtmlEscape(b.description));
                 d->SetValue("post_count", std::to_string(b.post_count));
+                d->SetValue("board_icon", b.slug == "notice" ? "megaphone" : (b.slug == "help" ? "help-circle" : (b.slug == "chat" ? "chat" : "message")));
             }
             if (boards.empty())
                 root.AddSectionDictionary("no_boards");

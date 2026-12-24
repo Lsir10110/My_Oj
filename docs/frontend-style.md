@@ -223,14 +223,22 @@
 
 ## 8. 图标与图片
 
-- 操作图标在 `apps/oj_server/assets/static/icons/`，预览 `/icons/index.html`；当前 7 个：
-  change-password / change-email / logout / profile / search / chevron-down / login。
-- 参数：`24×24 viewBox`、`fill="none"`、`stroke="currentColor"`、`stroke-width="1.5"`、圆角端点；
-  显示尺寸 16（按钮/菜单）或 24（大图标）。
-- 外部 SVG 不继承 `currentColor` 时用 CSS `mask` + `background: currentColor`；不要给图标写死颜色。
-- 顶栏主题日/月、头像、下拉箭头目前是 `nav_arena.html` / `nav-arena.js` 内联 SVG：它们需要与主题/
-  菜单状态同步变色，保持内联，不要为了统一而改成 `<img>`。
-- 新增图标：加 SVG + 预览页卡片 + 本文清单；不使用 emoji 充当操作图标。
+- 图标库在 `apps/oj_server/assets/static/icons/`：90 个独立 SVG + `sprite.svg` + `icons.css` +
+  `preview.html`；预览 `/icons/preview.html`。旧 `/icons/index.html` 已移除。
+- 图标统一用 sprite 引用：`<svg class="ico ico--16" aria-hidden="true"><use href="#i-search"/></svg>`，
+  symbol id 为 `i-<文件名>`。显示尺寸用 `ico--12/14/16/20/24`，按容器需要可加 `ico--gap`。
+- 主题日/月、密码眼睛、用户菜单、点赞等需要随状态切换的图标也走同一套 sprite（`nav_arena.html` /
+   `nav-arena.js` / `icons.css`），不要再用字符、emoji 或手写多份内联 path。
+- 每个页面只内联一份 sprite：动态页由 `{{NAV}}`（`partials/nav_arena.html`）提供，6 个静态页在
+  `<body>` 开头各自内联。新增静态页必须复制同一段 sprite，并确认页面中只出现一次。
+- `icons.css` 必须在 `arena.css` 之后加载。结果/状态胶囊、徽章、导航、按钮等按类名挂图标的规则集中在
+  `icons.css`，用 CSS mask + `currentColor`，不写死颜色；不覆盖现有 `.btn` / `.avatar` 的图标填充规则。
+- 图标参数沿用 `24×24 viewBox`、`stroke="currentColor"`、`stroke-width="1.5"`、圆角端点；新增图标需
+  同时提供独立 SVG、加入 `sprite.svg`（id `i-<name>`）、补 `preview.html` 卡片，并在本文登记。
+- 生产环境不开放图标预览：`/icons/preview.html` 与 `/icons/index.html` 仅当 `OJ_ENABLE_ICON_PREVIEW=1`
+  时可访问；不要把这些路径当作正式页面链接。
+- 禁止用 emoji、全角符号（`＋`、`→`、`✓`）或纯字符充当功能图标；纯文案箭头（如步骤说明中的 `→`）
+  可以保留，但按钮、导航、状态、提示一律使用图标库。
 
 ## 9. 文案与可访问性
 

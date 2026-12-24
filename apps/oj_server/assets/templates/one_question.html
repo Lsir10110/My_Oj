@@ -11,6 +11,7 @@
     <script src="/vendor/ace/ext-language_tools.js" type="text/javascript" charset="utf-8"></script>
     <script src="/vendor/ace/ext-searchbox.js" type="text/javascript" charset="utf-8"></script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         /* 题目页局部：编辑器 / 草稿状态 / 即时结果 */
@@ -63,8 +64,8 @@
         </div>
         <span class="spacer"></span>
         <div class="prob-meta">
-            <span class="kvx">时间 <b>{{cpu_limit}}s</b></span>
-            <span class="kvx">内存 <b>{{mem_limit}}</b></span>
+            <span class="kvx"><svg class="ico ico--14" aria-hidden="true"><use href="#i-clock"/></svg>时间 <b>{{cpu_limit}}s</b></span>
+            <span class="kvx"><svg class="ico ico--14" aria-hidden="true"><use href="#i-memory"/></svg>内存 <b>{{mem_limit}}</b></span>
         </div>
     </div>
 
@@ -91,13 +92,13 @@
 
             <div class="draft-choice" id="draft_choice" hidden>
                 <span>检测到本地有未同步的编辑：</span>
-                <button class="btn btn-sm" type="button" id="draft_use_local">恢复本地内容</button>
-                <button class="btn btn-sm" type="button" id="draft_use_server">使用服务端草稿</button>
+                <button class="btn btn-sm" type="button" id="draft_use_local"><svg class="ico ico--16" aria-hidden="true"><use href="#i-undo"/></svg>恢复本地内容</button>
+                <button class="btn btn-sm" type="button" id="draft_use_server"><svg class="ico ico--16" aria-hidden="true"><use href="#i-refresh"/></svg>使用服务端草稿</button>
             </div>
 
             <div class="editor-actions">
-                <button class="btn btn-primary" type="button" id="submit_btn">提交代码</button>
-                <button class="btn" type="button" id="reset_btn">恢复初始代码</button>
+                <button class="btn btn-primary" type="button" id="submit_btn"><svg class="ico ico--16" aria-hidden="true"><use href="#i-play"/></svg>提交代码</button>
+                <button class="btn" type="button" id="reset_btn"><svg class="ico ico--16" aria-hidden="true"><use href="#i-refresh"/></svg>恢复初始代码</button>
                 <span class="spacer"></span>
                 <span class="draft-state" id="draft_state" aria-live="polite"></span>
             </div>
@@ -663,7 +664,7 @@
             result_div.append($('<p>').append($('<a>', {
                 'class': 'text-link',
                 href: '/submission/' + data.submission_id,
-                text: '查看提交详情 →'
+                html: '<svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-arrow-right"/></svg>查看提交详情'
             })));
         }
     }

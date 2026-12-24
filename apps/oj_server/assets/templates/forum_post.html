@@ -6,6 +6,7 @@
     <title>{{title}} · 论坛 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -36,14 +37,14 @@
             <span class="spacer"></span>
             {{#has_actions}}
             <div class="page-actions" style="margin: 0">
-                {{#can_edit}}<a class="btn btn-sm" href="/forum/p/{{id}}/edit">编辑</a>{{/can_edit}}
+                {{#can_edit}}<a class="btn btn-sm" href="/forum/p/{{id}}/edit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-pencil"/></svg>编辑</a>{{/can_edit}}
                 {{#can_report}}
                 <details class="report-toggle">
                     <summary class="btn btn-sm btn-ghost">举报</summary>
                     <form class="report-form" method="POST" action="/forum/p/{{id}}/report">
                         <label class="label" for="report-reason">举报原因</label>
                         <textarea class="textarea" id="report-reason" name="reason" maxlength="200" required placeholder="请说明举报原因（最多 200 字）"></textarea>
-                        <button class="btn btn-sm btn-danger" type="submit">提交举报</button>
+                        <button class="btn btn-sm btn-danger" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-flag"/></svg>提交举报</button>
                     </form>
                 </details>
                 {{/can_report}}
@@ -61,7 +62,7 @@
 
         <div class="resultbar">
             <button class="likebtn like-btn" type="button" data-url="/forum/p/{{id}}/like" aria-pressed="{{post_liked_attr}}"{{post_like_disabled}}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.6-9.3-8.2C.9 9.7 2.7 6 6.2 6c2 0 3.2 1.1 3.8 2 .6-.9 1.8-2 3.8-2 3.5 0 5.3 3.7 3.5 6.8C19 16.4 12 21 12 21z"/></svg>
+                <svg class="ico ico--16 heart-out" aria-hidden="true"><use href="#i-heart"/></svg><svg class="ico ico--16 heart-in" aria-hidden="true"><use href="#i-heart-filled"/></svg>
                 <span class="like-num">{{like_count}}</span> 赞
             </button>
         </div>
@@ -80,7 +81,7 @@
                         {{#accepted}}<span class="badge badge--ok">已采纳</span>{{/accepted}}
                         <span class="spacer"></span>
                         <button class="likebtn like-btn" type="button" data-url="/forum/r/{{id}}/like" aria-pressed="{{liked_attr}}">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.6-9.3-8.2C.9 9.7 2.7 6 6.2 6c2 0 3.2 1.1 3.8 2 .6-.9 1.8-2 3.8-2 3.5 0 5.3 3.7 3.5 6.8C19 16.4 12 21 12 21z"/></svg>
+                            <svg class="ico ico--16 heart-out" aria-hidden="true"><use href="#i-heart"/></svg><svg class="ico ico--16 heart-in" aria-hidden="true"><use href="#i-heart-filled"/></svg>
                             <span class="like-num">{{like_count}}</span>
                         </button>
                     </div>
@@ -89,13 +90,13 @@
                         {{#can_accept}}
                         <form method="POST" action="/forum/p/{{post_id}}/accept">
                             <input type="hidden" name="reply_id" value="{{id}}">
-                            <button class="btn btn-sm" type="submit">{{accept_label}}</button>
+                            <button class="btn btn-sm" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-check-circle"/></svg>{{accept_label}}</button>
                         </form>
                         {{/can_accept}}
                         {{#can_delete}}
                         <form method="POST" action="/forum/r/{{id}}/delete">
                             <input type="hidden" name="confirm" value="1">
-                            <button class="btn btn-sm btn-ghost" type="submit">删除</button>
+                            <button class="btn btn-sm btn-ghost" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-x"/></svg>删除</button>
                         </form>
                         {{/can_delete}}
                         {{#can_report}}
@@ -103,7 +104,7 @@
                             <summary class="micro">举报</summary>
                             <form class="report-form" method="POST" action="/forum/r/{{id}}/report">
                                 <textarea class="textarea" name="reason" maxlength="200" required placeholder="请说明举报原因"></textarea>
-                                <button class="btn btn-sm btn-danger" type="submit">提交举报</button>
+                                <button class="btn btn-sm btn-danger" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-flag"/></svg>提交举报</button>
                             </form>
                         </details>
                         {{/can_report}}
@@ -126,16 +127,16 @@
         <form class="reply-form" method="POST" action="/forum/p/{{id}}/replies">
             {{#reply_error}}<div class="alert alert--wa">{{reply_error}}</div>{{/reply_error}}
             <div class="field">
-                <label class="label" for="reply-body">回复内容</label>
+                <label class="label" for="reply-body"><svg class="ico ico--14 ico--gap" aria-hidden="true"><use href="#i-message"/></svg>回复内容</label>
                 <textarea class="textarea" id="reply-body" name="body" rows="5" maxlength="10000" required placeholder="支持 Markdown，最多 10000 字">{{reply_draft}}</textarea>
             </div>
             <div class="reply-actions">
-                <button class="btn btn-primary" type="submit">发表回复</button>
+                <button class="btn btn-primary" type="submit"><svg class="ico ico--16" aria-hidden="true"><use href="#i-send"/></svg>发表回复</button>
                 <span class="hint">支持 Markdown；请友善讨论。</span>
             </div>
         </form>
         {{/can_reply}}
-        {{#need_login}}<div class="panel-body"><div class="empty">登录后即可回复。<a class="btn btn-sm btn-primary" href="{{login_url}}">去登录</a></div></div>{{/need_login}}
+        {{#need_login}}<div class="panel-body"><div class="empty">登录后即可回复。<a class="btn btn-sm btn-primary" href="{{login_url}}"><svg class="ico ico--16" aria-hidden="true"><use href="#i-login"/></svg>去登录</a></div></div>{{/need_login}}
         {{#write_blocked}}<div class="panel-body"><div class="empty">{{write_hint}}</div></div>{{/write_blocked}}
     </section>
 </main>

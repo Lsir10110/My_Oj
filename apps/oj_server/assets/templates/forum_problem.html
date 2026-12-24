@@ -6,6 +6,7 @@
     <title>题目 {{number}} 讨论 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 
@@ -22,9 +23,9 @@
         </div>
         <span class="spacer"></span>
         <div class="page-actions">
-            <a class="btn btn-sm" href="/question/{{number}}">查看题目</a>
-            {{#can_post}}<a class="btn btn-sm btn-primary" href="{{new_url}}">提问</a>{{/can_post}}
-            {{#can_solution}}<a class="btn btn-sm" href="{{solution_url}}">写题解</a>{{/can_solution}}
+            <a class="btn btn-sm" href="/question/{{number}}"><svg class="ico ico--16" aria-hidden="true"><use href="#i-arrow-right"/></svg>查看题目</a>
+            {{#can_post}}<a class="btn btn-sm btn-primary" href="{{new_url}}"><svg class="ico ico--16" aria-hidden="true"><use href="#i-help-circle"/></svg>提问</a>{{/can_post}}
+            {{#can_solution}}<a class="btn btn-sm" href="{{solution_url}}"><svg class="ico ico--16" aria-hidden="true"><use href="#i-lightbulb"/></svg>写题解</a>{{/can_solution}}
         </div>
     </div>
 

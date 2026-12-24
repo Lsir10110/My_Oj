@@ -7,6 +7,7 @@
     <title>运行指标 · OnlineJudge</title>
     <script>try{var t=localStorage.getItem('oj-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="/ui/arena.css">
+    <link rel="stylesheet" href="/icons/icons.css">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
         .board table { min-width: 720px; }
@@ -42,14 +43,14 @@
 
     <div class="admin-tabs">
         <nav class="admin-tabs-inner" aria-label="管理导航">
-            <a href="/admin">管理后台</a>
-            <a href="/admin/problems">题目管理</a>
-            <a href="/admin/problem_sets">题单管理</a>
-            <a href="/admin/users">用户管理</a>
-            <a href="/admin/forum">论坛管理</a>
-            <a href="/admin/logs">操作日志</a>
-            <a class="current" href="/admin/metrics">运行指标</a>
-            <a href="/admin/mail">邮件自检</a>
+            <a href="/admin"><svg class="ico ico--16" aria-hidden="true"><use href="#i-grid"/></svg>管理后台</a>
+            <a href="/admin/problems"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list-checks"/></svg>题目管理</a>
+            <a href="/admin/problem_sets"><svg class="ico ico--16" aria-hidden="true"><use href="#i-layers"/></svg>题单管理</a>
+            <a href="/admin/users"><svg class="ico ico--16" aria-hidden="true"><use href="#i-users"/></svg>用户管理</a>
+            <a href="/admin/forum"><svg class="ico ico--16" aria-hidden="true"><use href="#i-forum"/></svg>论坛管理</a>
+            <a href="/admin/logs"><svg class="ico ico--16" aria-hidden="true"><use href="#i-list"/></svg>操作日志</a>
+            <a class="current" href="/admin/metrics"><svg class="ico ico--16" aria-hidden="true"><use href="#i-chart-bar"/></svg>运行指标</a>
+            <a href="/admin/mail"><svg class="ico ico--16" aria-hidden="true"><use href="#i-mail"/></svg>邮件自检</a>
         </nav>
     </div>
 
@@ -97,32 +98,32 @@
 
         <section class="boards">
             <div class="board">
-                <h3>待判题</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-hourglass"/></svg>待判题</h3>
                 <div class="num">{{pending}}<small>条</small></div>
                 <p>已入队、还没被 worker 认领</p>
             </div>
             <div class="board">
-                <h3>判题中</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-loader"/></svg>判题中</h3>
                 <div class="num">{{judging}}<small>条</small></div>
                 <p>已被认领、正在跑用例</p>
             </div>
             <div class="board">
-                <h3>近 1 小时判完</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-clock"/></svg>近 1 小时判完</h3>
                 <div class="num">{{recent_count}}<small>条</small></div>
                 <p>平均 CPU {{avg_ms}} ms · 峰值 {{max_ms}} ms</p>
             </div>
             <div class="board">
-                <h3>近 1 小时判题失败</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-alert-triangle"/></svg>近 1 小时判题失败</h3>
                 <div class="num">{{recent_failed}}<small>条</small></div>
                 <p>{{recent_fail_text}} · SE / 已判完（不含 WA/TLE）</p>
             </div>
             <div class="board">
-                <h3>近 1 小时平均内存</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-memory"/></svg>近 1 小时平均内存</h3>
                 <div class="num">{{avg_mem_kb}}<small>KB</small></div>
                 <p>峰值内存 ru_maxrss</p>
             </div>
             <div class="board">
-                <h3>累计判完</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-history"/></svg>累计判完</h3>
                 <div class="num">{{done}}<small>条</small></div>
                 <p>历史总提交 {{total}} 条</p>
             </div>
@@ -130,32 +131,32 @@
 
         <section class="boards">
             <div class="board">
-                <h3>平均排队等待</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-hourglass"/></svg>平均排队等待</h3>
                 <div class="num">{{avg_wait_ms}}<small>ms</small></div>
                 <p>最大 {{max_wait_ms}} ms · 只统计异步队列等待</p>
             </div>
             <div class="board">
-                <h3>平均编译耗时</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-terminal"/></svg>平均编译耗时</h3>
                 <div class="num">{{avg_compile_ms}}<small>ms</small></div>
                 <p>最大 {{max_compile_ms}} ms · 含编译等待</p>
             </div>
             <div class="board">
-                <h3>平均墙钟运行</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-clock"/></svg>平均墙钟运行</h3>
                 <div class="num">{{avg_run_wall_ms}}<small>ms</small></div>
                 <p>最大 {{max_run_wall_ms}} ms（不等于 CPU 时间）</p>
             </div>
             <div class="board">
-                <h3>近 1 小时重排</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-refresh"/></svg>近 1 小时重排</h3>
                 <div class="num">{{recent_requeues}}<small>次</small></div>
                 <p>已判完提交的 requeue_count 之和</p>
             </div>
             <div class="board">
-                <h3>近 1 小时后端失败</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-alert-triangle"/></svg>近 1 小时后端失败</h3>
                 <div class="num">{{recent_backend_failures}}<small>次</small></div>
                 <p>失败尝试次数 · 最近 5 条见下方</p>
             </div>
             <div class="board">
-                <h3>在线机器最小磁盘空闲</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-hard-drive"/></svg>在线机器最小磁盘空闲</h3>
                 <div class="num">{{min_disk_free_mb}}<small>MB</small></div>
                 <p>临时目录合计 {{sum_temp_bytes}} B</p>
             </div>
@@ -175,23 +176,23 @@
             </div>
             <div class="trends">
                 <div class="board">
-                    <h3>待判题</h3>
+                    <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-hourglass"/></svg>待判题</h3>
                     {{trend_queue_svg}}
                 </div>
                 <div class="board">
-                    <h3>在线判题机</h3>
+                    <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-server"/></svg>在线判题机</h3>
                     {{trend_online_svg}}
                 </div>
                 <div class="board">
-                    <h3>SE 率（%）</h3>
+                    <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-chart-line"/></svg>SE 率（%）</h3>
                     {{trend_fail_svg}}
                 </div>
                 <div class="board">
-                    <h3>平均等待（ms）</h3>
+                    <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-hourglass"/></svg>平均等待（ms）</h3>
                     {{trend_wait_svg}}
                 </div>
                 <div class="board">
-                    <h3>平均编译（ms）</h3>
+                    <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-terminal"/></svg>平均编译（ms）</h3>
                     {{trend_compile_svg}}
                 </div>
             </div>
@@ -205,7 +206,7 @@
 
         <section class="dist-grid">
             <div class="board">
-                <h3>语言分布</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-code"/></svg>语言分布</h3>
                 <table>
                     <thead><tr><th>语言</th><th>数量</th><th>占比</th></tr></thead>
                     <tbody>
@@ -215,7 +216,7 @@
                 {{#no_dist_language}}<div class="empty">近 1 小时没有判完提交。</div>{{/no_dist_language}}
             </div>
             <div class="board">
-                <h3>模式分布</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-layers"/></svg>模式分布</h3>
                 <table>
                     <thead><tr><th>模式</th><th>数量</th><th>占比</th></tr></thead>
                     <tbody>
@@ -225,7 +226,7 @@
                 {{#no_dist_mode}}<div class="empty">近 1 小时没有判完提交。</div>{{/no_dist_mode}}
             </div>
             <div class="board">
-                <h3>结果分布</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-list-checks"/></svg>结果分布</h3>
                 <table>
                     <thead><tr><th>结果</th><th>数量</th><th>占比</th></tr></thead>
                     <tbody>
@@ -235,7 +236,7 @@
                 {{#no_dist_verdict}}<div class="empty">近 1 小时没有判完提交。</div>{{/no_dist_verdict}}
             </div>
             <div class="board">
-                <h3>终止原因 Top 8</h3>
+                <h3><svg class="ico ico--18 ico--gap" aria-hidden="true"><use href="#i-alert-triangle"/></svg>终止原因 Top 8</h3>
                 <table>
                     <thead><tr><th>原因</th><th>数量</th><th>占比</th></tr></thead>
                     <tbody>
