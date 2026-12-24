@@ -16,7 +16,9 @@
         .board h3 { margin: 0 0 6px; font-size: 13px; color: var(--oj-muted); font-weight: 600; }
         .board p { margin: 6px 0 0; font-size: 12px; color: var(--oj-muted); }
         .banner { margin: 0 0 16px; }
-        .trends { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .trends { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .trends > .board { grid-column: span 2; }
+        .trends > .board:nth-child(4), .trends > .board:nth-child(5) { grid-column: span 3; }
         .trend { width: 100%; height: auto; display: block; margin-top: 8px; }
         .alert-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
         .alert-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 10px 12px; border: 1px solid var(--oj-line); border-radius: 10px; background: var(--oj-surface); }
@@ -28,7 +30,7 @@
         .dist-grid .board h3 { margin-bottom: 8px; }
         .active-alert .alive { color: var(--oj-ink); font-weight: 600; }
         .boards > .board { margin-top: 0; }
-        @media (max-width: 980px) { .trends { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 980px) { .trends { grid-template-columns: repeat(2, minmax(0, 1fr)); } .trends > .board { grid-column: auto; } }
         @media (max-width: 680px) { .trends { grid-template-columns: minmax(0, 1fr); } }
     </style>
 
@@ -163,6 +165,13 @@
             <div class="card-head">
                 <h2>采样趋势</h2>
                 <span class="count">最近 {{trend_sample_count}} 个采样点 · 采样间隔 {{sample_interval_text}}</span>
+            </div>
+            <div class="trend-legend" aria-label="趋势图图例">
+                <span><i class="tl tl-queue"></i>待判题</span>
+                <span><i class="tl tl-online"></i>在线判题机</span>
+                <span><i class="tl tl-fail"></i>SE 率</span>
+                <span><i class="tl tl-wait"></i>平均等待</span>
+                <span><i class="tl tl-compile"></i>平均编译</span>
             </div>
             <div class="trends">
                 <div class="board">

@@ -70,7 +70,7 @@ namespace ns_view
         out += "</head>\n<body>\n";
         out += "<a class=\"skip\" href=\"#main\">跳到主要内容</a>\n";
         out += ArenaNavHtml();
-        out += "\n<main id=\"main\" class=\"shell page\">\n";
+        out += "\n<main id=\"main\" class=\"shell page error-page\">\n";
         out += "<section class=\"panel error-panel\">\n<div class=\"panel-body\">\n";
         out += "<p class=\"error-code\" aria-hidden=\"true\">" + code + "</p>\n";
         out += "<h1 class=\"error-title\">" + ErrorEscape(title) + "</h1>\n";

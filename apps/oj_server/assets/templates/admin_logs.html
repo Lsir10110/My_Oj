@@ -13,7 +13,7 @@
         .clid { width: 64px; } .cltime { width: 160px; } .cladmin { width: 110px; }
         .clact { width: 120px; } .cltarget { width: 90px; } .cldetail { width: 250px; } .clip { width: 120px; }
         .filterbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; padding: 14px 18px; border-bottom: 1px solid var(--oj-line); }
-        .filterbar .field-row { gap: 4px; }
+        .filterbar .field-row { gap: 4px; flex: 1 1 140px; }
         .filterbar input, .filterbar select { min-width: 130px; }
         .filterbar-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; flex: 1 1 620px; min-width: 0; }
         .filterbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
@@ -70,11 +70,11 @@
                 </div>
                 <div class="field-row">
                     <span class="label">起始日期</span>
-                    <input name="from" type="text" inputmode="numeric" maxlength="10" value="{{f_from}}" placeholder="YYYY-MM-DD" aria-label="起始日期，格式 年-月-日">
+                    <input name="from" type="date" value="{{f_from}}" aria-label="起始日期">
                 </div>
                 <div class="field-row">
                     <span class="label">结束日期</span>
-                    <input name="to" type="text" inputmode="numeric" maxlength="10" value="{{f_to}}" placeholder="YYYY-MM-DD" aria-label="结束日期，格式 年-月-日">
+                    <input name="to" type="date" value="{{f_to}}" aria-label="结束日期">
                 </div>
                 </div>
                 <div class="filterbar-actions">
@@ -111,8 +111,8 @@
                             <td class="mono">{{id}}</td>
                             <td class="mono">{{time}}</td>
                             <td>{{admin}}</td>
-                            <td><span class="pill soft plain">{{action}}</span></td>
-                            <td class="mono">{{target}}</td>
+                            <td><span class="pill soft plain" data-action="{{action}}" title="{{action}}">{{action_label}}</span></td>
+                            <td data-target="{{target}}">{{target_html}}</td>
                             <td>{{detail}}</td>
                             <td class="mono">{{ip}}</td>
                         </tr>

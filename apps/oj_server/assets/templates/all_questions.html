@@ -55,11 +55,13 @@
         </form>
 
         <div class="resultbar">
+            <span>第 {{page}} / {{max_page}} 页 · 共 {{total}} 道</span>
+            <span class="spacer"></span>
             <span class="sortnote">按题号升序排列</span>
         </div>
 
         <div class="table-scroll" role="region" aria-label="题目列表" tabindex="0">
-            <table class="tbl tbl--fixed tbl--cards">
+            <table class="tbl tbl--fixed tbl--cards tbl--problems">
                 <colgroup>
                     <col style="width:90px"><col><col style="width:110px"><col style="width:96px"><col style="width:250px">
                 </colgroup>

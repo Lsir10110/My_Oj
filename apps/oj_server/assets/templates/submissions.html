@@ -17,7 +17,7 @@
     <div class="page-head">
         <div>
             <h1 class="page-title">提交记录</h1>
-            <p class="page-sub">点击提交编号查看代码与运行输出；支持按结果和关键词筛选。</p>
+            <p class="page-sub">按时间倒序查看提交记录；支持按结果、语言和关键词筛选。</p>
         </div>
         <span class="spacer"></span>
         <span class="micro">共 {{total}} 条</span>
@@ -57,7 +57,7 @@
         </div>
 
         <div class="table-scroll" role="region" aria-label="提交记录" tabindex="0">
-            <table class="tbl tbl--fixed tbl--cards">
+            <table class="tbl tbl--fixed tbl--cards tbl--submissions">
                 <colgroup>
                     <col style="width:100px"><col style="width:150px"><col style="width:110px">
                     <col style="width:110px"><col style="width:170px"><col style="width:180px">
@@ -85,7 +85,7 @@
                             {{#no_title}}<a class="mono" href="/question/{{number}}">#{{number}}</a>{{/no_title}}
                         </td>
                         <td data-label="结果"><span class="pill {{verdict_class}}">{{verdict}}</span></td>
-                        <td class="c-tight" data-label="语言 / 限制">{{language}} · {{limits}}</td>
+                        <td class="c-tight" data-label="语言 / 限制">{{language}}<span class="limits"> · {{limits}}</span></td>
                         <td class="c-tight" data-label="提交时间">{{time}}</td>
                     </tr>
                     {{/submission_list}}

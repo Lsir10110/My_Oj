@@ -175,8 +175,14 @@ namespace ns_view
     {
         if (kb <= 0)
             return "0 KB";
-        if (kb % 1024 == 0)
-            return std::to_string(kb / 1024) + " MB";
+        if (kb >= 1024)
+        {
+            // 按 0.1 MB 四舍五入，整 MB 时不带小数；避免 30000 KB 这类原始值。
+            const long long tenths = (kb * 10 + 512) / 1024;
+            if (tenths % 10 == 0)
+                return std::to_string(tenths / 10) + " MB";
+            return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " MB";
+        }
         return std::to_string(kb) + " KB";
     }
 
@@ -318,37 +324,128 @@ namespace ns_view
             return out;
         }
 
+        struct AdminActionName
+        {
+            const char *code;
+            const char *label;
+        };
+
+        static const std::vector<AdminActionName> &AdminActionNames()
+        {
+            static const std::vector<AdminActionName> names = {
+                {"create", "新建题目"}, {"update", "修改题目"}, {"offline", "下线题目"}, {"restore", "恢复上线"},
+                {"case_add", "新增用例"}, {"case_update", "修改用例"}, {"case_delete", "删除用例"},
+                {"rejudge", "重新判题"}, {"user_role", "调整角色"}, {"user_status", "调整账号状态"},
+                {"user_kick", "强制下线"}, {"recovery", "恢复判题机"}, {"clean_orphans", "清理孤儿目录"},
+                {"forum_post_hide", "隐藏主题"}, {"forum_post_restore", "恢复主题"},
+                {"forum_post_pin", "置顶主题"}, {"forum_post_unpin", "取消置顶"},
+                {"forum_post_feature", "加精主题"}, {"forum_post_unfeature", "取消加精"},
+                {"forum_reply_hide", "隐藏回复"}, {"forum_reply_restore", "恢复回复"},
+                {"forum_report_resolve", "处理举报"}, {"forum_report_dismiss", "驳回举报"},
+                {"problem_set_create", "新建题单"}, {"problem_set_update", "修改题单"},
+                {"problem_set_delete", "删除题单"}, {"problem_set_item_add", "添加题单题目"},
+                {"problem_set_item_remove", "移除题单题目"}, {"problem_set_item_move", "调整题单顺序"},
+                {"log_export", "导出日志"}, {"mail_test", "发送测试邮件"}, {"metric_alert", "指标告警"}};
+            return names;
+        }
+
+        static std::string AdminActionLabel(const std::string &code)
+        {
+            for (const auto &a : AdminActionNames())
+                if (code == a.code)
+                    return a.label;
+            return code;
+        }
+
+        // 日志对象列：把 post:6 / 12#3 / 裸 ID 转成带类型、可点击的对象。
+        static std::string AdminTargetHtml(const std::string &action, const std::string &target)
+        {
+            if (target.empty() || target == "-" || target == "0")
+                return "—";
+            auto link = [](const std::string &href, const std::string &text) {
+                return "<a class=\"link\" href=\"" + HtmlEscape(href) + "\">" + HtmlEscape(text) + "</a>";
+            };
+            if (target == "judge_machines")
+                return link("/admin/metrics", "判题机");
+            auto digits = [](const std::string &v) {
+                if (v.empty())
+                    return false;
+                for (char c : v)
+                    if (c < '0' || c > '9')
+                        return false;
+                return true;
+            };
+            const std::size_t colon = target.find(':');
+            const std::string prefix = colon == std::string::npos ? std::string() : target.substr(0, colon);
+            const std::string rest = colon == std::string::npos ? target : target.substr(colon + 1);
+            if (prefix == "post" && digits(rest))
+                return link("/forum/p/" + rest, "主题 #" + rest);
+            if (prefix == "reply" && digits(rest))
+                return link("/admin/forum", "回复 #" + rest);
+            if (prefix == "report" && digits(rest))
+                return link("/admin/forum/reports", "举报 #" + rest);
+            if (prefix == "submission" && digits(rest))
+                return link("/submission/" + rest, "提交 #" + rest);
+            if (prefix == "problem" && digits(rest))
+                return link("/question/" + rest, "题目 #" + rest);
+            if (prefix == "problem_set" && digits(rest))
+                return link("/admin/problem_sets/" + rest + "/items", "题单 #" + rest);
+            if (prefix == "user" && digits(rest))
+                return link("/admin/users", "用户 #" + rest);
+            const std::size_t hash = target.find('#');
+            if (hash != std::string::npos)
+            {
+                const std::string number = target.substr(0, hash);
+                const std::string index = target.substr(hash + 1);
+                if (digits(number))
+                {
+                    std::string text = "题目 #" + number;
+                    if (!index.empty())
+                        text += " 用例 #" + index;
+                    return link("/admin/problems/" + number + "/cases", text);
+                }
+            }
+            if (digits(target))
+            {
+                if (action == "user_role" || action == "user_status" || action == "user_kick")
+                    return link("/admin/users", "用户 #" + target);
+                if (action == "create" || action == "update" || action == "offline" || action == "restore")
+                    return link("/question/" + target, "题目 #" + target);
+                if (action.rfind("problem_set_", 0) == 0)
+                    return link("/admin/problem_sets/" + target + "/items", "题单 #" + target);
+                if (action.rfind("case_", 0) == 0)
+                    return link("/admin/problems/" + target + "/cases", "题目 #" + target);
+            }
+            if (action == "mail_test")
+                return "邮箱 " + HtmlEscape(target);
+            static const std::map<std::string, std::string> types = {
+                {"post", "主题"}, {"reply", "回复"}, {"report", "举报"}, {"submission", "提交"},
+                {"problem", "题目"}, {"problem_set", "题单"}, {"user", "用户"}};
+            auto it = types.find(prefix);
+            if (it != types.end())
+                return HtmlEscape(it->second) + " " + HtmlEscape(rest);
+            return HtmlEscape(target);
+        }
+
         // 审计日志的"动作"下拉：固定动作 + 全部；历史/未知动作也保留成一项，
-        // 避免筛选后下拉框里显示不出当前条件。
+        // 避免筛选后下拉框里显示不出当前条件。option value 保留原始动作码。
         static std::string ActionOptions(const std::string &current)
         {
-            static const char *actions[] = {
-                "create", "update", "offline", "restore",
-                "case_add", "case_update", "case_delete",
-                "user_role", "user_status", "user_kick",
-                "recovery", "clean_orphans",
-                "forum_post_hide", "forum_post_restore", "forum_post_pin", "forum_post_unpin",
-                "forum_post_feature", "forum_post_unfeature",
-                "forum_reply_hide", "forum_reply_restore",
-                "forum_report_resolve", "forum_report_dismiss",
-                "metric_alert"};
-            const int n = static_cast<int>(sizeof(actions) / sizeof(actions[0]));
             bool known = current.empty();
-            for (int i = 0; i < n; ++i)
-                if (current == actions[i])
+            for (const auto &a : AdminActionNames())
+                if (current == a.code)
                     known = true;
 
             std::string out = "<option value=\"\"";
             if (current.empty())
                 out += " selected";
             out += ">全部动作</option>";
-            for (int i = 0; i < n; ++i)
+            for (const auto &a : AdminActionNames())
             {
-                std::string a = actions[i];
-                out += "<option value=\"" + a + "\"";
-                if (current == a)
+                out += "<option value=\"" + std::string(a.code) + "\"";
+                if (current == a.code)
                     out += " selected";
-                out += ">" + a + "</option>";
+                out += ">" + HtmlEscape(a.label) + "</option>";
             }
             if (!known)
                 out += "<option value=\"" + HtmlEscape(current) + "\" selected>" +
@@ -910,7 +1007,9 @@ namespace ns_view
                 d->SetValue("time", HtmlEscape(e.create_time));
                 d->SetValue("admin", HtmlEscape(e.admin_name));
                 d->SetValue("action", HtmlEscape(e.action));
+                d->SetValue("action_label", HtmlEscape(AdminActionLabel(e.action)));
                 d->SetValue("target", HtmlEscape(e.target));
+                d->SetValue("target_html", AdminTargetHtml(e.action, e.target));
                 d->SetValue("detail", HtmlEscape(e.detail));
                 d->SetValue("ip", HtmlEscape(e.ip));
             }
@@ -1145,7 +1244,7 @@ namespace ns_view
             // 内联 SVG：320x92，左边距 8、右边距 312，顶部 10、底部 68。
             // which：0=待判题，1=在线判题机，2=近 1 小时 SE 率，3=平均等待，4=平均编译。
             auto make_svg = [&](const std::vector<MetricsTrendRow> &rows, int which,
-                                const std::string &color) -> std::string
+                                const std::string &css_class) -> std::string
             {
                 if (rows.empty())
                     return "";
@@ -1188,7 +1287,7 @@ namespace ns_view
                         y = 68;
                     points += std::to_string(x) + "," + std::to_string(y) + " ";
                 }
-                svg << "<polyline fill=\"none\" stroke=\"" << color
+                svg << "<polyline class=\"trend-line " << css_class
                     << "\" stroke-width=\"2\" stroke-linejoin=\"round\" points=\"" << points << "\"/>";
                 svg << "<text class=\"trend-value\" x=\"8\" y=\"10\">" << last
                     << "</text>";
@@ -1199,11 +1298,11 @@ namespace ns_view
                 svg << "</svg>";
                 return svg.str();
             };
-            root.SetValue("trend_queue_svg", make_svg(d.trend, 0, "#6366f1"));
-            root.SetValue("trend_online_svg", make_svg(d.trend, 1, "#22c55e"));
-            root.SetValue("trend_fail_svg", make_svg(d.trend, 2, "#ef4444"));
-            root.SetValue("trend_wait_svg", make_svg(d.trend, 3, "#f59e0b"));
-            root.SetValue("trend_compile_svg", make_svg(d.trend, 4, "#0ea5e9"));
+            root.SetValue("trend_queue_svg", make_svg(d.trend, 0, "trend-queue"));
+            root.SetValue("trend_online_svg", make_svg(d.trend, 1, "trend-online"));
+            root.SetValue("trend_fail_svg", make_svg(d.trend, 2, "trend-fail"));
+            root.SetValue("trend_wait_svg", make_svg(d.trend, 3, "trend-wait"));
+            root.SetValue("trend_compile_svg", make_svg(d.trend, 4, "trend-compile"));
             root.SetValue("trend_sample_count", std::to_string(d.trend.size()));
             if (d.trend.empty())
                 root.ShowSection("no_trend");
@@ -1218,7 +1317,10 @@ namespace ns_view
                 for (size_t i = 0; i < items.size(); i++)
                 {
                     ctemplate::TemplateDictionary *sub = root.AddSectionDictionary(section);
-                    sub->SetValue("label", HtmlEscape(items[i].label.empty() ? items[i].key : items[i].label));
+                    std::string label = items[i].label.empty() ? items[i].key : items[i].label;
+                    if (section == "dist_language")
+                        label = LanguageName(label);
+                    sub->SetValue("label", HtmlEscape(label));
                     sub->SetValue("count", std::to_string(items[i].count));
                     sub->SetValue("pct", std::to_string(items[i].pct));
                 }
@@ -1321,7 +1423,7 @@ namespace ns_view
             // S9：编译错误/判题机不可用这类没有真正运行过的记录显示成 "—"。
             // 判据用内存而不是耗时：跑过的进程 maxrss 一定大于 0，而很快的程序 CPU 时间可能四舍五入成 0ms。
             root.SetValue("runtime", (s.time_ms > 0 || s.memory_kb > 0)
-                                        ? std::to_string(s.time_ms) + " ms / " + std::to_string(s.memory_kb) + " KB"
+                                        ? std::to_string(s.time_ms) + " ms / " + MemoryText(s.memory_kb)
                                         : std::string("—"));
             root.SetValue("time", s.create_time);
             root.SetValue("code", HtmlEscape(Printable(s.code)));
