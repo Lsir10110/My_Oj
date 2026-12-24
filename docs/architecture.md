@@ -198,7 +198,7 @@ apps/oj_server/questions/
 | `metric_sample` | `sample_time`、`pending/judging/done/total`、在线/总判题机、近 1 小时判完/失败/耗时，以及平均/最大等待、平均/最大编译、平均/最大运行墙钟、重排/后端失败计数、最小磁盘空闲与 temp 占用合计（D3-b） | M2-1/D3-b 运行指标采样；默认 60 秒一条，按保留天数清理 |
 | `judge_event` | `submission_id`、`judge_attempt`、`event_type`、`machine`、`code`、`detail`、`create_time` | D3-a 判题机请求失败尝试（不记成功判题）；D3-b 起在采样线程同节拍按 `OJ_JUDGE_EVENT_RETENTION_DAYS`（默认 14 天）清理 |
 
-升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–025` 为增量。
+升级脚本在 `db/migrations/` 下按编号排列，`001` 建库建账号，`002–026` 为增量。
 
 D3-a 数据基础：`submission` 记录 `mode` 快照、排队等待（`enqueued_at`/`queue_wait_ms`）、
 `compile_time_ms`、`run_wall_ms` 与 `requeue_count`；`judge_event` 记录判题机请求失败尝试

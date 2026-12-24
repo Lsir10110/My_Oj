@@ -282,7 +282,8 @@ void RegisterPublicRoutes(httplib::Server &svr, ns_control::Control &ctrl,
     svr.Get("/api/problem_sets", [&ps_ctrl, login_uid](const Request &req, Response &res)
             {
         std::vector<ns_problem_set_model::ProblemSet> rows;
-        ps_ctrl.RecentSets(6, &rows);
+        // 多取一些，首页按左栏高度截取展示，其余由「全部题单」查看。
+        ps_ctrl.RecentSets(20, &rows);
         const uint64_t uid = login_uid(req);
         std::map<uint64_t, int> solved;
         if (uid != 0)

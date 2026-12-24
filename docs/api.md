@@ -33,7 +33,7 @@
 | GET | `/problem_set/{id}` | 题单详情：题目列表、登录用户完成度与每题通过标记；不存在或私有返回 404 |
 | GET | `/api/recommend?count=3` | 首页练习推荐 JSON：每条含 `number/title/star/status/status_text/status_class`（匿名 status=0） |
 | GET | `/api/daily` | 每日一题 JSON：`{status:0,data:{number,title,star,done,status,status_text,status_class,logged_in}}`，按本地日期确定性选取 |
-| GET | `/api/problem_sets` | 首页题单入口 JSON：最新 6 个公开题单，每条含 `id/title/description/item_count/done_count/logged_in` |
+| GET | `/api/problem_sets` | 首页题单入口 JSON：最新 20 个公开题单（首页按左栏高度截取展示），每条含 `id/title/description/item_count/done_count/logged_in` |
 | GET | `/api/hot-tags?limit=12` | 首页热门标签 JSON：`{status:0,data:[{name,count}]}`，按题目数量降序，`limit` 取值 1–30，默认 12 |
 | GET | `/user/{username}` | 用户主页：做题数、已解决、通过率、最近提交、最近 365 天提交热力图；用户不存在或已封禁返回 404 |
 | GET | `/login.html` / `/register.html` | 登录 / 注册页 |

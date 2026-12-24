@@ -162,12 +162,13 @@
 
     /* ---------- 今日推荐 ---------- */
     var recList = document.getElementById('rec-list');
+    var recPanel = recList.closest('.panel');
 
     function loadRecommend() {
         recList.innerHTML = '<div class="empty">加载中…</div>';
         getJSON('/api/recommend?count=6').then(function (res) {
             var data = (res && res.data) || [];
-            if (!data.length) { empty(recList, '暂无推荐题目'); return; }
+            if (!data.length) { empty(recList, '暂无推荐题目'); fitSets(); return; }
             recList.innerHTML = data.map(function (q) {
                 return '<a class="rec" href="/question/' + encodeURIComponent(q.number) + '">' +
                     '<span class="rec-no">#' + esc(q.number) + '</span>' +
@@ -175,12 +176,61 @@
                     '<span class="rec-meta">' + diffPill(q.star) + statusPill(q) + '</span>' +
                     '</a>';
             }).join('');
-        }).catch(function () { empty(recList, '推荐加载失败，请稍后重试'); });
+            fitSets();
+        }).catch(function () { empty(recList, '推荐加载失败，请稍后重试'); fitSets(); });
     }
     document.getElementById('rec-refresh').addEventListener('click', loadRecommend);
 
     /* ---------- 题单 ---------- */
     var setsBox = document.getElementById('sets');
+    var setsPanel = setsBox.closest('.panel');
+
+    // 首页题单只展示能完整放进左栏「今日推荐」高度的前几个；
+    // 其余题单由「全部题单」入口展示。窗口尺寸变化时重新计算。
+    function fitSets() {
+        if (!setsBox || !setsPanel || !recPanel) return;
+        var items = setsBox.querySelectorAll('.mini-item');
+        if (!items.length) return;
+
+        setsPanel.style.height = '';
+        for (var i = 0; i < items.length; i++) items[i].style.display = '';
+
+        var target = recPanel.getBoundingClientRect().height;
+        if (!target) return;
+        var chrome = setsPanel.offsetHeight - setsBox.offsetHeight;
+        var avail = target - chrome;
+        if (avail <= 0) return;
+
+        var gap = parseFloat(window.getComputedStyle(setsBox).rowGap) || 0;
+        var used = 0;
+        var visible = 0;
+        var HOME_SETS_MAX = 6; // 首页最多展示 6 个，其余进「全部题单」
+        for (var j = 0; j < items.length; j++) {
+            var h = items[j].getBoundingClientRect().height;
+            if (visible < HOME_SETS_MAX && (visible === 0 || used + gap + h <= avail)) {
+                used += h + (visible ? gap : 0);
+                visible++;
+            } else {
+                items[j].style.display = 'none';
+            }
+        }
+
+        if (window.matchMedia('(min-width: 901px)').matches) {
+            setsPanel.style.height = target + 'px';
+            setsBox.style.overflow = 'hidden';
+        } else {
+            setsPanel.style.height = '';
+            setsBox.style.overflow = '';
+        }
+    }
+
+    var fitTimer = 0;
+    window.addEventListener('resize', function () {
+        clearTimeout(fitTimer);
+        fitTimer = setTimeout(fitSets, 80);
+    });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSets);
+
     getJSON('/api/problem_sets').then(function (res) {
         var data = (res && res.data) || [];
         if (!data.length) { empty(setsBox, '还没有公开题单'); return; }
@@ -193,6 +243,7 @@
                 '<span class="go">去做题 →</span>' +
                 '</a>';
         }).join('');
+        fitSets();
     }).catch(function () { empty(setsBox, '题单加载失败，请稍后重试'); });
 
     /* ---------- 热门标签 ---------- */

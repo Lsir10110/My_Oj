@@ -3,7 +3,7 @@
 # CI 全新 MySQL 8 数据库初始化（D2）
 #
 # 只用于 CI 或全新的临时 MySQL 实例：创建一个空库 l_oj，按序执行
-# 001–025 全部迁移（写 schema_migration 账本），再导入 140 道题的元数据。
+# 001–026 全部迁移（写 schema_migration 账本），再导入 140 道题的元数据。
 # 为兼容 001 的可选旧库迁移，会额外创建空的遗留库 oj.user；不会写任何仓库文件。
 #
 # 用法（GitHub Actions 或本地临时 MySQL）：
