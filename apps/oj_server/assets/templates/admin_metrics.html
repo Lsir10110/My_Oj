@@ -12,7 +12,8 @@
     <style>
         .board table { min-width: 720px; }
         .cmaddr { width: 210px; } .cmstate { width: 100px; } .cmload { width: 100px; } .cmfail { width: 110px; }
-        .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 18px 0; }
+        .boards + .boards { margin-top: 0; }
         .num { font: 600 26px/1.2 var(--oj-mono); color: var(--oj-ink); }
         .board h3 { margin: 0 0 6px; font-size: 13px; color: var(--oj-muted); font-weight: 600; }
         .board h3 svg.ico { width: 16px; height: 16px; }
