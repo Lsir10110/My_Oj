@@ -15,11 +15,11 @@
         .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
         .num { font: 600 26px/1.2 var(--oj-mono); color: var(--oj-ink); }
         .board h3 { margin: 0 0 6px; font-size: 13px; color: var(--oj-muted); font-weight: 600; }
+        .board h3 svg.ico { width: 18px; height: 18px; }
         .board p { margin: 6px 0 0; font-size: 12px; color: var(--oj-muted); }
         .banner { margin: 0 0 16px; }
         .trends { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
         .trends > .board { grid-column: span 2; }
-        .trends > .board:nth-child(4), .trends > .board:nth-child(5) { grid-column: span 3; }
         .trend { width: 100%; height: auto; display: block; margin-top: 8px; }
         .alert-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
         .alert-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 10px 12px; border: 1px solid var(--oj-line); border-radius: 10px; background: var(--oj-surface); }
